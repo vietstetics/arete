@@ -22,6 +22,7 @@
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (d) {
       if (!d || !d.dev) return;
+      state.link = d.link || '';
       if (document.body) mount(d.paired); else document.addEventListener('DOMContentLoaded', function () { mount(d.paired); });
     })
     .catch(function () {});
@@ -161,7 +162,7 @@
         try { localStorage.setItem(KEY_STORE, k); } catch (_) {}
         fetch('/__dev/ping', { headers: { 'X-Dev-Key': k }, cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
           if (!d.paired) { msg.textContent = 'That code doesn’t match. Check it against the link.'; return; }
-          state.paired = true; refresh(); poll();
+          state.paired = true; state.link = d.link || ''; refresh(); poll();
         }).catch(function () { msg.textContent = 'Can’t reach the computer.'; });
       };
       return;
@@ -170,6 +171,8 @@
     var f = state.open && state.folders.filter(function (x) { return x.name === state.open; })[0];
     if (!f) {
       state.open = null;
+      // The link that never changes (the computer's name, not its Wi-Fi address): bookmark it once.
+      if (state.link) html += '<div class="dv-sec">Your dev link · bookmark it, it doesn’t change</div><div class="dv-add"><div style="font:13px ui-monospace,Menlo,monospace;word-break:break-all;color:#3A3A3C">' + esc(state.link) + '</div><button class="dv-b p" type="button" data-copylink>Copy link</button></div>';
       // Body map: draw around the muscles on the body diagram and name each area (body-map.html).
       html += '<div class="dv-sec">Body map</div><div class="dv-list"><a class="dv-row" href="body-map.html" style="color:inherit;text-decoration:none"><span class="n">Draw and name muscle areas</span>' + ICON.chev + '</a></div>';
       html += '<div class="dv-sec">Folders on the computer · tap one to add videos</div><div class="dv-list">';
@@ -181,6 +184,12 @@
       body.innerHTML = html;
       body.querySelectorAll('[data-open]').forEach(function (el) { el.onclick = function () { state.open = state.folders[+el.dataset.open].name; render(); body.scrollTop = 0; }; });
       body.querySelector('[data-new]').onclick = newFolder;
+      var cl = body.querySelector('[data-copylink]');
+      if (cl) cl.onclick = function () {
+        var done = function () { cl.textContent = 'Copied'; setTimeout(function () { cl.textContent = 'Copy link'; }, 1500); };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(state.link).then(done, function () { window.prompt('Copy this link', state.link); });
+        else window.prompt('Copy this link', state.link);
+      };
       return;
     }
     html += '<div class="dv-crumb"><button type="button" data-back>Folders</button><span>›</span><span>' + esc(f.name) + '</span></div>';

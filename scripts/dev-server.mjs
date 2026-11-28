@@ -11,7 +11,7 @@ import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { readFile, readdir, stat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve, join, extname, basename, sep, relative } from 'node:path';
-import { networkInterfaces } from 'node:os';
+import { networkInterfaces, hostname } from 'node:os';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { validateAreas, bodyMapModule, recoveryBlock, homeBlock, replaceBlock } from '../features/muscles/services/bodyMap.js';
@@ -27,7 +27,10 @@ await mkdir(videosDir, { recursive: true });
 const keyFile = join(videosDir, '.devkey');
 let KEY = (await readFile(keyFile, 'utf8').catch(() => '')).trim();
 if (!/^[a-f0-9]{24}$/.test(KEY)) { KEY = randomBytes(12).toString('hex'); await writeFile(keyFile, KEY); }
-const keyOk = (k) => typeof k === 'string' && k.length === KEY.length && timingSafeEqual(Buffer.from(k), Buffer.from(KEY));
+// The link that never changes: the computer's own name on the Wi-Fi (answered by Windows and macOS over
+// mDNS), so it keeps working when the Wi-Fi hands out a new address. With the key, which is kept.
+const LINK = `http://${hostname().toLowerCase()}.local:${PORT}/?devkey=${KEY}`;
+const keyOk =(k) => typeof k === 'string' && k.length === KEY.length && timingSafeEqual(Buffer.from(k), Buffer.from(KEY));
 
 // ---- Static app files (never the videos, sources of the server functions, or anything private) ----
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2', '.task': 'application/octet-stream', '.tflite': 'application/octet-stream', '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream', '.wasm': 'application/wasm' };
@@ -133,7 +136,7 @@ async function readJson(req, max = 100_000) {
 async function api(req, res, url) {
   const route = url.pathname.slice('/__dev/'.length);
   const authed = keyOk(req.headers['x-dev-key'] || url.searchParams.get('key'));
-  if (route === 'ping') return send(res, 200, { dev: true, paired: authed });
+  if (route === 'ping') return send(res, 200, authed ? { dev: true, paired: true, link: LINK } : { dev: true, paired: false });
   if (!authed) return send(res, 401, { error: 'Not paired: open the link this computer printed.' });
 
   // Body map (body-map.html): the named areas drawn over the muscle diagram. Saved as the data file, and
@@ -288,8 +291,12 @@ server.requestTimeout = 0; // big uploads over Wi-Fi take minutes
 server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   console.log(`\nArete dev server — videos go to ${relative(root, videosDir) || videosDir}/\n`);
-  console.log(`On your phone (same Wi-Fi), open:`);
-  for (const ip of ips) console.log(`  http://${ip}:${PORT}/?devkey=${KEY}`);
+  const now = ips.map((ip) => `http://${ip}:${PORT}/?devkey=${KEY}`);
+  console.log(`On your phone (same Wi-Fi), bookmark this. It doesn't change:\n  ${LINK}`);
+  console.log(`If that doesn't open, this Wi-Fi's address for now:`);
+  for (const l of now) console.log(`  ${l}`);
+  // Kept next to the videos too, for when the server runs in the background (npm run dev:autostart).
+  writeFile(join(videosDir, 'DEV LINK.txt'), `Bookmark this on the phone (same Wi-Fi as this computer). It doesn't change:\n${LINK}\n\nIf that doesn't open, this Wi-Fi's address right now:\n${now.join('\n')}\n`).catch(() => {});
   console.log(`\nOn this computer: http://localhost:${PORT}/?devkey=${KEY}`);
   console.log(`Keep the key private: anyone with it on your Wi-Fi can add videos. Ctrl+C to stop.\n`);
 });
