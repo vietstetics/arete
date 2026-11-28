@@ -10,18 +10,31 @@
 // never frames, so a 30 and a 60 fps phone read the same.
 
 import { jointAngle } from '../../standard/services/repEngine.js';
+import { isoActionByName } from '../data/actions.js';
 
-// MediaPipe Pose indices, the person's own sides.
-const J = {
-  left: { shoulder: 11, elbow: 13, wrist: 15, hip: 23, knee: 25, ankle: 27 },
-  right: { shoulder: 12, elbow: 14, wrist: 16, hip: 24, knee: 26, ankle: 28 },
+// MediaPipe Pose indices, the person's own sides. other*: the opposite side's point, for angles across
+// the body seen from the front (arm level with the shoulders, knee out from the hips).
+export const JOINTS = {
+  left: { ear: 7, shoulder: 11, elbow: 13, wrist: 15, hip: 23, knee: 25, ankle: 27, heel: 29, toe: 31, otherShoulder: 12, otherHip: 24 },
+  right: { ear: 8, shoulder: 12, elbow: 14, wrist: 16, hip: 24, knee: 26, ankle: 28, heel: 30, toe: 32, otherShoulder: 11, otherHip: 23 },
 };
+const J = JOINTS;
 
-/** The three body setups: the angle measured, the points whose shake is read, and the limb that scales it. */
+/**
+ * The body setups: the angle measured, the points whose shake is read, and where the phone goes
+ * (side-on unless view is 'front'). The first three are the originals; the rest cover every muscle
+ * action in data/actions.js.
+ */
 export const SETUPS = {
   arms: { label: 'Elbow', angle: ['shoulder', 'elbow', 'wrist'], shake: ['wrist', 'elbow'], show: 'Show your shoulder, elbow and hand from the side' },
   legs: { label: 'Knee', angle: ['hip', 'knee', 'ankle'], shake: ['knee', 'hip'], show: 'Show your hip, knee and ankle from the side' },
   hinge: { label: 'Hip', angle: ['shoulder', 'hip', 'knee'], shake: ['hip', 'shoulder'], show: 'Show your shoulder, hip and knee from the side' },
+  shoulder: { label: 'Shoulder', angle: ['hip', 'shoulder', 'elbow'], shake: ['elbow', 'wrist'], show: 'Show your hip, shoulder and elbow from the side' },
+  shoulderFront: { label: 'Shoulder', angle: ['hip', 'shoulder', 'elbow'], shake: ['elbow', 'wrist'], view: 'front', show: 'Show your hip, shoulder and elbow from the front' },
+  goalpost: { label: 'Arm level', angle: ['otherShoulder', 'shoulder', 'elbow'], shake: ['elbow', 'wrist'], view: 'front', show: 'Show both shoulders and your elbow from the front' },
+  scapula: { label: 'Shoulder', angle: ['ear', 'shoulder', 'hip'], shake: ['elbow', 'wrist'], show: 'Show your ear, shoulder and hip from the side' },
+  hipFront: { label: 'Hip', angle: ['otherHip', 'hip', 'knee'], shake: ['knee', 'hip'], view: 'front', show: 'Show both hips and your knee from the front' },
+  ankle: { label: 'Ankle', angle: ['knee', 'ankle', 'toe'], shake: ['heel', 'knee'], show: 'Show your knee, ankle and foot from the side' },
 };
 
 export const LIMITS = {
@@ -41,12 +54,14 @@ export const LIMITS = {
 const norm = (s) => typeof s === 'string' ? s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() : '';
 
 /**
- * The setup for an isometric exercise ('arms' | 'legs' | 'hinge'), or null when the name isn't an
+ * The setup for an isometric exercise (a SETUPS key), or null when the name isn't an
  * isometric. Only clear isometric names count, so a normal set never opens the isometric camera.
  */
 export function isoModeFor(exercise = {}) {
   const name = norm(typeof exercise === 'string' ? exercise : exercise.name);
   if (!name) return null;
+  const known = isoActionByName(name);
+  if (known) return known.setup;
   const iso = /\b(?:isometric|isometrics|iso|overcoming)\b/.test(name) || /\bpin (?:press|squat|pull|deadlift)s?\b/.test(name)
     || /\btowel (?:curl|row|pull|deadlift)s?\b/.test(name) || /\bmid[ -]?thigh pulls?\b/.test(name);
   if (!iso) return null;

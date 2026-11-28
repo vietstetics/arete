@@ -75,7 +75,7 @@ export function isoSummary(rec) {
   const n = rec.pushes.length;
   const secs = rec.pushes.map((p) => p.durationSec).filter(Number.isFinite);
   const angles = rec.pushes.map((p) => p.angleDeg).filter(Number.isFinite);
-  const label = { arms: 'elbow', legs: 'knee', hinge: 'hip' }[rec.mode] || 'angle';
+  const label = { arms: 'elbow', legs: 'knee', hinge: 'hip', shoulder: 'shoulder', shoulderFront: 'shoulder', goalpost: 'arm level', scapula: 'shoulder', hipFront: 'hip', ankle: 'ankle' }[rec.mode] || 'angle';
   const parts = [`${n} push${n === 1 ? '' : 'es'}`];
   if (secs.length) parts.push(`${Math.round(secs.reduce((a, b) => a + b, 0) / secs.length)} s`);
   if (angles.length) parts.push(`${label} ${Math.round(angles.reduce((a, b) => a + b, 0) / angles.length)}°`);

@@ -35,6 +35,7 @@ button,select{font:inherit;border:0;background:none;cursor:pointer;color:inherit
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%}
 .stage video{object-fit:cover}
 .idle{position:absolute;inset:0;display:grid;place-items:center;padding:0 32px;text-align:center;color:rgba(255,255,255,.55);font-size:14px;font-weight:600;line-height:1.5}
+.idle.low{place-items:end center;padding-bottom:14px;z-index:1}
 .top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;z-index:3;background:linear-gradient(rgba(14,17,12,.75),rgba(14,17,12,0))}
 .ibtn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.12)}
 .ibtn svg{width:18px;height:18px}
@@ -74,6 +75,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
 .big{display:flex;align-items:baseline;gap:8px}
 .big b{font-size:56px;font-weight:800;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
 .big span{font-size:14px;font-weight:600;color:var(--ink2)}
+.big b.off{color:var(--amber-ink)}
 .shk{text-align:right;font-size:13px;font-weight:600;color:var(--ink2);padding-bottom:6px;font-variant-numeric:tabular-nums}
 .shk b{display:block;font-size:22px;font-weight:800;color:var(--ink);letter-spacing:-.02em}
 .meter{margin:14px 0 4px;position:relative;height:10px;border-radius:10px;background:var(--wash)}
@@ -113,10 +115,12 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
     <section id="setup">
       <div class="h">Isometric push</div>
       <p class="hint">Hold time, joint angle and shake, compared with your own earlier efforts. <b>A phone can’t measure force.</b></p>
+      <p class="hint" id="works" hidden></p>
       <button class="link" id="demo" type="button">No camera to hand? Try the demo</button>
       <div class="guide">
         <div class="guide-h">How to film it</div>
         <ol id="guide"></ol>
+        <p class="hint" id="iso-note" hidden></p>
       </div>
       <div id="mode-pick" hidden>
         <p class="lbl">Working joint</p>
@@ -124,6 +128,12 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
           <option value="arms">Elbow (presses, curls, pulls with the arms)</option>
           <option value="legs">Knee (squats, split squats, leg presses)</option>
           <option value="hinge">Hip (mid-thigh pulls, deadlifts, hip thrusts)</option>
+          <option value="shoulder">Shoulder, side-on (front raises, straight-arm pulldowns)</option>
+          <option value="shoulderFront">Shoulder, facing the phone (lateral raises, wide pulldowns)</option>
+          <option value="goalpost">Arms level, facing the phone (doorway chest press, reverse fly)</option>
+          <option value="scapula">Shoulder blades (shrugs, row squeezes)</option>
+          <option value="hipFront">Hip, facing the phone (ball squeeze, band abduction)</option>
+          <option value="ankle">Ankle (calf pushes)</option>
         </select>
       </div>
       <p class="lbl">Push for</p>
@@ -170,9 +180,12 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
 </div>
 
 <script type="module">
-import { SETUPS, isoModeFor, pickSide, analyseBaseline, analysePush, liveShake, liveAngle, compareToUsual, FLAG_TEXT } from './features/isometric/services/isometric.js';
+import { SETUPS, JOINTS, isoModeFor, pickSide, analyseBaseline, analysePush, liveShake, liveAngle, compareToUsual, FLAG_TEXT } from './features/isometric/services/isometric.js';
 import { parseIsoContext, attachIsoSet, saveIsoRecord, listIsoRecords, isoSummary } from './features/isometric/services/handoff.js';
 import { pickPerson } from './features/standard/services/repEngine.js';
+import { ISO_ACTIONS, isoActionById, isoActionByName } from './features/isometric/data/actions.js';
+import { isoFigure, BONES } from './features/isometric/services/figure.js';
+import { MUSCLE_ACTIONS } from './features/muscles/data/muscleActions.js';
 import { createFrameClock } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
@@ -181,19 +194,20 @@ const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 const TARGETS = [3, 6, 10, 30, 45];
 const RELAX_SEC = 2, COUNT_SEC = 3, FILE_MAX_SEC = 60;
-const JOINTS = { left: { shoulder: 11, elbow: 13, wrist: 15, hip: 23, knee: 25, ankle: 27 }, right: { shoulder: 12, elbow: 14, wrist: 16, hip: 24, knee: 26, ankle: 28 } };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const params = new URLSearchParams(location.search);
 const context = parseIsoContext(params);
-const exerciseName = (params.get('exerciseName') || '').slice(0, 120);
+// ?action=<muscle action id> (Home's Isometrics folder), or a set whose exercise is one of them.
+const action = isoActionById(params.get('action')) || isoActionByName(params.get('exerciseName') || '');
+const exerciseName = (params.get('exerciseName') || action?.name || '').slice(0, 120);
 // Opened from Home's camera prototypes (no workout set): back goes Home.
 if (!context) {
   const back = document.querySelector('.ibtn'); back.href = 'index.html'; back.setAttribute('aria-label', 'Back home');
   $('leave').href = 'index.html'; $('leave').textContent = 'Back home';
 }
-let mode = SETUPS[params.get('mode')] ? params.get('mode') : isoModeFor(exerciseName);
+let mode = action ? action.setup : SETUPS[params.get('mode')] ? params.get('mode') : isoModeFor(exerciseName);
 if (!mode) { $('mode-pick').hidden = false; mode = 'arms'; }
 const video = $('video'), overlay = $('overlay');
 
@@ -210,24 +224,40 @@ let demoRaf = 0, demoRelaxAt = 0;
 // ── Setup ────────────────────────────────────────────────
 function showSetup() {
   $('title').textContent = exerciseName || 'Isometric';
-  const w = SETUPS[mode].show.replace(/^Show /, '').replace(/ from the side$/, '');
+  const front = SETUPS[mode].view === 'front';
+  const w = SETUPS[mode].show.replace(/^Show /, '').replace(/ from the (side|front)$/, '');
   const inView = w.charAt(0).toUpperCase() + w.slice(1) + ' in the picture';
+  const where = front ? 'Facing the phone, 2–3 m away' : 'Side-on, 2–3 m away';
+  $('idle').textContent = front ? 'Prop the phone up facing you, then start the camera' : 'Prop the phone up side-on, then start the camera';
   // Curls get their own set-up: the elbow locked at 90° against a towel or the pins.
-  const curl = mode === 'arms' && /\bcurl/i.test(exerciseName);
-  const steps = curl ? [
+  const curl = !action && mode === 'arms' && /\bcurl/i.test(exerciseName);
+  const target = aim();
+  const steps = target ? [
+    [where, inView],
+    ['Prop the phone up', 'If the phone moves, shake can’t be read'],
+    ['Get in position', `${action.look}. Aim for ${SETUPS[mode].label.toLowerCase()} ${target[0]}–${target[1]}°`],
+    ['Hold lightly, then push as hard as you can', `${action.how}. Still for 2 seconds, three beeps, then push until the end beep`],
+  ] : curl ? [
     ['Side-on, 2–3 m away', inView + ', working arm nearest the phone'],
     ['Prop the phone up', 'If the phone moves, shake can’t be read'],
     ['Lock the elbow at 90°', 'Upper arm by your side. Loop a towel under your foot, or curl a bar up into the pins'],
     ['Hold lightly, then curl as hard as you can', 'Still for 2 seconds, three beeps, then pull until the end beep'],
   ] : [
-    ['Side-on, 2–3 m away', inView],
+    [where, inView],
     ['Prop the phone up', 'If the phone moves, shake can’t be read'],
     ['Get in position and hold lightly', 'Once you’re still for 2 seconds, three beeps count you in'],
     ['Push as hard as you can', 'Until the end beep'],
   ];
   $('guide').innerHTML = steps.map(([b, t], i) => `<li><span class="mk">${i + 1}</span><span><b>${esc(b)}</b>${esc(t)}</span></li>`).join('');
-  $('setup').querySelector('.h').textContent = curl ? 'Isometric curl' : 'Isometric push';
-  $('angle-lbl').textContent = SETUPS[mode].label + ' angle';
+  $('setup').querySelector('.h').textContent = target ? action.name : curl ? 'Isometric curl' : 'Isometric push';
+  const m = target && MUSCLE_ACTIONS.find((x) => x.id === action.id);
+  $('works').hidden = !m;
+  const what = m && m.muscleAction.toLowerCase() !== String(m.region).toLowerCase() ? ': ' + esc(m.muscleAction.charAt(0).toLowerCase() + m.muscleAction.slice(1)) : '';
+  if (m) $('works').innerHTML = `Works <b>${esc(m.muscle)}</b>${what}`;
+  $('iso-note').hidden = !(target && action.note);
+  $('iso-note').textContent = target ? action.note || '' : '';
+  $('angle-lbl').textContent = SETUPS[mode].label + ' angle' + (target ? ` · aim ${target[0]}–${target[1]}°` : '');
+  requestAnimationFrame(drawGhost);   // after the page's script has run (the figures are defined below)
   $('targets').innerHTML = TARGETS.map((s) => `<button class="opt" type="button" data-s="${s}" aria-pressed="${s === targetSec}">${s} s</button>`).join('');
 }
 $('targets').addEventListener('click', (e) => {
@@ -236,6 +266,47 @@ $('targets').addEventListener('click', (e) => {
   $('targets').querySelectorAll('.opt').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
 });
 $('mode').addEventListener('change', () => { mode = $('mode').value; showSetup(); });
+// The angle to hold at: the action's own, or nothing for a free-form push.
+function aim() { return action && action.setup === mode ? action.target : null; }
+// What the position looks like: the action's figure, before the camera starts.
+function figurePose() {
+  if (aim()) return isoFigure(action.pose);
+  if (DEMO_POSE[mode]) {
+    const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0.05 }));
+    for (const [i, [x, y]] of Object.entries(DEMO_POSE[mode])) pose[i] = { x, y, visibility: 0.95 };
+    return pose;
+  }
+  return isoFigure(ISO_ACTIONS.find((a) => a.setup === mode).pose);
+}
+function drawGhost() {
+  if (phase !== 'idle') return;
+  const W = overlay.clientWidth, H = overlay.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!W || !H) return;
+  if (overlay.width !== Math.round(W * dpr) || overlay.height !== Math.round(H * dpr)) { overlay.width = Math.round(W * dpr); overlay.height = Math.round(H * dpr); }
+  const c = overlay.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const top = 64, bottom = 40, k = Math.min(W / 720, (H - top - bottom) / 1280);
+  if (!(k > 0)) return;
+  const ox = (W - 720 * k) / 2, oy = top + (H - top - bottom - 1280 * k) / 2;
+  const pose = figurePose(), at = (p) => [ox + p.x * k, oy + p.y * k];
+  drawFigure(c, pose, at);
+  const pts = SETUPS[mode].angle.map((n) => pose[JOINTS.right[n]]);
+  $('idle').classList.add('low');
+  if (!pts.every((p) => p && p.visibility >= 0.5)) return;
+  c.strokeStyle = '#58DB3D'; c.lineWidth = 4; c.lineCap = 'round'; c.lineJoin = 'round';
+  c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo : c.moveTo).call(c, ...at(p))); c.stroke();
+  c.fillStyle = '#fff';
+  pts.forEach((p) => { c.beginPath(); c.arc(...at(p), 5, 0, Math.PI * 2); c.fill(); });
+  const t = aim();
+  if (t) {
+    // The aim, in a pill under the top bar, clear of the figure.
+    c.font = '700 13px -apple-system, BlinkMacSystemFont, Inter, sans-serif'; c.textBaseline = 'middle';
+    const label = `Green: ${SETUPS[mode].label.toLowerCase()} angle, aim ${t[0]}–${t[1]}°`, tw = c.measureText(label).width;
+    const lx = (W - tw) / 2, ly = top + 4;
+    c.fillStyle = 'rgba(14,17,12,.8)'; c.beginPath(); c.roundRect(lx - 8, ly - 13, tw + 16, 26, 13); c.fill();
+    c.fillStyle = '#B9F5AA'; c.fillText(label, lx, ly);
+  }
+}
+addEventListener('resize', () => { if (phase === 'idle') drawGhost(); });
 $('rpe').innerHTML = Array.from({ length: 10 }, (_, i) => `<button class="opt" type="button" data-r="${i + 1}" aria-pressed="false">${i + 1}</button>`).join('');
 $('rpe').addEventListener('click', (e) => {
   const b = e.target.closest('[data-r]'); if (!b) return;
@@ -446,7 +517,7 @@ $('end').addEventListener('click', () => {
   if (phase === 'push') finishPush();
   phase = 'done'; stopCamera(); video.pause();
   $('live').hidden = true;
-  if (!pushes.length) { $('setup').hidden = false; phase = 'idle'; return; }
+  if (!pushes.length) { $('setup').hidden = false; phase = 'idle'; drawGhost(); return; }
   $('finish').hidden = false; $('sheet').scrollTop = 0;
   setStatus('Set finished');
 });
@@ -457,6 +528,8 @@ function setStatus(text, kind = '') { const el = $('status'); el.textContent = t
 function showAngle(f, s) {
   const a = s ? liveAngle(f, { mode, side: s }) : null;
   $('angle').textContent = Number.isFinite(a) ? Math.round(a) + '°' : '—';
+  const t = aim();
+  $('angle').classList.toggle('off', !!t && Number.isFinite(a) && (a < t[0] - 3 || a > t[1] + 3));
 }
 function draw(pose, s, pushing) {
   const W = overlay.clientWidth, H = overlay.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -485,7 +558,8 @@ function renderPushes() {
   const label = SETUPS[mode].label;
   $('pushes').innerHTML = pushes.map((p, i) => {
     const bits = [];
-    if (Number.isFinite(p.angleDeg)) bits.push(`${label} ${p.angleDeg}°`);
+    const t = aim();
+    if (Number.isFinite(p.angleDeg)) bits.push(`${label} ${p.angleDeg}°` + (t && (p.angleDeg < t[0] - 3 || p.angleDeg > t[1] + 3) ? ` (aim ${t[0]}–${t[1]}°)` : ''));
     if (Number.isFinite(p.shakeRatio)) bits.push(`shake ${p.shakeRatio.toFixed(1)}× relaxed`);
     if (Number.isFinite(p.fadePct)) bits.push(p.fadePct > 15 ? `faded ${p.fadePct}% by the end` : p.fadePct < -15 ? `shake rose ${-p.fadePct}% by the end` : 'held steady');
     const warns = p.flags.map((f) => FLAG_TEXT[f]).filter(Boolean).map((t) => `<div class="warn">${esc(t)}</div>`).join('');
@@ -533,7 +607,6 @@ const DEMO_POSE = {
   legs: { 0: [330, 470], 12: [320, 560], 14: [330, 700], 16: [380, 800], 24: [300, 850], 26: [480, 860], 28: [470, 1060] },
   hinge: { 0: [470, 560], 12: [430, 620], 14: [440, 760], 16: [450, 880], 24: [300, 800], 26: [330, 1000], 28: [320, 1200] },
 };
-const DEMO_SHAKE = { shoulder: 12, elbow: 14, wrist: 16, hip: 24, knee: 26, ankle: 28 };
 const gauss = () => Math.sqrt(-2 * Math.log(Math.random() || 1e-9)) * Math.cos(2 * Math.PI * Math.random());
 function demoFrame(t) {
   let amp = 0;
@@ -542,20 +615,22 @@ function demoFrame(t) {
     amp = eff * 6 * Math.min(1, e / 0.4) * (u > 0.6 ? 1 - ((u - 0.6) / 0.4) * 0.3 : 1);
   }
   const tremor = amp * (Math.sin(2 * Math.PI * 8 * t) + 0.4 * Math.sin(2 * Math.PI * 5.3 * t));
-  const shakeIdx = new Set(SETUPS[mode].shake.map((n) => DEMO_SHAKE[n]));
-  const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0.05 }));
-  for (const [i, [x, y]] of Object.entries(DEMO_POSE[mode])) {
-    const sh = shakeIdx.has(+i) ? tremor : 0;
-    pose[i] = { x: x + 0.8 * gauss() + sh * 0.4, y: y + 0.8 * gauss() + sh, visibility: 0.95 };
-  }
+  const shakeIdx = new Set(SETUPS[mode].shake.map((n) => JOINTS.right[n]));
+  const pose = demoBase.map((p, i) => {
+    if (p.visibility < 0.5) return { ...p };
+    const sh = shakeIdx.has(i) ? tremor : 0;
+    return { x: p.x + 0.8 * gauss() + sh * 0.4, y: p.y + 0.8 * gauss() + sh, visibility: p.visibility };
+  });
   return { t, pose };
 }
 function drawFigure(c, pose, at) {
-  const line = (a, b) => { c.beginPath(); c.moveTo(...at(pose[a])); c.lineTo(...at(pose[b])); c.stroke(); };
-  c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 10; c.lineCap = 'round';
-  line(12, 24); line(24, 26); line(26, 28); line(12, 14); line(14, 16);
-  const [hx, hy] = at(pose[0]); c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.arc(hx, hy, 22, 0, Math.PI * 2); c.fill();
+  const seen = (i) => pose[i] && pose[i].visibility >= 0.5;
+  const [x0] = at({ x: 0, y: 0 }), [x1] = at({ x: 100, y: 0 }), scale = (x1 - x0) / 100;
+  c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = Math.max(5, 14 * scale); c.lineCap = 'round';
+  for (const [a, b] of BONES) if (seen(a) && seen(b)) { c.beginPath(); c.moveTo(...at(pose[a])); c.lineTo(...at(pose[b])); c.stroke(); }
+  if (seen(0)) { const [hx, hy] = at(pose[0]); c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.arc(hx, hy, Math.max(12, 30 * scale), 0, Math.PI * 2); c.fill(); }
 }
+let demoBase = [];
 function demoLoop() {
   demoRaf = requestAnimationFrame(demoLoop);
   if (phase === 'idle' || phase === 'done') return;
@@ -566,6 +641,7 @@ $('demo').addEventListener('click', () => {
   unlockAudio(); source = 'demo'; frameW = 720; frameH = 1280;
   stopCamera(); video.removeAttribute('src'); video.srcObject = null;
   pushes.length = 0; $('results').hidden = true;
+  demoBase = figurePose(); $('idle').classList.remove('low');
   $('title').textContent = (exerciseName || 'Isometric') + ' · demo';
   showLive(); startRelax();
   demoRaf = requestAnimationFrame(demoLoop);

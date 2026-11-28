@@ -5,7 +5,7 @@
  *  - Never touches /api/ or cross-origin requests (Open Food Facts, fonts…)
  *  Bump VERSION to invalidate old caches on deploy.
  * ==========================================================================*/
-const VERSION = 'arete-v71';
+const VERSION = 'arete-v72';
 
 const CORE = [
   'index.html', 'workouts.html', 'nutrition.html', 'recovery.html',
@@ -55,6 +55,7 @@ const CORE = [
   'features/velocity/services/live/motion.js', 'features/velocity/services/sbd.js', 'features/velocity/services/vision/marker.js',
   'features/velocity/services/live/frameClock.js', 'features/velocity/services/live/playVideo.js',
   'features/isometric/services/isometric.js', 'features/isometric/services/handoff.js',
+  'features/isometric/services/figure.js', 'features/isometric/data/actions.js',
   'features/velocity/services/vision/image.js', 'features/velocity/services/vision/geometry.js',
   'features/velocity/services/vision/ellipse.js', 'features/velocity/services/vision/plate.js',
   'features/velocity/services/vision/camera.js', 'features/velocity/services/vision/circle3d.js',

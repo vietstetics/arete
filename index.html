@@ -676,6 +676,17 @@ textarea{font-family:inherit;resize:none}
 .rcc-n{grid-area:n;font-size:14px;font-weight:500;color:var(--t1)}
 .rcc-d{grid-area:d;font-size:12px;color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rcc-go{grid-area:go;width:16px;height:16px;color:var(--t3)}
+/* Isometrics folder: one hold per muscle action, each with a picture of the position */
+.rcc-fold>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n go" "d go";column-gap:12px;align-items:center;min-height:56px;padding:8px 12px;border-radius:12px;cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent;transition:background-color 140ms}
+.rcc-fold>summary::-webkit-details-marker{display:none}
+.rcc-fold>summary:hover{background:var(--s1)}
+.rcc-fold>summary .rcc-go{transition:transform .18s}
+.rcc-fold[open]>summary .rcc-go{transform:rotate(90deg)}
+.iso-grp{font-size:12px;font-weight:500;color:var(--t3);padding:12px 12px 4px}
+.iso-list{list-style:none;margin:0;padding:0}
+.rcc-list .iso-list a{grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"f n go" "f d go"}
+.iso-fig{grid-area:f;width:44px;height:44px;border-radius:12px;background:#171B12;display:block}
+@media (prefers-reduced-motion:reduce){.rcc-fold>summary .rcc-go{transition:none}}
 
 /* Phone header: date and actions on one row, today's line full width under them. */
 @media (max-width:767px){
@@ -870,6 +881,7 @@ html.splash-on body{overflow:hidden}
         <li><a id="hipadduction-counter-card" href="curl-lab.html?ex=hipAdduction"><span class="rcc-n">Hip adduction</span><span class="rcc-d">Every rep squeezes the knees in like rep 1</span><svg class="rcc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></a></li>
         <li><a id="isometric-counter-card" href="isometric.html"><span class="rcc-n">Isometric push</span><span class="rcc-d">Hold against pins: time, angle and shake</span><svg class="rcc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></a></li>
         <li><a id="isocurl-counter-card" href="isometric.html?mode=arms&amp;exerciseName=Isometric%20Curl"><span class="rcc-n">Isometric curl</span><span class="rcc-d">Elbow locked at 90° against a towel or pins</span><svg class="rcc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></a></li>
+        <li><details class="rcc-fold" id="isometrics-folder"><summary><span class="rcc-n">Isometrics</span><span class="rcc-d">A hold for every muscle action, with what it looks like</span><svg class="rcc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></summary><div id="isometrics-list"></div></details></li>
       </ul>
     </section>
 
@@ -1461,6 +1473,44 @@ window.addEventListener('DOMContentLoaded', () => {
       el.hidden = false;
     }
   } catch (_) { /* no weigh-ins: the line stays hidden */ }
+</script>
+<!-- Isometrics folder (camera prototypes): one hold per muscle action, drawn as the position it's held in -->
+<script type="module">
+  import { ISO_ACTIONS } from './features/isometric/data/actions.js';
+  import { isoFigure, BONES } from './features/isometric/services/figure.js';
+  import { SETUPS, JOINTS } from './features/isometric/services/isometric.js';
+  import { MUSCLE_ACTIONS } from './features/muscles/data/muscleActions.js';
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const go = '<svg class="rcc-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+  // The position as a small picture: the body in white, the angle the camera reads in green.
+  function figure(a) {
+    const pose = isoFigure(a.pose), seen = (i) => pose[i].visibility >= 0.5;
+    const pts = pose.filter((p) => p.visibility >= 0.5);
+    const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+    const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+    const size = Math.max(x1 - x0, y1 - y0) * 1.3, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - size * 0.03;
+    const w = size / 22, f = (n) => n.toFixed(0);
+    const line = (p, q, cls) => `<line x1="${f(p.x)}" y1="${f(p.y)}" x2="${f(q.x)}" y2="${f(q.y)}"${cls}/>`;
+    const body = BONES.filter(([i, j]) => seen(i) && seen(j)).map(([i, j]) => line(pose[i], pose[j], '')).join('');
+    const ang = SETUPS[a.setup].angle.map((n) => pose[JOINTS.right[n]]);
+    const head = seen(0) ? `<circle cx="${f(pose[0].x)}" cy="${f(pose[0].y)}" r="${f(w * 2)}" fill="rgba(255,255,255,.55)"/>` : '';
+    return `<svg class="iso-fig" viewBox="${f(cx - size / 2)} ${f(cy - size / 2)} ${f(size)} ${f(size)}" aria-hidden="true">`
+      + `<g stroke="rgba(255,255,255,.55)" stroke-width="${f(w * 1.6)}" stroke-linecap="round">${body}</g>${head}`
+      + `<polyline points="${ang.map((p) => f(p.x) + ',' + f(p.y)).join(' ')}" fill="none" stroke="#6BE44F" stroke-width="${f(w)}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  try {
+    const muscle = new Map(MUSCLE_ACTIONS.map((m) => [m.id, m]));
+    const groups = new Map();
+    for (const a of ISO_ACTIONS) {
+      const m = muscle.get(a.id); if (!m) continue;
+      if (!groups.has(m.group)) groups.set(m.group, []);
+      groups.get(m.group).push({ a, m });
+    }
+    document.getElementById('isometrics-list').innerHTML = [...groups].map(([g, rows]) => `<div class="iso-grp">${esc(g)}</div><ul class="iso-list">`
+      + rows.map(({ a, m }) => `<li><a href="isometric.html?action=${encodeURIComponent(a.id)}">${figure(a)}<span class="rcc-n">${esc(a.name.replace(/^Isometric /, '').replace(/^./, (c) => c.toUpperCase()))}</span>`
+        + `<span class="rcc-d">${esc(m.region || m.muscle)} · ${esc(SETUPS[a.setup].label.toLowerCase())} ${a.target[0]}–${a.target[1]}°</span>${go}</a></li>`).join('')
+      + '</ul>').join('');
+  } catch (_) { document.getElementById('isometrics-folder').closest('li').hidden = true; }
 </script>
 <!-- Phone-only step tracking (native via Capacitor; manual fallback on web) -->
 <script type="module">
