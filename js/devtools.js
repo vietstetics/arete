@@ -170,6 +170,8 @@
     var f = state.open && state.folders.filter(function (x) { return x.name === state.open; })[0];
     if (!f) {
       state.open = null;
+      // Body map: draw around the muscles on the body diagram and name each area (body-map.html).
+      html += '<div class="dv-sec">Body map</div><div class="dv-list"><a class="dv-row" href="body-map.html" style="color:inherit;text-decoration:none"><span class="n">Draw and name muscle areas</span>' + ICON.chev + '</a></div>';
       html += '<div class="dv-sec">Folders on the computer · tap one to add videos</div><div class="dv-list">';
       state.folders.forEach(function (x, i) {
         var todo = x.clips.filter(function (c) { return !c.analysed; }).length;

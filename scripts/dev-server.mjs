@@ -14,6 +14,7 @@ import { resolve, join, extname, basename, sep, relative } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { validateAreas, bodyMapModule, recoveryBlock, homeBlock, replaceBlock } from '../features/muscles/services/bodyMap.js';
 
 const root = resolve('.'), videosDir = resolve('test-videos'), posesDir = join(videosDir, '.poses');
 const PORT = +process.env.PORT || 8787;
@@ -124,8 +125,8 @@ function send(res, code, body, type = 'text/plain; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': typeof body === 'string' ? type : 'application/json', 'Cache-Control': 'no-store' });
   res.end(buf);
 }
-async function readJson(req) {
-  let s = ''; for await (const c of req) { s += c; if (s.length > 100_000) throw new Error('too big'); }
+async function readJson(req, max = 100_000) {
+  let s = ''; for await (const c of req) { s += c; if (s.length > max) throw new Error('too big'); }
   return JSON.parse(s || '{}');
 }
 
@@ -134,6 +135,19 @@ async function api(req, res, url) {
   const authed = keyOk(req.headers['x-dev-key'] || url.searchParams.get('key'));
   if (route === 'ping') return send(res, 200, { dev: true, paired: authed });
   if (!authed) return send(res, 401, { error: 'Not paired: open the link this computer printed.' });
+
+  // Body map (body-map.html): the named areas drawn over the muscle diagram. Saved as the data file, and
+  // written into the shapes Recovery (and so Training) and Home draw.
+  if (route === 'bodymap' && req.method === 'POST') {
+    const areas = validateAreas((await readJson(req, 2_000_000)).areas);
+    const rec = join(root, 'recovery.html'), home = join(root, 'index.html');
+    const [recHtml, homeHtml] = await Promise.all([readFile(rec, 'utf8'), readFile(home, 'utf8')]);
+    const nextRec = replaceBlock(recHtml, recoveryBlock(areas)), nextHome = replaceBlock(homeHtml, homeBlock(areas));
+    await writeFile(join(root, 'features/muscles/data/bodyMap.js'), bodyMapModule(areas));
+    await writeFile(rec, nextRec); await writeFile(home, nextHome);
+    console.log(`  body map saved: ${areas.length} areas`);
+    return send(res, 200, { ok: true, count: areas.length });
+  }
 
   if (route === 'files' && req.method === 'GET') return send(res, 200, { folders: await listFiles(), jobs: jobs.map(publicJob) });
 

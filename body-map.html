@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F2F2F7">
+<title>Body map</title>
+<!--
+  Dev tool: draw around the muscles on body-diagram.png and name each area. Tap inside an outline and
+  the drawing's own lines become the shape, or draw around an area by hand. Each area is linked to a
+  muscle the recovery model tracks (features/muscles/services/bodyMap.js). Save (only from the dev
+  server, paired) writes features/muscles/data/bodyMap.js and the shapes on Recovery, Training and Home.
+-->
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--ink:#1C1C1E;--ink2:#6E6E73;--ink3:#8E8E93;--line:rgba(60,60,67,.12);--acc:#248A3D;--acc-soft:rgba(36,138,61,.12);--red:#C4271D;--amber:#9A6700}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;-webkit-font-smoothing:antialiased}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100%}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 10px;background:var(--card);border-bottom:1px solid var(--line)}
+.top a{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--bg);color:var(--ink)}
+.top a svg{width:18px;height:18px}
+.top h1{font-size:17px;font-weight:600;flex:1}
+.top .st{font-size:13px;color:var(--ink2)}
+.stage{position:relative;min-height:0;display:flex;flex-direction:column}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px}
+.seg{display:flex;background:#E5E5EA;border-radius:10px;padding:2px}
+.seg button{height:32px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink2)}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.tb{height:36px;padding:0 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:13px;font-weight:500}
+.tb:disabled{opacity:.4}
+.gap{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2)}
+.scroll{flex:1;min-height:0;overflow:auto;padding:0 16px 16px;-webkit-overflow-scrolling:touch}
+.canvas{position:relative;margin:0 auto;border-radius:12px;overflow:hidden;background:#fff;border:1px solid var(--line)}
+.canvas img{display:block;width:100%;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.canvas svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-x pan-y}
+.canvas.drawing svg{touch-action:none;cursor:crosshair}
+.canvas.filling svg{cursor:copy}
+.area{fill-opacity:.32;stroke-width:1.2;stroke-opacity:.9;cursor:pointer}
+.area.sel{fill-opacity:.55;stroke-width:2.4}
+.area.bad{stroke:var(--red)!important;stroke-dasharray:4 3}
+.lbl{font-size:11px;font-weight:600;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:3px;pointer-events:none}
+.hint{position:sticky;bottom:0;margin:8px auto 0;max-width:560px;font-size:13px;color:var(--ink2);text-align:center}
+.panel{border-left:1px solid var(--line);background:var(--bg);overflow:auto;padding:12px 16px calc(env(safe-area-inset-bottom,0px) + 24px)}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h2{font-size:15px;font-weight:600;margin-bottom:8px}
+.lab{display:block;font-size:12px;color:var(--ink2);margin:10px 0 4px}
+.in,select.in{width:100%;height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 10px;font-size:16px}
+.warn{margin-top:8px;font-size:13px;color:var(--red)}
+.warn button{color:var(--acc);font-weight:600;margin-left:4px}
+.where{margin-top:6px;font-size:13px;color:var(--ink2)}
+.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btn{flex:1;min-height:40px;border-radius:10px;background:#E5E5EA;font-size:14px;font-weight:600;padding:0 12px}
+.btn.p{background:var(--acc);color:#fff}
+.btn.d{color:var(--red)}
+.list{list-style:none}
+.list li button{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 4px;text-align:left;border-top:1px solid var(--line);font-size:14px}
+.list li:first-child button{border-top:0}
+.list i{width:10px;height:10px;border-radius:3px;flex:none}
+.list .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .m{font-size:12px;color:var(--ink3)}
+.list .bad{color:var(--red);font-size:12px}
+.list li button[aria-current="true"]{background:var(--acc-soft);border-radius:8px}
+.missing{font-size:13px;color:var(--ink2)}
+.msg{font-size:13px;margin-top:8px;color:var(--ink2)}
+.msg.ok{color:var(--acc)}.msg.err{color:var(--red)}
+@media (max-width:820px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto minmax(0,62vh) auto;height:auto;min-height:100%}
+  .panel{border-left:0;overflow:visible}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <a href="index.html" aria-label="Back home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
+    <h1>Body map</h1>
+    <span class="st" id="count"></span>
+  </header>
+
+  <section class="stage">
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Tool">
+        <button type="button" data-mode="fill" aria-pressed="true">Tap to outline</button>
+        <button type="button" data-mode="draw" aria-pressed="false">Draw around</button>
+        <button type="button" data-mode="select" aria-pressed="false">Select</button>
+      </div>
+      <label class="gap" title="Bridges small breaks in the drawing's lines">Gaps <input type="range" id="gap" min="1" max="5" value="2"></label>
+      <div class="seg" role="group" aria-label="Zoom">
+        <button type="button" data-zoom="1" aria-pressed="true">1×</button>
+        <button type="button" data-zoom="2" aria-pressed="false">2×</button>
+        <button type="button" data-zoom="3" aria-pressed="false">3×</button>
+      </div>
+      <button class="tb" type="button" id="names">Names</button>
+      <button class="tb" type="button" id="undo" disabled>Undo</button>
+    </div>
+    <div class="scroll" id="scroll">
+      <div class="canvas filling" id="canvas">
+        <img src="body-diagram.png" alt="Front and back muscle diagram" id="img">
+        <svg id="svg" viewBox="0 0 1000 1000" aria-label="Drawn areas">
+          <g id="areas"></g><g id="labels"></g>
+          <polyline id="pen" fill="rgba(36,138,61,.15)" stroke="#248A3D" stroke-width="2" stroke-linejoin="round" points=""/>
+        </svg>
+      </div>
+      <p class="hint" id="hint"></p>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="card" id="edit" hidden>
+      <h2 id="edit-h">Area</h2>
+      <p class="where" id="where"></p>
+      <label class="lab" for="muscle">Counts toward</label>
+      <select class="in" id="muscle"></select>
+      <label class="lab" for="name">Name</label>
+      <input class="in" id="name" type="text" maxlength="60" autocomplete="off">
+      <div class="warn" id="warn" hidden></div>
+      <div class="row">
+        <button class="btn" type="button" id="redraw">Redraw shape</button>
+        <button class="btn" type="button" id="piece">Add a piece</button>
+        <button class="btn" type="button" id="unpiece">Remove last piece</button>
+      </div>
+      <div class="row">
+        <button class="btn" type="button" id="done">Done</button>
+        <button class="btn d" type="button" id="del">Delete area</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Areas</h2>
+      <ul class="list" id="list"></ul>
+      <p class="missing" id="missing"></p>
+    </div>
+
+    <div class="card">
+      <h2>Save</h2>
+      <p class="msg" id="save-note">Writes the data file and the shapes on Recovery, Training and Home on this computer. Then commit them.</p>
+      <div class="row"><button class="btn p" type="button" id="save">Save to the app</button><button class="btn" type="button" id="copy">Copy data</button></div>
+      <p class="msg" id="save-msg" role="status"></p>
+    </div>
+  </aside>
+</div>
+
+<script type="module">
+import { BODY_AREAS } from './features/muscles/data/bodyMap.js';
+import { MUSCLES, muscleById, placeOf, checkArea, validateAreas, pathPoints } from './features/muscles/services/bodyMap.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PX = 1254, K = 1000 / PX;            // picture pixels → viewBox units
+
+let areas = BODY_AREAS.map((a) => ({ ...a }));
+let sel = -1, mode = 'fill', addTo = -1, replacing = false, showNames = false, dirty = false;
+const undoStack = [];
+function snapshot() { undoStack.push(JSON.stringify({ areas, sel })); if (undoStack.length > 60) undoStack.shift(); $('undo').disabled = false; dirty = true; }
+$('undo').onclick = () => { const s = undoStack.pop(); if (!s) return; ({ areas, sel } = JSON.parse(s)); addTo = -1; $('undo').disabled = !undoStack.length; render(); };
+addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('undo').click(); } });
+addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+
+// ── Colour per muscle (left and right share one) ───────────
+const hue = (id) => { const base = id.replace(/-[lr]$/, ''); let h = 0; for (const c of base) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const colour = (id) => muscleById(id) ? `hsl(${hue(id)} 65% 45%)` : '#8E8E93';
+const viewWord = (p) => p ? `${p.view === 'front' ? 'Front' : 'Back'} view, the person’s ${p.side === 'middle' ? 'middle' : p.side + ' side'}` : '';
+const autoName = (id, d) => { const m = muscleById(id); if (!m) return ''; const p = placeOf(d); return m.name + (/forearm|calves/.test(id) && p ? ` (${p.view})` : ''); };
+
+// ── Render ──────────────────────────────────────────────────
+function render() {
+  $('areas').innerHTML = areas.map((a, i) => `<path class="area${i === sel ? ' sel' : ''}${checkArea(a).length ? ' bad' : ''}" data-i="${i}" d="${esc(a.d)}" fill="${colour(a.muscle)}" stroke="${colour(a.muscle)}"><title>${esc(a.name)}</title></path>`).join('');
+  $('labels').innerHTML = showNames ? areas.map((a) => { const p = pathPoints(a.d); if (!p.length) return ''; const x = p.reduce((s, q) => s + q[0], 0) / p.length, y = p.reduce((s, q) => s + q[1], 0) / p.length; return `<text class="lbl" x="${x.toFixed(0)}" y="${y.toFixed(0)}" text-anchor="middle">${esc(a.name)}</text>`; }).join('') : '';
+  const bad = areas.filter((a) => checkArea(a).length).length;
+  $('count').textContent = `${areas.length} areas${bad ? ` · ${bad} to fix` : ''}`;
+  $('list').innerHTML = areas.map((a, i) => ({ a, i })).sort((x, y) => (placeOf(x.a.d)?.cx > 500) - (placeOf(y.a.d)?.cx > 500) || x.a.name.localeCompare(y.a.name))
+    .map(({ a, i }) => { const w = checkArea(a); return `<li><button type="button" data-i="${i}"${i === sel ? ' aria-current="true"' : ''}><i style="background:${colour(a.muscle)}"></i><span class="n">${esc(a.name || 'Unnamed')}</span>${w.length ? `<span class="bad">${esc(w[0])}</span>` : `<span class="m">${esc(a.muscle)}</span>`}</button></li>`; }).join('');
+  const drawn = new Set(areas.map((a) => a.muscle));
+  const missing = MUSCLES.filter((m) => !drawn.has(m.id)).map((m) => m.name);
+  $('missing').textContent = missing.length ? 'Not drawn yet: ' + missing.join(', ') : 'Every muscle has an area.';
+  renderEdit();
+  hint();
+}
+function renderEdit() {
+  const a = areas[sel];
+  $('edit').hidden = !a;
+  if (!a) return;
+  $('edit-h').textContent = a.name || 'New area';
+  $('where').textContent = viewWord(placeOf(a.d)) + ` · ${(a.d.match(/M/g) || []).length} piece${(a.d.match(/M/g) || []).length === 1 ? '' : 's'}`;
+  if (document.activeElement !== $('muscle')) {
+    $('muscle').innerHTML = `<option value="">Choose a muscle…</option>` + MUSCLES.map((m) => `<option value="${m.id}"${m.id === a.muscle ? ' selected' : ''}>${esc(m.name)}${areas.some((x, j) => j !== sel && x.muscle === m.id) ? ' (has an area)' : ''}</option>`).join('');
+  }
+  if (document.activeElement !== $('name')) $('name').value = a.name;
+  const w = checkArea(a), p = placeOf(a.d);
+  const flip = muscleById(a.muscle) && /-[lr]$/.test(a.muscle) && p && p.side !== 'middle' ? a.muscle.replace(/-[lr]$/, p.side === 'left' ? '-l' : '-r') : null;
+  $('warn').hidden = !w.length;
+  $('warn').innerHTML = w.map(esc).join('<br>') + (flip && flip !== a.muscle ? ` <button type="button" id="flip">Use ${esc(muscleById(flip).name)}</button>` : '');
+  const fb = $('flip'); if (fb) fb.onclick = () => { snapshot(); const auto = a.name === autoName(a.muscle, a.d); a.muscle = flip; if (auto) a.name = autoName(flip, a.d); render(); };
+  $('piece').textContent = addTo === sel && !replacing ? 'Adding: tap or draw' : 'Add a piece';
+  $('redraw').textContent = addTo === sel && replacing ? 'Redrawing: tap or draw' : 'Redraw shape';
+  $('unpiece').disabled = (a.d.match(/M/g) || []).length < 2;
+}
+function hint() {
+  $('hint').textContent = addTo >= 0 ? `${replacing ? 'New shape for' : 'Adding a piece to'} “${areas[addTo]?.name || 'this area'}”: ${mode === 'draw' ? 'draw around it' : 'tap inside its outline'}`
+    : mode === 'fill' ? 'Tap inside a muscle’s outline to make an area from the drawing’s lines'
+    : mode === 'draw' ? 'Press and draw all the way around an area, then let go'
+    : 'Tap an area to name it or link it to a muscle';
+}
+
+// ── Editing an area ─────────────────────────────────────────
+$('muscle').onchange = () => { const a = areas[sel]; if (!a) return; snapshot(); const auto = !a.name || a.name === autoName(a.muscle, a.d); a.muscle = $('muscle').value; if (auto) a.name = autoName(a.muscle, a.d); render(); };
+$('name').oninput = () => { const a = areas[sel]; if (!a) return; if (!$('name').dataset.snap) { snapshot(); $('name').dataset.snap = '1'; } a.name = $('name').value; $('edit-h').textContent = a.name || 'New area'; };
+$('name').onchange = () => { delete $('name').dataset.snap; render(); };
+$('del').onclick = () => { if (sel < 0) return; snapshot(); areas.splice(sel, 1); sel = -1; addTo = -1; render(); };
+$('done').onclick = () => { sel = -1; addTo = -1; replacing = false; render(); };
+$('redraw').onclick = () => { const on = !(addTo === sel && replacing); addTo = on ? sel : -1; replacing = on; if (mode === 'select') setMode('fill'); render(); };
+$('piece').onclick = () => { const on = !(addTo === sel && !replacing); addTo = on ? sel : -1; replacing = false; if (mode === 'select') setMode('fill'); render(); };
+$('unpiece').onclick = () => { const a = areas[sel]; if (!a) return; const parts = a.d.split(/(?=M)/); if (parts.length < 2) return; snapshot(); a.d = parts.slice(0, -1).join(' ').trim(); render(); };
+$('list').onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; sel = +b.dataset.i; addTo = -1; render(); scrollToArea(sel); };
+function scrollToArea(i) { const el = $('areas').querySelector(`[data-i="${i}"]`); if (el && zoom > 1) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }
+
+// ── Tools ───────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+  $('canvas').classList.toggle('drawing', m === 'draw'); $('canvas').classList.toggle('filling', m === 'fill');
+  hint();
+}
+document.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => setMode(b.dataset.mode));
+let zoom = 1;
+document.querySelectorAll('[data-zoom]').forEach((b) => b.onclick = () => {
+  zoom = +b.dataset.zoom;
+  document.querySelectorAll('[data-zoom]').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
+  sizeCanvas();
+});
+function sizeCanvas() {
+  const box = $('scroll'), w = Math.min(box.clientWidth - 32, (box.clientHeight - 40) || 9999);
+  $('canvas').style.width = Math.max(280, Math.round(Math.max(w, 280) * zoom)) + 'px';
+}
+addEventListener('resize', sizeCanvas);
+$('names').onclick = () => { showNames = !showNames; $('names').setAttribute('aria-pressed', String(showNames)); render(); };
+
+function svgPoint(e) {
+  const r = $('svg').getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width * 1000, (e.clientY - r.top) / r.height * 1000];
+}
+
+// A finished shape: a new area (named next), or a piece of the one being added to.
+function addShape(d) {
+  snapshot();
+  if (addTo >= 0 && areas[addTo]) { areas[addTo].d = replacing ? d : areas[addTo].d + ' ' + d; sel = addTo; addTo = -1; replacing = false; }
+  else { areas.push({ name: '', muscle: '', d }); sel = areas.length - 1; }
+  render();
+  if (!areas[sel].muscle) $('muscle').focus();
+}
+
+// ── Tap to outline: flood fill between the drawing's lines ──
+let lineMask = null;
+const imgReady = new Promise((res) => { const im = $('img'); if (im.complete && im.naturalWidth) res(); else im.onload = res; });
+async function mask() {
+  if (lineMask) return lineMask;
+  await imgReady;
+  const c = document.createElement('canvas'); c.width = PX; c.height = PX;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage($('img'), 0, 0, PX, PX);
+  const px = g.getImageData(0, 0, PX, PX).data;
+  lineMask = new Uint8Array(PX * PX);
+  for (let i = 0; i < PX * PX; i++) {
+    const a = px[i * 4 + 3], l = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+    lineMask[i] = a > 60 && l < 170 ? 1 : 0;
+  }
+  return lineMask;
+}
+function dilate(src, r) {
+  const tmp = new Uint8Array(PX * PX), out = new Uint8Array(PX * PX);
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+    let v = 0; for (let k = -r; k <= r && !v; k++) { const xx = x + k; if (xx >= 0 && xx < PX && src[y * PX + xx]) v = 1; }
+    tmp[y * PX + x] = v;
+  }
+  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
+    let v = 0; for (let k = -r; k <= r && !v; k++) { const yy = y + k; if (yy >= 0 && yy < PX && tmp[yy * PX + x]) v = 1; }
+    out[y * PX + x] = v;
+  }
+  return out;
+}
+const blockedCache = new Map();
+async function blocked(r) { if (!blockedCache.has(r)) blockedCache.set(r, dilate(await mask(), r)); return blockedCache.get(r); }
+
+async function fillAt(vx, vy) {
+  const r = +$('gap').value, wall = await blocked(r);
+  let sx = Math.round(vx / K), sy = Math.round(vy / K);
+  // Tapped on a line: start from the nearest open pixel.
+  if (wall[sy * PX + sx]) {
+    let best = null;
+    for (let d = 1; d <= 10 && !best; d++) for (let dy = -d; dy <= d && !best; dy++) for (let dx = -d; dx <= d; dx++) {
+      const x = sx + dx, y = sy + dy; if (x >= 0 && y >= 0 && x < PX && y < PX && !wall[y * PX + x]) { best = [x, y]; break; }
+    }
+    if (!best) return say('That’s on a line. Tap inside the outline', 'err');
+    [sx, sy] = best;
+  }
+  const region = new Uint8Array(PX * PX), queue = new Int32Array(PX * PX);
+  let head = 0, tail = 0, n = 0, edge = false;
+  const LIMIT = 90000;   // about 6% of the picture: bigger means the outline isn't closed
+  region[sy * PX + sx] = 1; queue[tail++] = sy * PX + sx;
+  while (head < tail) {
+    const i = queue[head++], x = i % PX, y = (i / PX) | 0;
+    if (++n > LIMIT) break;
+    if (x === 0 || y === 0 || x === PX - 1 || y === PX - 1) { edge = true; break; }
+    for (const j of [i - 1, i + 1, i - PX, i + PX]) if (!region[j] && !wall[j]) { region[j] = 1; queue[tail++] = j; }
+  }
+  if (edge || n > LIMIT) return say('That outline isn’t closed: it leaked out. Raise Gaps, or use Draw around', 'err');
+  if (n < 30) return say('That space is too small. Zoom in, or lower Gaps', 'err');
+  // Grow back over the lines' near half, so neighbouring areas meet.
+  const grown = dilate(region, r + 1);
+  const d = traceOutline(grown);
+  if (!d) return say('Couldn’t outline that. Try Draw around', 'err');
+  say('');
+  addShape(d);
+}
+
+// Outer boundary of a pixel region (Moore neighbour tracing), simplified, in viewBox units.
+function traceOutline(reg) {
+  let start = -1;
+  for (let i = 0; i < reg.length; i++) if (reg[i]) { start = i; break; }
+  if (start < 0) return null;
+  const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const at = (x, y) => x >= 0 && y >= 0 && x < PX && y < PX && reg[y * PX + x];
+  let x = start % PX, y = (start / PX) | 0, dir = 7;
+  const sx = x, sy = y, pts = [[x, y]];
+  for (let steps = 0; steps < 200000; steps++) {
+    let found = false;
+    for (let k = 0; k < 8; k++) {
+      const nd = (dir + 6 + k) % 8, nx = x + dirs[nd][0], ny = y + dirs[nd][1];
+      if (at(nx, ny)) { x = nx; y = ny; dir = nd; found = true; break; }
+    }
+    if (!found) break;
+    if (x === sx && y === sy) break;
+    pts.push([x, y]);
+  }
+  if (pts.length < 6) return null;
+  const simple = rdp(pts, 1.6);
+  return 'M ' + simple.map(([px, py]) => `${(px * K).toFixed(1)},${(py * K).toFixed(1)}`).join(' L ') + ' Z';
+}
+function rdp(pts, eps) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop(); let best = -1, bd = 0;
+    const [ax, ay] = pts[a], [bx, by] = pts[b], len = Math.hypot(bx - ax, by - ay) || 1;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((bx - ax) * (ay - pts[i][1]) - (ax - pts[i][0]) * (by - ay)) / len; if (d > bd) { bd = d; best = i; } }
+    if (bd > eps) { keep[best] = 1; stack.push([a, best], [best, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+// ── Draw around ─────────────────────────────────────────────
+let pen = null;
+$('svg').addEventListener('pointerdown', (e) => {
+  if (mode === 'draw') {
+    e.preventDefault(); $('svg').setPointerCapture(e.pointerId);
+    pen = [svgPoint(e)]; $('pen').setAttribute('points', pen.map((p) => p.join(',')).join(' '));
+    return;
+  }
+  const hit = e.target.closest('.area');
+  if (mode === 'select' || (hit && addTo < 0 && mode !== 'fill')) { sel = hit ? +hit.dataset.i : -1; render(); return; }
+});
+$('svg').addEventListener('pointermove', (e) => {
+  if (!pen) return;
+  const p = svgPoint(e), last = pen[pen.length - 1];
+  if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 2) return;
+  pen.push(p); $('pen').setAttribute('points', pen.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' '));
+});
+function endPen() {
+  if (!pen) return;
+  const pts = pen; pen = null; $('pen').setAttribute('points', '');
+  if (pts.length < 8) return say('Draw all the way around the area', 'err');
+  const s = rdp(pts, 0.9);
+  addShape('M ' + s.map(([x, y]) => `${Math.min(1000, Math.max(0, x)).toFixed(1)},${Math.min(1000, Math.max(0, y)).toFixed(1)}`).join(' L ') + ' Z');
+}
+$('svg').addEventListener('pointerup', endPen);
+$('svg').addEventListener('pointercancel', () => { pen = null; $('pen').setAttribute('points', ''); });
+$('svg').addEventListener('click', (e) => {
+  if (mode !== 'fill') return;
+  const hit = e.target.closest('.area');
+  // Tapping an area that's already there selects it (unless adding a piece to another one).
+  if (hit && addTo < 0) { sel = +hit.dataset.i; render(); return; }
+  const [x, y] = svgPoint(e);
+  say('Outlining…'); setTimeout(() => fillAt(x, y), 0);
+});
+
+// ── Save ────────────────────────────────────────────────────
+function say(t, kind = '') { $('hint').textContent = t || ''; $('hint').style.color = kind === 'err' ? 'var(--red)' : ''; if (!t) hint(); }
+function saveMsg(t, kind) { $('save-msg').textContent = t; $('save-msg').className = 'msg ' + (kind || ''); }
+function ready() {
+  const unlinked = areas.findIndex((a) => !muscleById(a.muscle));
+  if (unlinked >= 0) { sel = unlinked; render(); saveMsg('Link every area to a muscle first', 'err'); return null; }
+  try { return validateAreas(areas); } catch (e) { saveMsg(e.message, 'err'); return null; }
+}
+$('save').onclick = async () => {
+  const ok = ready(); if (!ok) return;
+  const sides = areas.filter((a) => checkArea(a).length).length;
+  if (sides && !confirm(`${sides} area${sides === 1 ? ' is' : 's are'} linked to the other side of the body. Save anyway?`)) return;
+  let key = ''; try { key = localStorage.getItem('arete.devkey') || ''; } catch {}
+  saveMsg('Saving…');
+  try {
+    const r = await fetch('/__dev/bodymap', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Key': key }, body: JSON.stringify({ areas: ok }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 404 ? 'Saving works from the dev server (npm run dev). Use Copy data here' : d.error || 'Couldn’t save');
+    dirty = false;
+    saveMsg(`Saved ${d.count} areas. Recovery, Training and Home now use them`, 'ok');
+  } catch (e) { saveMsg(e.message === 'Failed to fetch' ? 'Can’t reach the computer' : e.message, 'err'); }
+};
+$('copy').onclick = async () => {
+  const ok = ready(); if (!ok) return;
+  try { await navigator.clipboard.writeText(JSON.stringify(ok, null, 1)); saveMsg('Copied', 'ok'); } catch { saveMsg('Couldn’t copy', 'err'); }
+};
+
+setMode('fill'); sizeCanvas(); render();
+window.__bodymap = { get areas() { return areas; }, fillAt, get sel() { return sel; } };
+</script>
+</body>
+</html>
