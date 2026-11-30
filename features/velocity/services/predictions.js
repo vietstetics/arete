@@ -16,7 +16,9 @@ export function predictionProfile(record = {}, context = {}) {
     userId: textId(record.userId ?? context.userId),
     exerciseId: textId(record.profileExerciseId ?? record.exerciseId ?? context.exerciseId),
     equipmentId: textId(record.equipmentId ?? record.equipmentKey ?? context.equipmentId ?? context.equipmentKey),
-    source: textId(record.source ?? context.source), units: record.units ?? context.units,
+    // 0.5× sets are their own profile (the lens measures a little differently); 1× keeps the plain source,
+    // so sets from before lenses were recorded still match.
+    source: textId((record.source ?? context.source) && ((record.lens ?? context.lens) === '0.5x' ? `${record.source ?? context.source}@0.5x` : (record.source ?? context.source))), units: record.units ?? context.units,
     metric: textId(record.metric ?? context.metric), endpoint: context.endpoint ?? endpointOf(record),
   };
 }

@@ -37,6 +37,7 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .ibtn svg{width:18px;height:18px}
 .ttl{flex:1;color:#fff;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;min-width:0}
 .ttl em{font-style:normal;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:rgba(88,219,61,.2);color:#B9F5AA;padding:3px 7px;border-radius:999px}
+.lens-zone{position:absolute;left:22%;right:22%;top:14%;bottom:14%;border:1.5px dashed rgba(255,255,255,.35);border-radius:14px;pointer-events:none;z-index:1}
 .pill{min-height:34px;padding:0 12px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;font-size:12.5px;font-weight:600}
 
 .status{position:absolute;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));z-index:3;max-width:calc(100% - 32px);padding:9px 14px;border-radius:999px;background:rgba(14,17,12,.72);color:#fff;font-size:13.5px;font-weight:600;text-align:center;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
@@ -251,12 +252,14 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
   <div class="stage" id="stage">
     <video id="video" playsinline muted></video>
     <canvas id="canvas"></canvas>
+    <div class="lens-zone" id="lens-zone" hidden aria-hidden="true"></div>
     <div class="top">
       <a class="ibtn" href="workouts.html" aria-label="Back to Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
       <div class="ttl">&nbsp;</div>
       <button class="pill" id="arm-btn" aria-label="Choose arm">Arm: Auto</button>
       <button class="pill" id="min-btn" hidden aria-pressed="false" title="Hide the skeleton during the set">Minimal</button>
       <button class="ibtn" id="snd-btn" hidden aria-pressed="true" aria-label="Sound on"></button>
+      <button class="pill" id="lens-btn" hidden aria-label="Lens">1×</button>
       <button class="ibtn" id="flip-btn" aria-label="Switch camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><polyline points="14 9 14.5 11 12.5 11.5"/><polyline points="10 17 9.5 15 11.5 14.5"/></svg></button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite">&nbsp;</div>
@@ -405,6 +408,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
 import { createRepCounter, createReturnCounter, createHeightTracker, HEIGHT_DEFAULTS, createPullupTracker, PULLUP_DEFAULTS, createStillGate, armExtension, REACH_DEFAULTS, jointAngle, oneEuro, pickPerson } from './features/standard/services/repEngine.js';
 import { concentricVelocity, metresPerUnit, lossBand, BODY as PROPORTIONS } from './features/standard/services/velocity.js';
 import { createPlateSession } from './features/velocity/services/live/plateSession.js';
+import { findUltraWide, lensConstraints, zoomOut, ultraWideAvailable, hfovFor, savedLens, saveLens } from './features/velocity/services/live/lens.js';
 import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { barMetrics, barStill } from './features/velocity/services/bar3d.js';
@@ -765,6 +769,8 @@ const armVisibility = (p, s) => ARMS[s].reduce((t, i) => t + (p[i].visibility ??
 let handLandmarker = null;
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 let landmarker = null, stream = null, facing = EX.facing || 'user', source = 'camera';
+// Lens on the back camera: what was asked for (kept between visits) and what the camera is actually using.
+let lens = savedLens(localStorage), lensUsed = '1x', lensAvail = false;
 let armMode = 'auto', side = null, visSum = { left: 0, right: 0 };
 let counter = null, euro = oneEuro(), center = null;
 let tracker = EX.height ? createHeightTracker(EX.height, { minVis: MIN_VIS }) : null;
@@ -810,7 +816,7 @@ function plateStart() {
   if (!PLATE_ON || demo) return;
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return;
-  plateSess = createPlateSession({ vw, vh, radiusM: (diameterCm || 45) / 200 });
+  plateSess = createPlateSession({ vw, vh, radiusM: (diameterCm || 45) / 200, hfovDeg: hfovFor(source === 'camera' ? lensUsed : '1x') });
   grabber = grabber || createFrameGrabber();
   if (source === 'camera') {
     motion = motion || createMotionWatch();
@@ -1288,8 +1294,20 @@ async function startCamera() {
     if (generation !== startGeneration) return;
     // Squat and bench measure the bar from the plate: 60 fps where the phone can (bar speed is more
     // accurate — about 2.5% vs 4% mean error in the accuracy sweep); frames are timed as captured either way.
-    const acquired = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: PLATE_ON ? 60 : 30 } }, audio: false });
+    const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: PLATE_ON ? 60 : 30 } };
+    // 0.5×: the ultra-wide back camera if the phone lists it, otherwise zoom below 1 if the camera offers it.
+    const back = facing === 'environment', wantWide = back && lens === '0.5x';
+    let ultra = null;
+    if (wantWide) { try { ultra = findUltraWide(await navigator.mediaDevices.enumerateDevices()); } catch {} }
+    let acquired;
+    try { acquired = await navigator.mediaDevices.getUserMedia({ video: back ? lensConstraints(wantWide ? '0.5x' : '1x', ultra, base) : { ...base, facingMode: facing }, audio: false }); }
+    catch (err) { if (!ultra) throw err; ultra = null; acquired = await navigator.mediaDevices.getUserMedia({ video: { ...base, facingMode: 'environment' }, audio: false }); }
     if (generation !== startGeneration) { acquired.getTracks().forEach((t) => t.stop()); return; }
+    const track = acquired.getVideoTracks()[0];
+    lensUsed = wantWide && (ultra || await zoomOut(track)) ? '0.5x' : '1x';
+    lensAvail = back && (lensUsed === '0.5x' || await ultraWideAvailable(track));
+    showLens();
+    if (wantWide && lensUsed !== '0.5x') setStatus('This phone’s 0.5× lens isn’t available here, so 1× is used', 'warn');
     stopStream(); stream = acquired;
     if (sourceURL) { URL.revokeObjectURL(sourceURL); sourceURL = null; }
     video.removeAttribute('src'); video.onended = null;
@@ -1323,6 +1341,7 @@ async function startFile(file) {
     if (sourceURL) URL.revokeObjectURL(sourceURL);
     sourceURL = URL.createObjectURL(file);
     video.srcObject = null; video.src = sourceURL; video.classList.remove('mirror');
+    lensUsed = '1x'; showLens();
     video.onended = () => endSet();
     await playVideo(video);
     if (generation !== startGeneration) { video.pause(); return; }
@@ -1952,6 +1971,7 @@ function currentLiveRecord() {
   const record = buildLiveSetRecord({ ...(liveRecordId ? {id:liveRecordId}:{}), at:liveRecordAt,
     reps:counter.reps, standard:counter.standard, lift:EXK, exercise:exerciseName, loadKg:setLoadKg,
     typedRir:reportedRir, reportedEffort:{rir:reportedRir,rpe:reportedRpe,enteredAs:reportedRir!==null?'rir':reportedRpe!==null?'rpe':null,at:Date.now()},
+    lens: source === 'camera' ? lensUsed : null,
     source:barSource==='plate'?'plate':'pose-baseline', scaled:Number.isFinite(mpu()), velocityScale:Number.isFinite(mpu())?mpu():1, fps,
     nativeUnits:barSource==='plate'?'metres':EX.lift?(liftTr&&liftTr.mode==='palm'?'hand-size':'limb-lengths'):EX.height?'body-lengths':EX.row?'arm-lengths':EX.press||requestedSource==='hand'?'pixels':'radians',
     calibration:barSource==='plate'?{version:'plate-diameter-v1',diameterM:(diameterCm||45)/100,cameraIntrinsics:'assumed',validated:false}:{version:'height-proportions-v1',heightCm:heightCm||null,validated:false},
@@ -2303,10 +2323,26 @@ $('arm-btn').onclick = () => {
   $('arm-btn').textContent = cap(EX.part) + ': ' + cap(armMode);
   if (phase === 'finding' || phase === 'ready') { side = armMode === 'auto' ? null : armMode; visSum = { left: 0, right: 0 }; }
 };
+// The lens switch: only on the back camera of a phone with a 0.5× lens. The dashed box is where the bar
+// should stay on 0.5× (the picture bends most near the edges).
+function showLens() {
+  const b = $('lens-btn');
+  b.hidden = !(lensAvail && facing === 'environment' && source === 'camera');
+  b.textContent = lensUsed === '0.5x' ? '0.5×' : '1×';
+  b.setAttribute('aria-label', lensUsed === '0.5x' ? 'Lens 0.5×, ultra-wide. Switch to 1×' : 'Lens 1×. Switch to 0.5×, ultra-wide');
+  $('lens-zone').hidden = !(lensUsed === '0.5x' && facing === 'environment' && source === 'camera');
+}
+$('lens-btn').onclick = async () => {
+  if (counter?.reps.length && phase !== 'done') endSet();
+  lens = lensUsed === '0.5x' ? '1x' : '0.5x'; saveLens(localStorage, lens);
+  if (stream) { stopStream(); await startCamera(); }
+  if (lensUsed === '0.5x') setStatus('0.5×: film from closer, and keep the bar inside the box. Speed is a little less exact than 1×');
+};
 $('flip-btn').onclick = async () => {
   if (counter?.reps.length && phase !== 'done') endSet();
   facing = facing === 'user' ? 'environment' : 'user';
   if (stream) { stopStream(); await startCamera(); }
+  showLens();
 };
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'hidden' && starting) startGeneration++;

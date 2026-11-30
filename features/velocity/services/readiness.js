@@ -38,6 +38,8 @@ export function speedReadiness(today, history, opts = {}) {
   for (const h of (history || []).slice().sort((a, b) => a.at - b.at)) {
     if (!h || h.sessionId === today.sessionId || !(h.at < now) || now - h.at > o.windowDays * 864e5) continue;
     if (today.equipmentKey && h.equipmentKey && h.equipmentKey !== today.equipmentKey) continue;
+    // A set filmed on the other lens (0.5× vs 1×) measures differently: never the usual for this one.
+    if ((h.record?.lens === '0.5x') !== (today.record?.lens === '0.5x')) continue;
     if (!sameLoad(h.loadKg, today.loadKg, o)) continue;
     const s = setSpeed(h.record);
     if (Number.isFinite(s) && !firstPerSession.has(h.sessionId)) firstPerSession.set(h.sessionId, s);

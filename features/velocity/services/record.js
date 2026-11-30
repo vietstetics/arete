@@ -67,7 +67,7 @@ function finishRecord(rows, options, metadata) {
   result.derived.summary = { counted: result.counted, mean: result.mean, peak: result.peak, mpv: result.meanPropulsive,
     lossPct: result.lossPct, originalLossPct: result.originalLossPct, standardLossPct: result.standardLossPct,
     comparisonRep: result.comparisonRep, fastestRep: result.fastestRep };
-  for (const key of ['id', 'userId', 'exerciseId', 'equipmentKey', 'sessionId', 'sessionDate', 'maximalIntent']) if (options[key] != null) result[key] = options[key];
+  for (const key of ['id', 'userId', 'exerciseId', 'equipmentKey', 'sessionId', 'sessionDate', 'maximalIntent', 'lens']) if (options[key] != null) result[key] = options[key];
   if (metadata.view) result.view = safe(metadata.view);
   return result;
 }

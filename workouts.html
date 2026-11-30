@@ -1410,6 +1410,7 @@ function veloLine(r){
   const n=r.counted, bits=[`${n} rep${n===1?'':'s'}`];
   if(r.units==='m/s'&&Number.isFinite(r.best)) bits.push(`best ${r.best.toFixed(2)} m/s`);
   if(Number.isFinite(r.lossPct)) bits.push(`${Math.round(r.lossPct)}% loss`);
+  if(r.lens==='0.5x') bits.push('0.5× lens');
   return bits.join(' · ');
 }
 // Speed set to set (features/velocity/services/setChain.js): each tracked set's first-rep speed and its own speed loss.
