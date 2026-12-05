@@ -123,6 +123,10 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 /* Height / weight, and the verdict after the set */
 .fields{display:flex;gap:8px;margin-top:12px}
 .field{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--ink2)}
+.field select,.field textarea{width:100%;border-radius:12px;border:0;background:var(--wash);padding:10px 12px;font:inherit;font-size:16px;font-weight:600;color:var(--ink)}
+.field textarea{min-height:96px;font-variant-numeric:tabular-nums;resize:vertical}
+.vbt-res{margin-top:10px;padding:12px;border-radius:12px;background:var(--wash);font-size:13px;line-height:1.5;color:var(--ink2)}
+.vbt-res b{color:var(--ink)}
 .field input{width:100%;height:44px;border-radius:12px;border:0;background:var(--wash);padding:0 12px;font:inherit;font-size:16px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .verdict{margin-top:12px;padding:14px;border-radius:16px;background:var(--wash)}
 .verdict b{display:block;font-size:18px;font-weight:800;letter-spacing:-.01em}
@@ -347,6 +351,14 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <label class="field">Reported RIR<input id="rir-in" type="number" inputmode="decimal" min="0" max="10" step="0.5" placeholder="Optional"></label>
         <button class="btn p" id="coach-btn">Review set (coach view)</button>
       </div>
+      <details class="coach-metrics" id="vbt-check" hidden><summary>Vitruve check</summary>
+        <p class="hint">Filmed with the Vitruve clipped on? Type its numbers for this set: one rep per line, mean velocity (m/s), then range of motion (cm). For example <b>0.62, 48</b>. A CSV from the Vitruve app works too.</p>
+        <label class="field">Exercise<select id="vbt-ex"></select></label>
+        <label class="field" id="vbt-var-f">Variant<select id="vbt-var"></select></label>
+        <label class="field">Vitruve reps<textarea id="vbt-ref" placeholder="0.62, 48&#10;0.60, 48&#10;0.55, 47" autocomplete="off" spellcheck="false"></textarea></label>
+        <div class="acts"><button class="btn p" id="vbt-save" type="button">Save the pair</button><a class="btn s" href="vbt-dashboard.html">Accuracy dashboard</a></div>
+        <div class="vbt-res" id="vbt-res" hidden role="status"></div>
+      </details>
       <details class="coach-metrics"><summary>Optional personal calibration labels</summary>
         <p class="hint">Report what happened; training to failure is not required. Reports are subjective labels, not exact ground truth.</p>
         <label class="field">RIR endpoint<select id="failure-endpoint"><option value="">Not specified</option><option value="technical">Technical failure (cannot maintain the agreed form)</option><option value="momentary">Momentary muscular failure (cannot complete the lift)</option></select></label>
@@ -416,6 +428,9 @@ import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { createLiftDetector, countBarReps } from './features/velocity/services/sbd.js';
 import { createFrameClock } from './features/velocity/services/live/frameClock.js';
 import { buildLiveSetRecord, saveSetRecord } from './features/velocity/services/record.js';
+import { compareSet } from './features/velocity/services/compare.js';
+import { VBT_EXERCISES, vbtExercisesForCamera, vbtExercise } from './features/velocity/data/vbtExercises.js';
+import { VALIDATION_KEY, listSessions, sessionFromSet, oursFromRecord, vbtProgress, parseVitruve } from './features/velocity/services/vbtProgress.js';
 import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarget, setChainTargetWeight, canonicalExerciseId, gatherPredictionHistory } from './features/velocity/services/workout.js';
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
 import { coachMetrics, renderCoachMetrics } from './features/velocity/services/coachMetrics.js';
@@ -2016,7 +2031,49 @@ function persistTrackedSet(updateTypedRir = false) {
     : saved ? 'Set measurements saved on this device.' : 'Storage is unavailable. Keep this page open to review your results.';
   return { record, attached };
 }
+// ── Vitruve check: this set's camera reps against the Vitruve's, saved for the accuracy dashboard ──
+// (vbt-dashboard.html). Only for sets with speed in m/s; one saved pair per set (saving again replaces it).
+const VBT_LAST = 'arete.vbt.exercise';
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function vbtPrepare() {
+  const box = $('vbt-check');
+  if (!SPEED || demo) { box.hidden = true; return; }
+  box.hidden = false;
+  const mine = vbtExercisesForCamera(EXK), rest = VBT_EXERCISES.filter((x) => x.how !== 'none' && !mine.includes(x));
+  let last = ''; try { last = localStorage.getItem(VBT_LAST) || ''; } catch {}
+  const pick = mine.some((x) => x.id === last) ? last : mine[0]?.id || last;
+  const opt = (x) => `<option value="${x.id}"${x.id === pick ? ' selected' : ''}>${esc(x.name)}</option>`;
+  $('vbt-ex').innerHTML = (mine.length ? `<optgroup label="This camera mode">${mine.map(opt).join('')}</optgroup>` : '') + `<optgroup label="All exercises">${rest.map(opt).join('')}</optgroup>`;
+  vbtVariants();
+}
+function vbtVariants() {
+  const ex = vbtExercise($('vbt-ex').value);
+  $('vbt-var-f').hidden = !ex?.variants.length;
+  $('vbt-var').innerHTML = (ex?.variants || []).map((v) => `<option>${esc(v)}</option>`).join('');
+}
+$('vbt-ex').onchange = vbtVariants;
+$('vbt-save').onclick = () => {
+  const res = $('vbt-res'); res.hidden = false;
+  const record = counter?.reps.length ? currentLiveRecord() : null;
+  if (!record) { res.innerHTML = 'No set to compare yet.'; return; }
+  if (record.units !== 'm/s') { res.innerHTML = 'This set’s speed isn’t in m/s, so it can’t be compared. Enter your height, or film the plate.'; return; }
+  const ref = parseVitruve($('vbt-ref').value);
+  if (!ref.length) { res.innerHTML = 'No Vitruve numbers found. One rep per line: mean velocity, then range of motion, e.g. <b>0.62, 48</b>.'; return; }
+  const exerciseId = $('vbt-ex').value, ex = vbtExercise(exerciseId);
+  const comparison = compareSet(oursFromRecord(record), ref, { scaled: true });
+  const session = { ...sessionFromSet({ exerciseId, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, record, comparison, loadKg: setLoadKg ?? null, lens: record.lens || '1x' }), setId: record.id };
+  const all = listSessions(localStorage).filter((x) => !(x.setId && x.setId === record.id));
+  all.push(session);
+  try { localStorage.setItem(VALIDATION_KEY, JSON.stringify(all)); localStorage.setItem(VBT_LAST, exerciseId); }
+  catch { res.innerHTML = 'Couldn’t save: this phone’s storage may be full.'; return; }
+  const mv = comparison.mv, row = vbtProgress(all).rows.find((x) => x.ex.id === exerciseId);
+  const sign = (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+  res.innerHTML = (mv.n ? `This set: <b>${mv.n} paired rep${mv.n === 1 ? '' : 's'}</b>, camera ${sign(mv.biasPct)} against the Vitruve.` : 'No rep had both a camera speed and a Vitruve speed.')
+    + (comparison.detected !== comparison.refReps ? ` The camera found ${comparison.detected} reps, the Vitruve ${comparison.refReps}: reps are matched in order.` : '')
+    + (row ? `<br>${esc(ex.name)}: <b>${row.n} / ${row.needed}</b> reps${row.n > 1 ? `, average ${sign(row.biasPct)} (±${row.ciPct}%)` : ''}.` : '');
+};
 function renderSummary() {
+  vbtPrepare();
   const s = counter.summary();
   $('d-count').textContent = s.counted; $('d-short').textContent = `${s.short} short`; $('d-unclear').textContent = `${s.unclear} unclear`;
   $('verdict').hidden = !SPEED; $('kg-next-f').hidden = !SPEED; $('chart-wrap').hidden = SPEED;

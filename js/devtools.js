@@ -174,6 +174,7 @@
       // The link that never changes (the computer's name, not its Wi-Fi address): bookmark it once.
       if (state.link) html += '<div class="dv-sec">Your dev link · bookmark it, it doesn’t change</div><div class="dv-add"><div style="font:13px ui-monospace,Menlo,monospace;word-break:break-all;color:#3A3A3C">' + esc(state.link) + '</div><button class="dv-b p" type="button" data-copylink>Copy link</button></div>';
       // Body map: draw around the muscles on the body diagram and name each area (body-map.html).
+      html += '<div class="dv-sec">Speed accuracy</div><div class="dv-list"><a class="dv-row" href="vbt-dashboard.html" style="color:inherit;text-decoration:none"><span class="n">Camera vs Vitruve, every exercise</span>' + ICON.chev + '</a><a class="dv-row" href="machine-cam.html" style="color:inherit;text-decoration:none"><span class="n">Machine camera (stacks, sleds)</span>' + ICON.chev + '</a></div>';
       html += '<div class="dv-sec">Body map</div><div class="dv-list"><a class="dv-row" href="body-map.html" style="color:inherit;text-decoration:none"><span class="n">Draw and name muscle areas</span>' + ICON.chev + '</a></div>';
       html += '<div class="dv-sec">Folders on the computer · tap one to add videos</div><div class="dv-list">';
       state.folders.forEach(function (x, i) {

@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0E110C">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="js/auth.js"></script>
+<script src="js/authguard.js"></script>
+<title>Arete — Machine camera</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<!--
+  Machine camera: bar speed of a weight stack, sled, plate horn or pull-up belt, without a sticker. Tap the
+  part that moves and a point a measured distance away along its line; the camera follows the tapped patch
+  (features/velocity/services/vision/patchTracker.js) and Arete's bar maths turns it into reps
+  (features/velocity/services/machineSet.js). Clip the Vitruve to the same part to compare.
+  Same look as curl-lab.html and isometric.html: the camera full screen, a white sheet below.
+-->
+<style>
+:root{--ink:#171B12;--ink2:#5F6A55;--ink3:#8B957F;--paper:#FFFFFF;--wash:#F3F5F1;--line:rgba(23,27,18,.10);--lime:#58DB3D;--lime-ink:#237A12;--amber-ink:#8A5A12;--red:#C0403A;--stage:#0E110C;--r:24px}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--stage);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,select,input{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.app{position:fixed;inset:0;display:flex;flex-direction:column}
+.stage{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--stage)}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.stage video{object-fit:cover}
+#overlay{touch-action:none}
+.idle{position:absolute;inset:0;display:grid;place-items:center;padding:0 32px;text-align:center;color:rgba(255,255,255,.55);font-size:14px;font-weight:600;line-height:1.5}
+.top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;z-index:3;background:linear-gradient(rgba(14,17,12,.75),rgba(14,17,12,0))}
+.ibtn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.12)}
+.ibtn svg{width:18px;height:18px}
+.ttl{flex:1;color:#fff;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;min-width:0}
+.ttl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status{position:absolute;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));z-index:3;max-width:calc(100% - 32px);padding:9px 14px;border-radius:999px;background:rgba(14,17,12,.72);color:#fff;font-size:13.5px;font-weight:600;text-align:center;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.status.good{background:rgba(35,122,18,.85)}.status.warn{background:rgba(138,90,18,.88)}
+.sheet{background:var(--paper);border-radius:var(--r) var(--r) 0 0;padding:16px 16px calc(14px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 30px rgba(0,0,0,.25);z-index:4;max-height:62vh;overflow-y:auto}
+.h{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.hint{font-size:12.5px;color:var(--ink2);line-height:1.5;margin-top:10px}
+.hint b{color:var(--ink)}
+.lbl{font-size:12px;font-weight:600;color:var(--ink2);margin-top:14px}
+select,input[type=number],input[type=text]{width:100%;height:44px;border-radius:12px;background:var(--wash);padding:0 12px;font-size:16px;font-weight:600;color:var(--ink);margin-top:6px}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.opt{min-width:48px;height:40px;padding:0 12px;border-radius:12px;background:var(--wash);font-size:14px;font-weight:700}
+.opt[aria-pressed="true"]{background:var(--ink);color:#F1F7E9}
+.guide{margin-top:14px;padding:14px;border-radius:16px;background:var(--wash)}
+.guide ol{list-style:none;display:grid;gap:10px}
+.guide li{display:grid;grid-template-columns:22px 1fr;gap:10px;font-size:12.5px;line-height:1.45;color:var(--ink2)}
+.guide li b{display:block;color:var(--ink);font-size:13.5px}
+.mk{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800;background:var(--lime-ink)}
+.mk.on{background:var(--ink)}
+.acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.btn{flex:1;min-height:50px;border-radius:15px;font-size:15px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;position:relative;min-width:120px}
+.btn.p{background:var(--ink);color:#F1F7E9}.btn.s{background:var(--wash);color:var(--ink)}
+.btn:disabled{opacity:.4}
+label.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.link{display:block;min-height:44px;margin-top:2px;font-size:13.5px;font-weight:700;color:var(--lime-ink);text-align:left}
+.read{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.big{display:flex;align-items:baseline;gap:8px}
+.big b{font-size:56px;font-weight:800;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.big span{font-size:14px;font-weight:600;color:var(--ink2)}
+.side{text-align:right;font-size:13px;font-weight:600;color:var(--ink2);padding-bottom:6px;font-variant-numeric:tabular-nums}
+.side b{display:block;font-size:22px;font-weight:800;color:var(--ink)}
+.list{list-style:none;margin-top:12px;display:grid;gap:6px}
+.rep{padding:10px 12px;border-radius:12px;background:var(--wash);font-size:13px;display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+.rep b{font-size:16px}.rep.no{color:var(--ink3)}
+.warn{margin-top:8px;font-size:12.5px;font-weight:600;color:var(--amber-ink)}
+.msg{font-size:13px;line-height:1.5;margin-top:10px;color:var(--ink2);font-weight:600}
+.msg:empty{display:none}.msg.err{color:var(--red)}.msg.ok{color:var(--lime-ink)}
+.estimate{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:rgba(88,219,61,.2);color:#B9F5AA;padding:3px 7px;border-radius:999px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stage" id="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="demo-cv" hidden></canvas>
+    <canvas id="overlay"></canvas>
+    <div class="idle" id="idle">Prop the phone up, side-on to the stack or sled, with its whole travel in view</div>
+    <div class="top">
+      <a class="ibtn" href="vbt-dashboard.html" id="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
+      <div class="ttl"><span id="title">Machine camera</span><em class="estimate">Prototype</em></div>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <div class="sheet" id="sheet">
+    <section id="setup">
+      <div class="h">Machine speed</div>
+      <p class="hint">Speed of the weight stack, sled or plate the Vitruve is clipped to, without a sticker. You tap what moves; the camera follows it.</p>
+      <p class="lbl">Exercise</p>
+      <select id="ex" aria-label="Exercise"></select>
+      <div class="guide"><ol>
+        <li><span class="mk">1</span><span><b>Phone propped, side-on</b>Facing the stack’s side (or the sled’s rail), 1.5–3 m away, the whole travel in view</span></li>
+        <li><span class="mk">2</span><span><b>Tap what moves</b>The top plate of the stack, the sled, the plate horn or the belt buckle</span></li>
+        <li><span class="mk">3</span><span><b>Tap a point a measured distance away</b>Along the line it moves on, e.g. the bottom of the stack. Measure that distance once with a tape</span></li>
+      </ol></div>
+      <button class="link" id="demo" type="button">No machine to hand? Try the demo</button>
+      <p class="msg" id="setup-msg" role="status"></p>
+      <div class="acts">
+        <label class="btn s">Analyse a video<input id="file" type="file" accept="video/*"></label>
+        <button class="btn p" id="start" type="button">Start camera</button>
+      </div>
+    </section>
+
+    <section id="calib" hidden>
+      <div class="h" id="calib-h">Tap what moves</div>
+      <p class="hint" id="calib-hint">Press and drag on the picture: a magnifier shows exactly where you are. Let go on the spot.</p>
+      <p class="lbl">Distance between the two points (cm, measured with a tape)</p>
+      <input id="dist" type="number" inputmode="decimal" min="5" max="400" step="0.1" placeholder="e.g. 60">
+      <p class="lbl">When you lift, the tapped part moves</p>
+      <div class="opts" role="group" aria-label="Lifting direction">
+        <button class="opt" type="button" data-dir="away" aria-pressed="true">Away from point 2</button>
+        <button class="opt" type="button" data-dir="toward" aria-pressed="false">Toward point 2</button>
+      </div>
+      <p class="msg" id="calib-msg" role="status"></p>
+      <div class="acts">
+        <button class="btn s" id="retap" type="button">Tap again</button>
+        <button class="btn p" id="go" type="button" disabled>Start the set</button>
+      </div>
+    </section>
+
+    <section id="live" hidden>
+      <div class="read">
+        <div class="big"><b id="reps">0</b><span>reps</span></div>
+        <div class="side"><b id="last">—</b>Last rep (m/s)</div>
+      </div>
+      <p class="hint" id="live-hint">Lift at max effort. Tap End set after your last rep.</p>
+      <div class="acts"><button class="btn p" id="end" type="button">End set</button></div>
+    </section>
+
+    <section id="result" hidden>
+      <div class="h">Speed per rep</div>
+      <ul class="list" id="rows"></ul>
+      <div id="warns"></div>
+      <p class="hint">Mean concentric velocity of the tapped part (the stack’s speed, not your hands’). Paste these into the tracker’s Arete column, beside the Vitruve’s.</p>
+      <p class="msg" id="result-msg" role="status"></p>
+      <div class="acts">
+        <button class="btn s" id="copy" type="button">Copy for the tracker</button>
+        <button class="btn p" id="again" type="button">New set</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script type="module">
+import { createPatchTracker } from './features/velocity/services/vision/patchTracker.js';
+import { calibrate, heightsFrom, measureMachineSet, minRomFor, FLAG_TEXT } from './features/velocity/services/machineSet.js';
+import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
+import { createFrameClock } from './features/velocity/services/live/frameClock.js';
+import { playVideo } from './features/velocity/services/live/playVideo.js';
+import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
+import { buildSetRecord, saveSetRecord } from './features/velocity/services/record.js';
+import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const params = new URLSearchParams(location.search);
+const video = $('video'), overlay = $('overlay'), demoCv = $('demo-cv');
+const grabber = createFrameGrabber(), clock = createFrameClock(), motion = createMotionWatch();
+const STORE = 'arete.machinecam';
+const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
+const remember = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} };
+
+// ── Exercises: the machine ones (stack, sled, lever) ──
+const MACHINE = VBT_EXERCISES.filter((x) => x.camera === 'machine');
+const start = vbtExercise(params.get('exercise'));
+$('ex').innerHTML = MACHINE.map((x) => `<option value="${x.id}"${start && start.id === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+const exId = () => $('ex').value;
+if (!params.get('exercise')) { const back = $('back'); back.href = 'index.html'; back.setAttribute('aria-label', 'Back home'); }
+
+let source = 'camera', stream = null, wakeLock = null, rvfc = 0, raf = 0, demoRaf = 0, starting = false;
+let phase = 'idle';          // idle | calib | live | done
+let frameW = 0, frameH = 0, still = null, stillImg = null, taps = [], dir = 'away', tracker = null, cal = null, track = [], startedMs = 0, lastLive = 0, result = null;
+
+function setStatus(text, kind = '') { const el = $('status'); el.textContent = text; el.hidden = !text; el.className = 'status' + (kind ? ' ' + kind : ''); }
+function show(id) { for (const s of ['setup', 'calib', 'live', 'result']) $(s).hidden = s !== id; $('idle').hidden = id === 'setup' ? false : true; }
+
+// ── Where the picture sits on screen (the video fills the stage, cropped like object-fit: cover) ──
+function view() {
+  const W = overlay.clientWidth, H = overlay.clientHeight, k = Math.max(W / frameW, H / frameH);
+  return { W, H, k, ox: (W - frameW * k) / 2, oy: (H - frameH * k) / 2 };
+}
+const toScreen = (p, v = view()) => [v.ox + p.x * v.k, v.oy + p.y * v.k];
+const toFrame = (cx, cy, v = view()) => { const r = overlay.getBoundingClientRect(); return { x: (cx - r.left - v.ox) / v.k, y: (cy - r.top - v.oy) / v.k }; };
+function ctx2d() {
+  const dpr = window.devicePixelRatio || 1, W = overlay.clientWidth, H = overlay.clientHeight;
+  if (overlay.width !== Math.round(W * dpr) || overlay.height !== Math.round(H * dpr)) { overlay.width = Math.round(W * dpr); overlay.height = Math.round(H * dpr); }
+  const c = overlay.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); return c;
+}
+const mediaSource = () => source === 'demo' ? demoCv : video;
+
+// ── Calibration: freeze a frame, tap the moving part and a measured point ──
+function freeze() {
+  frameW = source === 'demo' ? demoCv.width : video.videoWidth; frameH = source === 'demo' ? demoCv.height : video.videoHeight;
+  still = document.createElement('canvas'); still.width = frameW; still.height = frameH;
+  still.getContext('2d').drawImage(mediaSource(), 0, 0, frameW, frameH);
+  stillImg = grabber.grab(still, 0, 0, frameW, frameH, frameW, frameH);
+  taps = []; phase = 'calib'; show('calib');
+  const prev = saved[exId()]; if (prev) { $('dist').value = prev.distCm; setDir(prev.dir || 'away'); }
+  calibText(); drawCalib();
+}
+function calibText(loupe) {
+  $('calib-h').textContent = taps.length === 0 ? 'Tap what moves' : taps.length === 1 ? 'Tap a point a measured distance away' : 'Check the distance, then start';
+  $('calib-hint').textContent = taps.length === 0 ? 'The top plate of the stack, the sled, the plate horn or the belt buckle. Press and drag: a magnifier shows exactly where you are.'
+    : taps.length === 1 ? 'Along the line it moves on, e.g. the bottom of the stack or a mark on the rail. The further away, the more exact.' : 'Lifting direction and distance are remembered for this exercise.';
+  $('go').disabled = !(taps.length === 2 && Number(String($('dist').value).replace(',', '.')) > 5);
+  setStatus(taps.length < 2 ? (taps.length ? 'Now point 2' : 'Point 1: what moves') : '');
+}
+function drawCalib(loupe) {
+  const c = ctx2d(), v = view();
+  c.drawImage(still, v.ox, v.oy, frameW * v.k, frameH * v.k);
+  if (taps.length === 2) { const [a, b] = taps.map((p) => toScreen(p, v)); c.strokeStyle = '#58DB3D'; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); c.setLineDash([]); }
+  taps.forEach((p, i) => { const [x, y] = toScreen(p, v); c.strokeStyle = i ? '#fff' : '#58DB3D'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, 12, 0, 7); c.stroke(); c.fillStyle = c.strokeStyle; c.font = '700 13px Inter, sans-serif'; c.fillText(String(i + 1), x + 15, y - 12); });
+  if (loupe) {
+    // Magnifier above the finger: 3× the picture round the point, with a crosshair.
+    const [x, y] = toScreen(loupe, v), R = 56, Z = 3, ly = y - R - 40 < 70 ? y + R + 40 : y - R - 40;
+    c.save(); c.beginPath(); c.arc(x, ly, R, 0, 7); c.clip();
+    const sw = (2 * R) / (v.k * Z);
+    c.drawImage(still, loupe.x - sw / 2, loupe.y - sw / 2, sw, sw, x - R, ly - R, 2 * R, 2 * R);
+    c.strokeStyle = '#58DB3D'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - R, ly); c.lineTo(x + R, ly); c.moveTo(x, ly - R); c.lineTo(x, ly + R); c.stroke();
+    c.restore(); c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.arc(x, ly, R, 0, 7); c.stroke();
+  }
+}
+let dragging = false;
+overlay.addEventListener('pointerdown', (e) => { if (phase !== 'calib' || taps.length >= 2) return; dragging = true; overlay.setPointerCapture(e.pointerId); drawCalib(toFrame(e.clientX, e.clientY)); });
+overlay.addEventListener('pointermove', (e) => { if (dragging) drawCalib(toFrame(e.clientX, e.clientY)); });
+overlay.addEventListener('pointerup', (e) => {
+  if (!dragging) return; dragging = false;
+  const p = toFrame(e.clientX, e.clientY);
+  if (p.x >= 0 && p.y >= 0 && p.x < frameW && p.y < frameH) taps.push(p);
+  calibText(); drawCalib();
+});
+function setDir(d) { dir = d; document.querySelectorAll('[data-dir]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dir === d))); }
+document.querySelectorAll('[data-dir]').forEach((b) => b.onclick = () => setDir(b.dataset.dir));
+$('dist').addEventListener('input', () => calibText());
+$('retap').onclick = () => { taps = []; calibText(); drawCalib(); $('calib-msg').textContent = ''; };
+$('go').onclick = () => {
+  const distCm = Number(String($('dist').value).replace(',', '.'));
+  cal = calibrate(taps[0], taps[1], distCm / 100, dir);
+  const msg = $('calib-msg');
+  if (!cal) { msg.className = 'msg err'; msg.textContent = 'Put the two points further apart (at least a hand’s width on screen) and check the distance.'; return; }
+  tracker = createPatchTracker({ size: Math.max(21, Math.min(61, Math.round(frameW * 0.06) | 1)) });
+  if (!tracker.init(stillImg, taps[0].x, taps[0].y)) { msg.className = 'msg err'; msg.textContent = 'Nothing to follow there: tap a part with an edge, holes or writing on it.'; taps = []; calibText(); drawCalib(); return; }
+  saved[exId()] = { distCm, dir }; remember();
+  track = [{ t: 0, x: taps[0].x, y: taps[0].y, score: 1, ok: true }]; lastLive = 0; startedMs = performance.now(); motion.mark();
+  phase = 'live'; show('live'); $('reps').textContent = '0'; $('last').textContent = '—';
+  setStatus(source === 'file' ? 'Reading the set…' : 'Following it · lift at max effort', 'good');
+  if (source === 'file') video.play().catch(() => {});
+};
+
+// ── Frames ──
+function begin() {
+  clock.reset();
+  if (source === 'demo') { demoRaf = requestAnimationFrame(demoLoop); return; }
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) rvfc = video.requestVideoFrameCallback(onVideoFrame);
+  else raf = requestAnimationFrame(loop);
+}
+function onVideoFrame(now, md) {
+  rvfc = video.requestVideoFrameCallback(onVideoFrame);
+  const t = clock.time(md.mediaTime, now, { file: source === 'file', captureTime: md.captureTime });
+  if (t !== null) frame(t / 1000);
+}
+let lastVT = -1;
+function loop() { raf = requestAnimationFrame(loop); if (video.readyState < 2 || video.currentTime === lastVT) return; lastVT = video.currentTime; frame(source === 'file' ? video.currentTime : performance.now() / 1000); }
+let t0 = NaN;
+function frame(t) {
+  if (phase !== 'live' || !tracker) return;
+  if (!Number.isFinite(t0)) t0 = t;
+  const rel = t - t0 + 1e-6;
+  const r = tracker.plan(frameW, frameH, 1 / 60);
+  if (!(r.sw > tracker.size && r.sh > tracker.size)) { track.push({ t: rel, x: NaN, y: NaN, score: 0, ok: false }); return; }
+  const img = grabber.grab(mediaSource(), r.sx, r.sy, r.sw, r.sh, r.sw, r.sh); img.ox = r.sx; img.oy = r.sy;
+  const p = tracker.track(img, rel); track.push(p);
+  drawLive(p);
+  if (rel - lastLive > 0.5) { lastLive = rel; liveReps(); }
+}
+function drawLive(p) {
+  const c = ctx2d(), v = view(), s = tracker.size * v.k;
+  if (source === 'demo') c.drawImage(demoCv, v.ox, v.oy, frameW * v.k, frameH * v.k);
+  if (!p.ok) { setStatus('Lost it: keep the tapped part in view', 'warn'); return; }
+  const [x, y] = toScreen(p, v);
+  c.strokeStyle = '#58DB3D'; c.lineWidth = 3; c.strokeRect(x - s / 2, y - s / 2, s, s);
+  const [bx, by] = toScreen(taps[1], v); c.setLineDash([5, 6]); c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y); c.lineTo(bx, by); c.stroke(); c.setLineDash([]);
+}
+function liveReps() {
+  const res = measureMachineSet(track, cal, { minRom: minRomFor(exId()) }), ok = res.reps.filter((r) => r.ok);
+  $('reps').textContent = String(ok.length);
+  if (ok.length) $('last').textContent = ok[ok.length - 1].mcv.toFixed(2);
+  if (source !== 'file' && track[track.length - 1].ok) setStatus('Following it · lift at max effort', 'good');
+}
+function endSet() {
+  if (phase !== 'live') return;
+  phase = 'done';
+  const moved = motion.moved(startedMs, performance.now()).moved;
+  result = measureMachineSet(track, cal, { minRom: minRomFor(exId()), motionMoved: source === 'camera' && moved });
+  stopMedia(); setStatus('');
+  const ok = result.reps.filter((r) => r.ok);
+  $('rows').innerHTML = result.reps.length ? result.reps.map((r, i) => r.ok
+    ? `<li class="rep"><span>Rep ${i + 1}</span><span><b>${r.mcv.toFixed(2)}</b> m/s · ${(r.distance * 100).toFixed(1)} cm · ${r.T.toFixed(2)} s</span></li>`
+    : `<li class="rep no"><span>Rep ${i + 1}</span><span>${esc(r.why || 'Unclear')}</span></li>`).join('') : '<li class="rep no"><span>No reps found: the tapped part didn’t move far enough, or was lost</span></li>';
+  $('warns').innerHTML = result.flags.map((f) => `<p class="warn">${esc(FLAG_TEXT[f] || f)}</p>`).join('');
+  show('result');
+  // Kept like every tracked set, so Arete's Speed accuracy page can use it too (never in demo).
+  if (source !== 'demo' && ok.length) {
+    try {
+      const firstOk = result.reps.findIndex((r) => r.ok);
+      const rows = result.reps.map((r, i) => ({ n: i + 1, result: r.ok ? 'counted' : 'unclear', velocity: r.ok ? 'ok' : 'none', isStandard: i === firstOk, T: r.T, tStart: r.tStart, tEnd: r.tEnd, mcv: r.mcv, mcvOwn: r.mcv, distance: r.distance, pv: r.pv, mpv: r.mpv, why: r.why || '' }));
+      const ex = vbtExercise(exId());
+      saveSetRecord(localStorage, buildSetRecord({ rows, scaled: true, fps: result.fps, tracker: { source: 'machine', id: 'patch-live' }, quality: { flags: result.flags } }, { lift: 'machine', exercise: ex ? ex.name : exId(), exerciseId: exId(), lens: '1x' }));
+    } catch {}
+  }
+}
+$('end').onclick = endSet;
+video.addEventListener('ended', () => { if (source === 'file') endSet(); });
+$('copy').onclick = async () => {
+  const lines = (result?.reps || []).filter((r) => r.ok).map((r) => r.mcv.toFixed(2)).join('\n');
+  const msg = $('result-msg');
+  try { await navigator.clipboard.writeText(lines); msg.className = 'msg ok'; msg.textContent = 'Copied: paste into the tracker’s Arete column.'; }
+  catch { msg.className = 'msg'; msg.textContent = lines.replace(/\n/g, ', '); }
+};
+$('again').onclick = () => { phase = 'idle'; t0 = NaN; show('setup'); ctx2d(); };
+
+// ── Starting: camera, a video, or the demo ──
+async function begin2(kind, file) {
+  if (starting) return; starting = true; source = kind; t0 = NaN;
+  const motionOk = kind === 'camera' ? requestMotionPermission() : Promise.resolve(false);
+  $('setup-msg').textContent = '';
+  try {
+    if (kind === 'camera') {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable. Use HTTPS and a supported browser, or analyse a video.');
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+      video.srcObject = stream; video.removeAttribute('src'); await playVideo(video);
+      if (await motionOk) motion.start();
+      try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    } else if (kind === 'file') {
+      video.srcObject = null; video.src = URL.createObjectURL(file); video.muted = true;
+      await playVideo(video); video.pause(); video.currentTime = 0;
+      await new Promise((r) => { video.onseeked = r; setTimeout(r, 1500); });
+    } else { demoCv.width = 720; demoCv.height = 1280; demoT0 = performance.now(); drawDemo(0); }
+    $('idle').hidden = true;
+    freeze(); begin();
+    if (kind === 'demo') demoTaps();
+  } catch (e) {
+    stopMedia(); show('setup');
+    $('setup-msg').className = 'msg err';
+    $('setup-msg').textContent = e && e.name === 'NotAllowedError' ? 'Camera access is blocked. Allow it in Settings, then try again, or analyse a video instead' : 'Couldn’t start: ' + (e && e.message || e);
+  } finally { starting = false; }
+}
+$('start').onclick = () => begin2('camera');
+$('file').onchange = () => { const f = $('file').files[0]; $('file').value = ''; if (f) begin2('file', f); };
+$('demo').onclick = () => begin2('demo');
+function stopMedia() {
+  if (rvfc && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(rvfc); rvfc = 0;
+  cancelAnimationFrame(raf); cancelAnimationFrame(demoRaf);
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  motion.stop(); if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  if (source === 'file') video.pause();
+}
+window.addEventListener('pagehide', stopMedia);
+addEventListener('resize', () => { if (phase === 'calib') drawCalib(); });
+
+// ── Demo: a made-up weight stack lifted 0.5 m in 0.8 s, three times, filmed at 60 fps ──
+// Its true speed is 0.625 m/s; nothing from the demo is saved.
+const DEMO = { pxPerM: 600, D: 0.5, Tc: 0.8, plateY: 760, baseY: 1060, reps: 3 };
+let demoT0 = 0;
+function demoHeight(s) {
+  let t = s - 1.0; if (t < 0) return 0;
+  const cyc = DEMO.Tc + 0.3 + 1.4 + 0.6, k = Math.floor(t / cyc); if (k >= DEMO.reps) return 0;
+  t -= k * cyc;
+  if (t < DEMO.Tc) return DEMO.D * (1 - Math.cos((Math.PI * t) / DEMO.Tc)) / 2;
+  if (t < DEMO.Tc + 0.3) return DEMO.D;
+  if (t < DEMO.Tc + 1.7) return DEMO.D * (1 + Math.cos((Math.PI * (t - DEMO.Tc - 0.3)) / 1.4)) / 2;
+  return 0;
+}
+function drawDemo(s) {
+  const c = demoCv.getContext('2d'), W = demoCv.width, H = demoCv.height, lift = demoHeight(s) * DEMO.pxPerM;
+  c.fillStyle = '#2a2d27'; c.fillRect(0, 0, W, H);
+  c.fillStyle = '#4a4e45'; c.fillRect(250, 120, 14, H - 120); c.fillRect(456, 120, 14, H - 120);   // guide rods
+  // The stack: plates that stay, and the moving top plate with holes and a printed number.
+  for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#6b6f66' : '#5e625a'; c.fillRect(230, DEMO.plateY + 40 + i * 36, 260, 32); }
+  const y = DEMO.plateY - lift;
+  c.fillStyle = '#8c9187'; c.fillRect(230, y, 260, 34);
+  c.fillStyle = '#1b1d19'; c.beginPath(); c.arc(300, y + 17, 7, 0, 7); c.arc(420, y + 17, 7, 0, 7); c.fill();
+  c.fillStyle = '#f2f2ee'; c.font = '700 20px Inter, sans-serif'; c.fillText('10', 348, y + 25);
+  c.fillStyle = '#c94a3a'; c.fillRect(352, y - 120, 16, 120);   // the selector rod
+}
+function demoLoop() {
+  demoRaf = requestAnimationFrame(demoLoop);
+  if (phase !== 'live') return;
+  // A steady 60 fps clock, whatever the screen does.
+  const s = (performance.now() - demoT0) / 1000;
+  drawDemo(s); frame(s);
+  if (demoHeight(s) === 0 && s > 1.0 + DEMO.reps * (DEMO.Tc + 2.3) + 0.3) endSet();
+}
+function demoTaps() {
+  taps = [{ x: 360, y: DEMO.plateY + 17 }, { x: 360, y: DEMO.baseY + 17 }];
+  $('dist').value = String((DEMO.baseY - DEMO.plateY) / DEMO.pxPerM * 100); setDir('away');
+  calibText(); drawCalib();
+  setStatus('Demo: points tapped for you. Its true speed is 0.63 m/s');
+  $('title').textContent = 'Machine camera · demo';
+  setTimeout(() => { if (phase === 'calib') { $('go').click(); demoT0 = performance.now(); } }, 900);
+}
+
+window.__machine = { get phase() { return phase; }, get result() { return result; }, get track() { return track; } };
+</script>
+</body>
+</html>

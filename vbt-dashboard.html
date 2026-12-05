@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Arete">
+<meta name="theme-color" content="#F2F2F7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/touch.css">
+<script src="js/auth.js"></script>
+<script src="js/setSync.js"></script>
+<script src="js/authguard.js"></script>
+<title>Arete — Speed accuracy</title>
+<!--
+  Speed accuracy: how close every exercise is to a validated camera speed, judged against a Vitruve on
+  the same reps (features/velocity/services/vbtProgress.js). Pairs are added after each set with the
+  "Vitruve check" on the camera page (curl-lab.html) or in velocity-lab.html.
+-->
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--t1:#1C1C1E;--t2:#6E6E73;--t3:#8E8E93;--bd:rgba(60,60,67,.12);--wash:#F2F2F7;
+  --gr:#248A3D;--gr-s:rgba(36,138,61,.12);--am:#9A6700;--am-s:rgba(176,125,40,.14);--re:#C4271D;--re-s:rgba(196,39,29,.10);--bl:#1C1C1E}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg)}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;color:var(--t1);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;min-height:100vh}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--gr);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px calc(env(safe-area-inset-bottom,0px) + 40px)}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.top a{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--card);border:1px solid var(--bd);color:var(--t1)}
+.top a svg{width:18px;height:18px}
+.top h1{font-size:22px;font-weight:700;letter-spacing:-.02em}
+.top p{font-size:12.5px;color:var(--t2)}
+.card{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.hero-n{display:flex;align-items:baseline;gap:8px}
+.hero-n b{font-size:40px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.hero-n span{color:var(--t2);font-size:14px}
+.bar{height:8px;border-radius:8px;background:var(--wash);overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;border-radius:8px;background:var(--gr)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.kpi{background:var(--wash);border-radius:12px;padding:10px}
+.kpi b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpi span{font-size:11.5px;color:var(--t2)}
+.rule{font-size:12.5px;color:var(--t2);margin-top:12px}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:4px 0 12px;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.chip{flex:none;height:34px;padding:0 12px;border-radius:17px;background:var(--card);border:1px solid var(--bd);font-size:13px;font-weight:500;color:var(--t2)}
+.chip[aria-pressed="true"]{background:var(--t1);color:#fff;border-color:var(--t1)}
+.part{font-size:13px;font-weight:600;color:var(--t2);margin:16px 4px 6px;display:flex;justify-content:space-between}
+.list{background:var(--card);border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.row{border-top:1px solid var(--bd)}.row:first-child{border-top:0}
+.rb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;width:100%;padding:12px 14px;text-align:left;align-items:center}
+.rn{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rn small{font-weight:500;color:var(--t3);font-size:11.5px;margin-left:6px}
+.rs{justify-self:end;font-size:11.5px;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.s-validated{background:var(--gr-s);color:var(--gr)}
+.s-collecting{background:#E8EEF9;color:#1F4FA6}
+.s-fixing{background:var(--re-s);color:var(--re)}
+.s-ready{background:var(--t1);color:#fff}
+.s-waiting{background:var(--wash);color:var(--t2)}
+.s-untracked{background:var(--wash);color:var(--t3)}
+.rp{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+.rp .bar{flex:1;margin:0;height:6px}
+.rp .bar i.fix{background:var(--re)}.rp .bar i.col{background:#3B6FD1}
+.rnum{font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:92px;text-align:right}
+.det{padding:0 14px 14px;font-size:13px;color:var(--t2)}
+.det .adv{color:var(--t1);font-weight:500;margin-bottom:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
+.cell{background:var(--wash);border-radius:10px;padding:8px 10px}
+.cell b{display:block;color:var(--t1);font-size:14px;font-variant-numeric:tabular-nums}
+.cell span{font-size:11.5px}
+.det .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:10px;background:var(--wash);font-size:13px;font-weight:600;color:var(--t1);text-decoration:none}
+.btn.p{background:var(--t1);color:#fff}
+.foot{font-size:12.5px;color:var(--t2);margin-top:16px;line-height:1.55}
+.foot .btn{margin-top:8px}
+.empty{padding:16px;color:var(--t2);font-size:13px}
+@media (max-width:480px){.kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a href="index.html" aria-label="Back home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
+    <div><h1>Speed accuracy</h1><p>The camera against a Vitruve, on the same reps</p></div>
+  </header>
+
+  <section class="card" aria-label="Overall progress">
+    <div class="hero-n"><b id="h-val">0</b><span id="h-of">of 0 exercises validated</span></div>
+    <div class="bar" aria-hidden="true"><i id="h-bar" style="width:0"></i></div>
+    <div class="kpis">
+      <div class="kpi"><b id="k-reps">0</b><span>paired reps</span></div>
+      <div class="kpi"><b id="k-col">0</b><span>in progress</span></div>
+      <div class="kpi"><b id="k-ready">0</b><span>ready to start</span></div>
+      <div class="kpi"><b id="k-wait">0</b><span>need a camera mode</span></div>
+    </div>
+    <p class="rule" id="rule"></p>
+  </section>
+
+  <div class="chips" role="group" aria-label="Show">
+    <button class="chip" type="button" data-f="all" aria-pressed="true">All</button>
+    <button class="chip" type="button" data-f="active" aria-pressed="false">In progress</button>
+    <button class="chip" type="button" data-f="ready" aria-pressed="false">Ready</button>
+    <button class="chip" type="button" data-f="validated" aria-pressed="false">Validated</button>
+    <button class="chip" type="button" data-f="waiting" aria-pressed="false">Need a camera mode</button>
+    <button class="chip" type="button" data-f="untracked" aria-pressed="false">Not by speed</button>
+  </div>
+
+  <div id="parts"></div>
+
+  <div class="foot">
+    <p><b>How to add reps:</b> clip the Vitruve on, film the set on the camera page, and after the set open <b>Vitruve check</b>: pick the exercise and type the Vitruve’s numbers (mean velocity, then range of motion). Every rep with both numbers counts here. Sets compared in the velocity lab count too.</p>
+    <p style="margin-top:8px"><b>Why these numbers:</b> a single rep can’t be judged to ±1%, because the Vitruve’s own error per rep is bigger than that. What can be proven is the camera’s <b>average</b> difference over many reps. With range of motion, each difference splits into <b>distance</b> (the size scale: plate, lens) and <b>timing</b> (where reps start and end), which says what to fix.</p>
+    <button class="btn" type="button" id="csv">Download the pairs (CSV)</button>
+  </div>
+</div>
+
+<script type="module">
+import { VBT_PARTS, VBT_CLIP, cameraUrlFor } from './features/velocity/data/vbtExercises.js';
+import { listSessions, vbtProgress, VBT_TARGET, pairsByExercise } from './features/velocity/services/vbtProgress.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sign = (v) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(1) + '%' : '–';
+const LABEL = { validated: 'Validated', collecting: 'In progress', fixing: 'Needs a fix', ready: 'Ready', waiting: 'Needs camera mode', untracked: 'Not by speed' };
+const HOW = { bar: 'bar', stack: 'stack', sled: 'sled', lever: 'lever', none: '' };
+const FILTER = { all: () => true, active: (s) => s === 'collecting' || s === 'fixing', ready: (s) => s === 'ready', validated: (s) => s === 'validated', waiting: (s) => s === 'waiting', untracked: (s) => s === 'untracked' };
+let filter = 'all', open = null;
+try { filter = sessionStorage.getItem('vbt.filter') || 'all'; } catch {}
+
+function render() {
+  const sessions = listSessions(localStorage);
+  const { rows, totals } = vbtProgress(sessions);
+  $('h-val').textContent = totals.validated;
+  $('h-of').textContent = `of ${totals.tracked} exercises validated`;
+  $('h-bar').style.width = (totals.progress * 100).toFixed(1) + '%';
+  $('k-reps').textContent = totals.reps.toLocaleString();
+  $('k-col').textContent = totals.collecting;
+  $('k-ready').textContent = totals.ready;
+  $('k-wait').textContent = totals.waiting;
+  $('rule').textContent = `Validated when an exercise has ${VBT_TARGET.reps}+ paired reps and the camera averages within ±${VBT_TARGET.biasPct}% of the Vitruve (its 95% range inside ±${VBT_TARGET.ciPct}%). The bar fills as reps come in.`;
+  document.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === filter)));
+
+  const show = rows.filter((x) => FILTER[filter](x.status));
+  $('parts').innerHTML = show.length ? VBT_PARTS.map((part) => {
+    const list = show.filter((x) => x.ex.part === part);
+    if (!list.length) return '';
+    const done = rows.filter((x) => x.ex.part === part && x.status === 'validated').length;
+    const total = rows.filter((x) => x.ex.part === part && x.status !== 'untracked').length;
+    return `<div class="part"><span>${esc(part)}</span><span>${done} / ${total}</span></div><div class="list">${list.map(rowHtml).join('')}</div>`;
+  }).join('') : '<div class="list"><p class="empty">Nothing here yet.</p></div>';
+}
+
+function rowHtml(x) {
+  const id = x.ex.id, frac = x.status === 'validated' ? 1 : Math.min(1, x.n / x.needed);
+  const cls = x.status === 'fixing' ? 'fix' : x.status === 'collecting' ? 'col' : '';
+  const num = x.n ? `${x.n} / ${x.needed}${x.n > 1 ? ' · ' + sign(x.biasPct) : ''}` : x.status === 'untracked' ? '' : `0 / ${x.needed}`;
+  const isOpen = open === id;
+  return `<div class="row"><button class="rb" type="button" data-id="${id}" aria-expanded="${isOpen}">
+      <span class="rn">${esc(x.ex.name)}${HOW[x.ex.how] ? `<small>${HOW[x.ex.how]}</small>` : ''}</span>
+      <span class="rs s-${x.status}">${LABEL[x.status]}</span>
+      ${x.status === 'untracked' ? '' : `<span class="rp"><span class="bar" aria-hidden="true"><i class="${cls}" style="width:${(frac * 100).toFixed(1)}%"></i></span><span class="rnum">${num}</span></span>`}
+    </button>${isOpen ? detailHtml(x) : ''}</div>`;
+}
+
+function detailHtml(x) {
+  const cells = [];
+  if (x.n) {
+    cells.push(['Average difference', `${sign(x.biasPct)}${Number.isFinite(x.ciPct) ? ` ± ${x.ciPct}%` : ''}`]);
+    if (x.loaPct) cells.push(['95% of single reps', `${sign(x.loaPct[0])} to ${sign(x.loaPct[1])}`]);
+    if (Number.isFinite(x.slope)) cells.push(['Slope (1.000 = even)', x.slope.toFixed(3)]);
+    if (x.split) { cells.push(['Distance (scale)', sign(x.split.distancePct)]); cells.push(['Timing (rep start/end)', sign(x.split.timingPct)]); }
+    for (const [lens, st] of Object.entries(x.lenses)) cells.push([`${lens === '0.5x' ? '0.5×' : '1×'} lens`, `${st.n} reps · ${sign(st.biasPct)}`]);
+    cells.push(['Sessions', String(x.sessions)]);
+    if (x.last) cells.push(['Last pair', new Date(x.last).toLocaleDateString()]);
+  }
+  const film = cameraUrlFor(x.ex) && x.status !== 'untracked' ? `<a class="btn p" href="${cameraUrlFor(x.ex)}">Film a set</a>` : '';
+  return `<div class="det">
+    <p class="adv">${esc(x.advice)}</p>
+    ${cells.length ? `<div class="grid">${cells.map(([k, v]) => `<div class="cell"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>` : ''}
+    <p><b>Vitruve:</b> ${esc(VBT_CLIP[x.ex.how])}.</p>
+    ${x.ex.variants.length ? `<p style="margin-top:4px"><b>Variants:</b> ${esc(x.ex.variants.join(', '))}</p>` : ''}
+    ${film ? `<div class="acts">${film}</div>` : ''}
+  </div>`;
+}
+
+$('parts').addEventListener('click', (e) => {
+  const b = e.target.closest('.rb'); if (!b) return;
+  open = open === b.dataset.id ? null : b.dataset.id; render();
+});
+document.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { filter = b.dataset.f; open = null; try { sessionStorage.setItem('vbt.filter', filter); } catch {} render(); });
+
+$('csv').onclick = () => {
+  const by = pairsByExercise(listSessions(localStorage));
+  const lines = [['exercise', 'date', 'lens', 'camera_mcv', 'vitruve_mcv', 'diff_pct', 'camera_rom_cm', 'vitruve_rom_cm'].join(',')];
+  for (const [id, pairs] of by) for (const p of pairs) lines.push([id, p.at ? new Date(p.at).toISOString() : '', p.lens, p.ours, p.ref, ((p.ours / p.ref - 1) * 100).toFixed(2), Number.isFinite(p.oursRom) ? p.oursRom : '', Number.isFinite(p.refRom) ? p.refRom : ''].join(','));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
+  a.download = 'arete-vitruve-pairs.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+render();
+// Pairs saved on another device arrive through sync: draw again when they do.
+addEventListener('arete:remote-change', render);
+addEventListener('storage', (e) => { if (e.key === 'arete_velocity_validation') render(); });
+</script>
+</body>
+</html>
