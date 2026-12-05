@@ -22,7 +22,7 @@ test('the list: unique ids, every exercise says where the Vitruve clips, camera 
   assert.equal(new Set(ids).size, ids.length);
   const modes = new Set(['machine', 'squat', 'bench', 'deadlift', 'shoulderPress', 'row', 'tbar', 'hipThrust', 'press', 'fly', 'dip', 'pulldown', 'pullUp', 'backExtension', 'lateral', 'curl', 'triceps', 'legExtension', 'hackSquat', 'legCurl', 'hipAbduction', 'hipAdduction', 'calfRaise']);
   for (const x of VBT_EXERCISES) {
-    assert.ok(['bar', 'stack', 'sled', 'lever', 'none'].includes(x.how), x.id);
+    assert.ok(['bar', 'stack', 'sled', 'lever', 'free', 'body', 'none'].includes(x.how), x.id);
     assert.ok(x.camera === null || modes.has(x.camera), `${x.id}: ${x.camera}`);
   }
   assert.ok(VBT_EXERCISES.length >= 30);

@@ -10,7 +10,7 @@ import { barMetrics } from './bar3d.js';
 
 /** Small-travel machines (stack moves a few cm) get a smaller minimum lift. */
 export const MIN_ROM = { default: 0.05, small: 0.02 };
-const SMALL = /calf|shrug|wrist|supination|abduction|adduction|crunch/;
+const SMALL = /calf|shrug|wrist|supination|pronation|finger|tibialis|abduction|adduction|crunch/;
 export const minRomFor = (exerciseId = '') => SMALL.test(exerciseId) ? MIN_ROM.small : MIN_ROM.default;
 
 /**

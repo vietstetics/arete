@@ -16,6 +16,8 @@ const CLIP = {
   stack: 'Clip to the top plate of the stack (or the pin). Base right under it, cable straight up',
   sled: 'Clip to the sled. Base in line with the rails, so the cable runs the same way the sled moves',
   lever: 'Clip to the plate horn. Base under the horn’s middle position; the arc tilts the cable, so read it as an estimate',
+  free: 'Clip to the dumbbell or bar handle, base on the floor under the middle of its path. It moves in an arc, so camera and Vitruve both read mostly its up-and-down part: an estimate',
+  body: 'Clip to a belt round your hips (or to what moves: your ankle strap, the weight you hold). Base on the floor under it, cable straight up',
   none: 'Nothing moves in a straight line to clip to: tracked by reps and range only',
 };
 export const VBT_CLIP = CLIP;
@@ -33,6 +35,7 @@ export const VBT_EXERCISES = [
   e('Chest', 'smith-bench', 'Smith machine bench', 'bar', 'bench', ['Flat', 'Incline', 'Decline'], true),
   e('Chest', 'cable-fly-single', 'Single-arm cable fly', 'stack', 'fly'),
   e('Chest', 'upper-chest-fly', 'Upper chest fly', 'stack', 'fly', ['Low-to-high cable', 'Incline machine']),
+  e('Chest', 'dip', 'Dip', 'body', null, ['Bodyweight', 'Weighted']),
   // Back
   e('Back', 'lat-pulldown', 'Lat pulldown', 'stack', 'pulldown', ['Wide', 'Close', 'Neutral', 'Underhand']),
   e('Back', 'pull-up', 'Pull-up', 'sled', 'pullUp', ['Bodyweight', 'Weighted']),
@@ -51,6 +54,7 @@ export const VBT_EXERCISES = [
   // Biceps
   e('Biceps', 'cable-curl', 'Curl', 'stack', 'curl', ['Cable bar', 'Rope', 'Machine', 'Preacher', 'Bayesian']),
   e('Biceps', 'supination', 'Supination', 'stack', null, ['Cable', 'Band']),
+  e('Biceps', 'recline-curl', 'Recline curl', 'free', null, []),
 
   // Triceps
   e('Triceps', 'overhead-cable-extension', 'Overhead extension', 'stack', 'triceps', []),
@@ -78,9 +82,11 @@ export const VBT_EXERCISES = [
 
   // Calves
   e('Calves', 'standing-calf-machine', 'Calf raise', 'stack', 'calfRaise', ['Standing', 'Seated', 'Smith', 'Leg press']),
+  e('Calves', 'tibialis-raise', 'Tibialis raise', 'body', null, ['Wall', 'Machine']),
 
   // Core
   e('Core', 'cable-crunch', 'Cable crunch', 'stack', null, []),
+  e('Core', 'hanging-leg-raise', 'Hanging leg raise', 'body', null, []),
 ];
 
 // Each exercise's main muscle action (features/muscles/data/muscleActions.js ids); null where the muscle
@@ -118,7 +124,11 @@ export const VBT_ACTION = {
   'hip-adduction': 'adductors-hip-adduction',
   'hip-abduction': 'abductors-hip-abduction',
   'standing-calf-machine': 'calves-gastrocnemius',
-  'cable-crunch': null
+  'cable-crunch': null,
+  'dip': 'pectoralis-major-lower-chest',
+  'recline-curl': 'elbow-flexors-biceps-brachii',
+  'tibialis-raise': null,
+  'hanging-leg-raise': 'quadriceps-two-joint-rectus-femoris-upper-region',
 };
 for (const x of VBT_EXERCISES) x.action = VBT_ACTION[x.id] ?? null;
 // Everything the barbell plate tracker doesn't cover (weight stacks, sleds, plate horns, a pull-up belt, the
