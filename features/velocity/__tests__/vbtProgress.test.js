@@ -25,7 +25,7 @@ test('the list: unique ids, every exercise says where the Vitruve clips, camera 
     assert.ok(['bar', 'stack', 'sled', 'lever', 'free', 'body', 'none'].includes(x.how), x.id);
     assert.ok(x.camera === null || modes.has(x.camera), `${x.id}: ${x.camera}`);
   }
-  assert.ok(VBT_EXERCISES.length >= 30);
+  assert.equal(VBT_EXERCISES.length, 28);
   assert.equal(vbtExercisesForCamera('squat')[0].id, 'bb-back-squat');
   assert.equal(exerciseIdForSession({ lift: 'Back squat' }), 'bb-back-squat');   // older lab sessions
   assert.equal(exerciseIdForSession({ exerciseId: 'pec-deck', lift: 'x' }), 'pec-deck');

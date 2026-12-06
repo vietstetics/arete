@@ -94,6 +94,9 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
       <p class="hint">Speed of the weight stack, sled or plate the Vitruve is clipped to, without a sticker. You tap what moves; the camera follows it.</p>
       <p class="lbl">Exercise</p>
       <select id="ex" aria-label="Exercise"></select>
+      <p class="lbl">Video code (from the tracker)</p>
+      <input id="code" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. LPU-1205-1">
+      <p class="hint">The code the tracker gave this video. It links this set, the clip and the Vitruve’s numbers.</p>
       <div class="guide"><ol>
         <li><span class="mk">1</span><span><b>Phone propped, side-on</b>Facing the stack’s side (or the sled’s rail), 1.5–3 m away, the whole travel in view</span></li>
         <li><span class="mk">2</span><span><b>Tap what moves</b>The top plate of the stack, the sled, the plate horn or the belt buckle</span></li>
@@ -154,12 +157,17 @@ import { createFrameGrabber } from './features/velocity/services/live/frameGrabb
 import { createFrameClock } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
-import { buildSetRecord, saveSetRecord } from './features/velocity/services/record.js';
+import { buildSetRecord, saveSetRecord, listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
+import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
 import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const params = new URLSearchParams(location.search);
+// The video code stays for the session (the next set's code is usually typed fresh).
+try { $('code').value = sessionStorage.getItem('arete.machinecam.code') || ''; } catch {}
+const videoCode = () => { const v = String($('code').value || '').trim().toUpperCase(); return codeIn(v) || (v || null); };
+$('code').addEventListener('input', () => { try { sessionStorage.setItem('arete.machinecam.code', $('code').value); } catch {} });
 const video = $('video'), overlay = $('overlay'), demoCv = $('demo-cv');
 const grabber = createFrameGrabber(), clock = createFrameClock(), motion = createMotionWatch();
 const STORE = 'arete.machinecam';
@@ -250,7 +258,8 @@ $('go').onclick = () => {
   track = [{ t: 0, x: taps[0].x, y: taps[0].y, score: 1, ok: true }]; lastLive = 0; startedMs = performance.now(); motion.mark();
   phase = 'live'; show('live'); $('reps').textContent = '0'; $('last').textContent = '—';
   setStatus(source === 'file' ? 'Reading the set…' : 'Following it · lift at max effort', 'good');
-  if (source === 'file') video.play().catch(() => {});
+  // Files play at quarter speed so every frame is read (times come from the video itself, so speeds are unchanged).
+  if (source === 'file') { video.playbackRate = 0.25; video.play().catch(() => {}); }
 };
 
 // ── Frames ──
@@ -303,7 +312,9 @@ function endSet() {
   $('rows').innerHTML = result.reps.length ? result.reps.map((r, i) => r.ok
     ? `<li class="rep"><span>Rep ${i + 1}</span><span><b>${r.mcv.toFixed(2)}</b> m/s · ${(r.distance * 100).toFixed(1)} cm · ${r.T.toFixed(2)} s</span></li>`
     : `<li class="rep no"><span>Rep ${i + 1}</span><span>${esc(r.why || 'Unclear')}</span></li>`).join('') : '<li class="rep no"><span>No reps found: the tapped part didn’t move far enough, or was lost</span></li>';
-  $('warns').innerHTML = result.flags.map((f) => `<p class="warn">${esc(FLAG_TEXT[f] || f)}</p>`).join('');
+  const code = videoCode();
+  $('warns').innerHTML = result.flags.map((f) => `<p class="warn">${esc(FLAG_TEXT[f] || f)}</p>`).join('')
+    + (source === 'demo' ? '' : !code ? '<p class="warn">No video code: this set can’t be matched to the tracker. Type the code, then New set next time.</p>' : !validCode(code) ? `<p class="warn">“${esc(code)}” doesn’t look like a tracker code (e.g. LPU-1205-1)</p>` : '');
   show('result');
   // Kept like every tracked set, so Arete's Speed accuracy page can use it too (never in demo).
   if (source !== 'demo' && ok.length) {
@@ -311,7 +322,13 @@ function endSet() {
       const firstOk = result.reps.findIndex((r) => r.ok);
       const rows = result.reps.map((r, i) => ({ n: i + 1, result: r.ok ? 'counted' : 'unclear', velocity: r.ok ? 'ok' : 'none', isStandard: i === firstOk, T: r.T, tStart: r.tStart, tEnd: r.tEnd, mcv: r.mcv, mcvOwn: r.mcv, distance: r.distance, pv: r.pv, mpv: r.mpv, why: r.why || '' }));
       const ex = vbtExercise(exId());
-      saveSetRecord(localStorage, buildSetRecord({ rows, scaled: true, fps: result.fps, tracker: { source: 'machine', id: 'patch-live' }, quality: { flags: result.flags } }, { lift: 'machine', exercise: ex ? ex.name : exId(), exerciseId: exId(), lens: '1x' }));
+      const rec = buildSetRecord({ rows, scaled: true, fps: result.fps, tracker: { source: 'machine', id: 'patch-live' }, quality: { flags: result.flags } }, { lift: 'machine', exercise: ex ? ex.name : exId(), exerciseId: exId(), lens: '1x' });
+      // What the batch tool needs to recognise and re-run this set: the code, the taps and the full trace.
+      rec.code = code;
+      rec.observations = { kind: 'machine', cal: { p1: taps[0], p2: taps[1], distCm: saved[exId()]?.distCm ?? null, dir, w: frameW, h: frameH }, heights: encodeTrace(heightsFrom(track, cal)), fps: result.fps, source };
+      saveSetRecord(localStorage, rec);
+      const all = pruneTraces(listSetRecords(localStorage), 40);
+      localStorage.setItem(SETS_KEY, JSON.stringify(all));
     } catch {}
   }
 }
@@ -406,7 +423,20 @@ function demoTaps() {
   setTimeout(() => { if (phase === 'calib') { $('go').click(); demoT0 = performance.now(); } }, 900);
 }
 
-window.__machine = { get phase() { return phase; }, get result() { return result; }, get track() { return track; } };
+/** Re-run a clip with a saved calibration, for scripts/vbt-batch.mjs. Resolves with the set's result. */
+async function runFile(url, c, exerciseId) {
+  if (exerciseId) $('ex').value = exerciseId;
+  source = 'file'; t0 = NaN; stopMedia();
+  video.srcObject = null; video.src = url; video.muted = true;
+  await playVideo(video); video.pause(); video.currentTime = 0;
+  await new Promise((res) => { video.onseeked = res; setTimeout(res, 1500); });
+  $('idle').hidden = true; freeze(); begin();
+  taps = [c.p1, c.p2]; $('dist').value = String(c.distCm); setDir(c.dir || 'away'); calibText();
+  $('go').click();
+  await new Promise((res) => { const iv = setInterval(() => { if (phase === 'done') { clearInterval(iv); res(); } }, 200); });
+  return result;
+}
+window.__machine = { get phase() { return phase; }, get result() { return result; }, get track() { return track; }, runFile };
 </script>
 </body>
 </html>

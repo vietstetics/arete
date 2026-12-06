@@ -31,9 +31,7 @@ export const VBT_EXERCISES = [
   e('Barbell', 'bb-deadlift', 'Deadlift', 'bar', 'deadlift', ['Conventional', 'Sumo']),
   // Chest
   e('Chest', 'chest-press', 'Chest press', 'stack', 'press', ['Seated (selectorized)', 'Iso-lateral (plate-loaded)', 'Incline', 'Decline', 'Converging']),
-  e('Chest', 'pec-deck', 'Pec deck / fly machine', 'stack', 'fly'),
-  e('Chest', 'smith-bench', 'Smith machine bench', 'bar', 'bench', ['Flat', 'Incline', 'Decline'], true),
-  e('Chest', 'cable-fly-single', 'Single-arm cable fly', 'stack', 'fly'),
+  e('Chest', 'pec-deck', 'Pec deck (fly and reverse)', 'stack', 'fly', ['Fly', 'Reverse (rear delt)']),
   e('Chest', 'upper-chest-fly', 'Upper chest fly', 'stack', 'fly', ['Low-to-high cable', 'Incline machine']),
   e('Chest', 'dip', 'Dip', 'body', null, ['Bodyweight', 'Weighted']),
   // Back
@@ -43,42 +41,35 @@ export const VBT_EXERCISES = [
   e('Back', 'tbar-row-machine', 'T-bar row', 'lever', 'tbar', ['Chest-supported', 'Lever']),
 
   // Shoulders
-  e('Shoulders', 'cable-front-raise', 'Front raise', 'stack', null, ['Cable', 'Plate', 'Dumbbell']),
   e('Shoulders', 'lateral-raise-machine', 'Lateral raise', 'stack', 'lateral', ['Machine', 'Cable', 'Dumbbell']),
-  e('Shoulders', 'reverse-pec-deck', 'Reverse pec deck', 'stack', null, []),
   e('Shoulders', 'shoulder-press-machine', 'Shoulder press', 'stack', 'shoulderPress', ['Seated (selectorized)', 'Iso-lateral (plate-loaded)', 'Converging', 'Smith']),
+  e('Shoulders', 'dumbbell-lateral-raise', 'Dumbbell lateral raise', 'free', null, []),
 
   // Traps
   e('Traps', 'smith-shrug', 'Smith machine shrug', 'bar', null, []),
 
   // Biceps
   e('Biceps', 'cable-curl', 'Curl', 'stack', 'curl', ['Cable bar', 'Rope', 'Machine', 'Preacher', 'Bayesian']),
-  e('Biceps', 'supination', 'Supination', 'stack', null, ['Cable', 'Band']),
-  e('Biceps', 'recline-curl', 'Recline curl', 'free', null, []),
+  e('Biceps', 'barbell-curl', 'Barbell curl', 'free', null, ['Straight bar', 'EZ bar']),
 
   // Triceps
-  e('Triceps', 'overhead-cable-extension', 'Overhead extension', 'stack', 'triceps', []),
-  e('Triceps', 'single-arm-extension', 'Single-arm extension', 'stack', 'triceps', []),
   e('Triceps', 'triceps-pushdown', 'Triceps pushdown', 'stack', 'triceps', ['Rope', 'Bar', 'V-bar']),
 
   // Forearms
   e('Forearms', 'cable-wrist-curl', 'Wrist curl', 'stack', null, []),
-  e('Forearms', 'reverse-curl', 'Reverse curl', 'stack', 'curl', []),
 
   // Quads
   e('Quads', 'hack-squat', 'Hack squat machine', 'sled', 'hackSquat', []),
   e('Quads', 'leg-extension', 'Leg extension', 'stack', 'legExtension', ['Both legs', 'Single-leg']),
 
   // Hamstrings
-  e('Hamstrings', 'smith-rdl', 'Romanian deadlift (Smith)', 'bar', 'deadlift', [], true),
   e('Hamstrings', 'seated-leg-curl', 'Leg curl machine', 'stack', 'legCurl', ['Seated', 'Lying', 'Standing']),
 
   // Glutes
   e('Glutes', 'smith-hip-thrust', 'Hip thrust', 'bar', 'hipThrust', [], true),
 
   // Adductors & abductors
-  e('Adductors & abductors', 'hip-adduction', 'Hip adduction machine', 'stack', 'hipAdduction', []),
-  e('Adductors & abductors', 'hip-abduction', 'Hip abduction machine', 'stack', 'hipAbduction', []),
+  e('Adductors & abductors', 'hip-adduction', 'Hip adduction / abduction machine', 'stack', 'hipAdduction', ['Adduction', 'Abduction']),
 
   // Calves
   e('Calves', 'standing-calf-machine', 'Calf raise', 'stack', 'calfRaise', ['Standing', 'Seated', 'Smith', 'Leg press']),
@@ -97,38 +88,29 @@ export const VBT_ACTION = {
   'bb-deadlift': 'gluteus-maximus-lower',
   'chest-press': 'pectoralis-major-middle-chest',
   'pec-deck': 'pectoralis-major-middle-chest',
-  'smith-bench': 'pectoralis-major-middle-chest',
-  'cable-fly-single': 'pectoralis-major-middle-chest',
   'upper-chest-fly': 'pectoralis-major-upper-chest',
   'lat-pulldown': 'latissimus-dorsi-lower',
   'pull-up': 'latissimus-dorsi-lower',
   'sagittal-row': 'latissimus-dorsi-upper',
   'tbar-row-machine': 'trapezius-middle-and-lower',
-  'cable-front-raise': 'deltoid-anterior',
   'lateral-raise-machine': 'deltoid-middle',
-  'reverse-pec-deck': 'deltoid-posterior',
   'shoulder-press-machine': 'deltoid-anterior',
   'smith-shrug': 'trapezius-upper',
   'cable-curl': 'elbow-flexors-biceps-brachii',
-  'supination': 'elbow-flexors-biceps-brachii',
-  'overhead-cable-extension': 'triceps-brachii-lateral-and-medial-heads',
-  'single-arm-extension': 'triceps-brachii-long-head',
   'triceps-pushdown': 'triceps-brachii-long-head',
   'cable-wrist-curl': null,
-  'reverse-curl': 'elbow-flexors-brachioradialis',
   'hack-squat': 'quadriceps-squat-pattern',
   'leg-extension': 'quadriceps-two-joint-rectus-femoris-lower-region',
-  'smith-rdl': 'hamstrings-upper',
   'seated-leg-curl': 'hamstrings-lower',
   'smith-hip-thrust': 'gluteus-maximus-lower',
   'hip-adduction': 'adductors-hip-adduction',
-  'hip-abduction': 'abductors-hip-abduction',
   'standing-calf-machine': 'calves-gastrocnemius',
   'cable-crunch': null,
   'dip': 'pectoralis-major-lower-chest',
-  'recline-curl': 'elbow-flexors-biceps-brachii',
   'tibialis-raise': null,
   'hanging-leg-raise': 'quadriceps-two-joint-rectus-femoris-upper-region',
+  'dumbbell-lateral-raise': 'deltoid-middle',
+  'barbell-curl': 'elbow-flexors-biceps-brachii',
 };
 for (const x of VBT_EXERCISES) x.action = VBT_ACTION[x.id] ?? null;
 // Everything the barbell plate tracker doesn't cover (weight stacks, sleds, plate horns, a pull-up belt, the

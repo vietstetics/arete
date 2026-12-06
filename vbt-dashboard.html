@@ -114,12 +114,15 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     <p><b>How to add reps:</b> clip the Vitruve on, film the set on the camera page, and after the set open <b>Vitruve check</b>: pick the exercise and type the Vitruve’s numbers (mean velocity, then range of motion). Every rep with both numbers counts here. Sets compared in the velocity lab count too.</p>
     <p style="margin-top:8px"><b>Why these numbers:</b> a single rep can’t be judged to ±1%, because the Vitruve’s own error per rep is bigger than that. What can be proven is the camera’s <b>average</b> difference over many reps. With range of motion, each difference splits into <b>distance</b> (the size scale: plate, lens) and <b>timing</b> (where reps start and end), which says what to fix.</p>
     <button class="btn" type="button" id="csv">Download the pairs (CSV)</button>
+    <button class="btn" type="button" id="export">Export for Claude</button>
+    <p class="foot" id="export-msg" role="status"></p>
   </div>
 </div>
 
 <script type="module">
 import { VBT_PARTS, VBT_CLIP, cameraUrlFor } from './features/velocity/data/vbtExercises.js';
 import { listSessions, vbtProgress, VBT_TARGET, pairsByExercise } from './features/velocity/services/vbtProgress.js';
+import { listSetRecords } from './features/velocity/services/record.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -199,6 +202,24 @@ $('csv').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
   a.download = 'arete-vitruve-pairs.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// Everything Claude needs to match videos to sets: every set record (codes, traces, taps) and comparison.
+// On the dev server (home Wi-Fi, paired) it's saved straight onto the computer; otherwise it downloads.
+$('export').onclick = async () => {
+  const payload = { exportedAt: new Date().toISOString(), records: listSetRecords(localStorage), sessions: listSessions(localStorage) };
+  const msg = $('export-msg'), body = JSON.stringify(payload);
+  let key = ''; try { key = localStorage.getItem('arete.devkey') || ''; } catch {}
+  if (key) {
+    try {
+      const r = await fetch('/__dev/vbt-records', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Key': key }, body });
+      if (r.ok) { const d = await r.json(); msg.textContent = `Saved on the computer: ${d.records} sets (test-videos/vbt/arete-records.json).`; return; }
+    } catch {}
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+  a.download = 'arete-vbt-records.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  msg.textContent = `Downloaded ${payload.records.length} sets. Put the file in test-videos/vbt on the computer, or send it to Claude.`;
 };
 
 render();

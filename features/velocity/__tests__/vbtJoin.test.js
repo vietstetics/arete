@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { codeIn, validCode, encodeTrace, decodeTrace, pruneTraces, trackerEntries, joinAll, intakeChecks, compareRules, RULES, agreementPct, pairsOf } from '../services/vbtJoin.js';
+import { barMetrics } from '../services/bar3d.js';
+
+test('video codes are found in file names and notes', () => {
+  assert.equal(codeIn('IMG_2231 BSQ-1205-3.MOV'), 'BSQ-1205-3');
+  assert.equal(codeIn('lat pulldown lpu-1207-12 take 2.mp4'), 'LPU-1207-12');
+  assert.equal(codeIn('IMG_2231.MOV'), null);
+  assert.ok(validCode('BSQ-1205-3')); assert.ok(!validCode('BSQ1205')); assert.ok(!validCode(''));
+});
+
+test('traces are stored compactly and come back the same', () => {
+  const s = Array.from({ length: 600 }, (_, i) => ({ t: 3.2 + i / 60 + (i % 7) * 0.0003, y: i % 50 === 0 ? NaN : 0.3 * Math.sin(i / 40) }));
+  const enc = encodeTrace(s), back = decodeTrace(enc);
+  assert.equal(back.length, s.length);
+  back.forEach((b, i) => {
+    assert.ok(Math.abs(b.t - s[i].t) < 0.0011);
+    if (Number.isNaN(s[i].y)) assert.ok(Number.isNaN(b.y)); else assert.ok(Math.abs(b.y - s[i].y) < 0.00006);
+  });
+  assert.ok(JSON.stringify(enc).length < 600 * 12, 'small enough to keep in a set record');
+  const recs = Array.from({ length: 5 }, () => ({ observations: { heights: enc } }));
+  pruneTraces(recs, 2);
+  assert.deepEqual(recs.map((r) => !!r.observations.heights), [false, false, false, true, true]);
+});
+
+const entry = (o = {}) => ({ code: 'LPU-1205-1', reps: [{ vitruve: 0.6, arete: 0.61 }, { vitruve: 0.55, arete: 0.56 }], checks: { rom: true, cable: true, view: true, reps: true }, angle: 'side', distance: 'mid', height: 'bar', side: 'left', ...o });
+
+test('tracker entries join their Arete record and clip, by code then by name and size', () => {
+  const entries = trackerEntries({ 'lat-pulldown': { sets: [entry(), entry({ code: 'LPU-1205-2', video: { name: 'IMG_9.MOV', size: 1234 } })] } });
+  assert.equal(entries.length, 2); assert.equal(entries[0].exId, 'lat-pulldown');
+  const records = [{ code: 'LPU-1205-1' }, { code: 'ZZZ-0101-1' }];
+  const clips = [{ name: 'IMG_1 lpu-1205-1.mov', size: 5 }, { name: 'IMG_9.MOV', size: 1234 }, { name: 'other.mov', size: 9 }];
+  const { joined, unmatchedRecords, unmatchedClips } = joinAll({ entries, records, clips });
+  assert.equal(joined[0].record.code, 'LPU-1205-1'); assert.equal(joined[0].clip.name, 'IMG_1 lpu-1205-1.mov');
+  assert.equal(joined[1].record, null); assert.equal(joined[1].clip.name, 'IMG_9.MOV');
+  assert.deepEqual(unmatchedRecords.map((r) => r.code), ['ZZZ-0101-1']);
+  assert.deepEqual(unmatchedClips.map((c) => c.name), ['other.mov']);
+});
+
+test('intake: every problem has a plain reason', () => {
+  const good = intakeChecks({ entry: entry(), record: { observations: { heights: {}, cal: {} } }, clip: { name: 'x' } }, { machine: true });
+  assert.ok(good.ok); assert.deepEqual(good.notes, []);
+  const bad = intakeChecks({ entry: entry({ code: null, reps: [{ vitruve: 0.6, arete: 0.6 }, { vitruve: 0.5 }], checks: {}, angle: null }), record: { observations: {} }, clip: null }, { machine: true });
+  assert.ok(!bad.ok);
+  const all = [...bad.problems, ...bad.notes].join(' | ');
+  for (const w of ['No video code', 'Rep counts differ: Vitruve 2, Arete 1', 'tap calibration', 'Session checks not ticked', 'Camera spot', 'No saved trace', 'Clip not found']) assert.ok(all.includes(w), w + ' in: ' + all);
+  assert.ok(intakeChecks({ entry: entry({ reps: [] }), record: null, clip: null }).problems.includes('No rep has both a Vitruve and an Arete speed'));
+});
+
+// A clean stack trace with reps of different speeds.
+function trace(seed = 1) {
+  const out = []; let t = 0; const segs = [{ a: 0, b: 0.6, f: () => 0 }]; t = 0.6;
+  [[0.5, 0.6], [0.45, 0.8], [0.55, 1.1]].forEach(([D, Tc]) => {
+    const a = t; segs.push({ a, b: a + Tc, f: (s) => D * (1 - Math.cos((Math.PI * (s - a)) / Tc)) / 2 }); t += Tc;
+    segs.push({ a: t, b: t + 0.3, f: () => D }); t += 0.3; const b = t; segs.push({ a: b, b: b + 1.3, f: (s) => D * (1 + Math.cos((Math.PI * (s - b)) / 1.3)) / 2 }); t += 1.3;
+    segs.push({ a: t, b: t + 0.5, f: () => 0 }); t += 0.5;
+  });
+  for (let k = 0; k / 60 <= t; k++) { const s = k / 60, g = segs.find((q) => s >= q.a && s <= q.b) || segs.at(-1); out.push({ t: s, y: g.f(s) }); }
+  return out;
+}
+
+test('the rule comparison finds the rule the Vitruve uses', () => {
+  const samples = trace();
+  // Pretend the Vitruve times reps with "10% of peak, no tail".
+  const truthRule = RULES.find((r) => r.id === 't10-notail');
+  const vitruve = barMetrics(samples, { minRom: 0.05, threshold: truthRule.threshold, tail: truthRule.tail }).reps.filter((r) => r.ok).map((r) => r.mcv);
+  const ranked = compareRules([{ samples, vitruve, minRom: 0.05 }]);
+  assert.equal(ranked[0].id, 't10-notail');
+  assert.ok(ranked[0].mae < 0.01);
+  assert.ok(ranked.find((r) => r.id === 'arete').mae > 0.2, 'Arete’s current rule differs from it');
+});
+
+test('agreement in % of the Vitruve', () => {
+  const a = agreementPct(pairsOf(entry()));
+  assert.equal(a.n, 2); assert.ok(Math.abs(a.bias - (1.667 + 1.818) / 2) < 0.01);
+});

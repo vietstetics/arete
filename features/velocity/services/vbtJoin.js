@@ -1,0 +1,127 @@
+// Joins the Vitruve validation pieces so every video is recognised and used (scripts/vbt-batch.mjs):
+//   tracker entries  (the user's VBT tracker website: code, Vitruve + Arete numbers per rep, camera spot)
+//   Arete records    (set records from the camera pages, carrying the same code and the tracked trace)
+//   clips            (the original videos, the code in their name, or matched by name/size/time)
+// then checks each one can be trusted, and compares rep start/end rules against the Vitruve's timing.
+
+import { barMetrics, LIFT_THRESHOLD } from './bar3d.js';
+
+/** A video code like BSQ-1205-3 (exercise, month+day, number that day). */
+export const CODE_RE = /\b[A-Z0-9]{2,4}-\d{4}-\d{1,3}\b/;
+export const codeIn = (text) => { const m = String(text || '').toUpperCase().match(CODE_RE); return m ? m[0] : null; };
+export const validCode = (c) => !!c && CODE_RE.test(String(c).toUpperCase()) && codeIn(c) === String(c).toUpperCase().trim();
+
+// ── Compact traces: heights (m) at full frame rate, small enough to keep in a set record ──
+/** [{t, y}] (seconds, metres; y NaN when lost) → { t0, dt: 'ms deltas', y: '0.1 mm deltas, _ for lost' }. */
+export function encodeTrace(samples) {
+  if (!samples.length) return null;
+  const t0 = samples[0].t; let lt = Math.round(t0 * 1000), ly = 0; const dts = [], ys = [];
+  for (const s of samples) {
+    const tm = Math.round(s.t * 1000); dts.push((tm - lt).toString(36)); lt = tm;
+    if (Number.isFinite(s.y)) { const v = Math.round(s.y * 10000); ys.push((v - ly).toString(36)); ly = v; } else ys.push('_');
+  }
+  return { v: 1, t0: Math.round(t0 * 1000) / 1000, dt: dts.join(','), y: ys.join(',') };
+}
+export function decodeTrace(enc) {
+  if (!enc || !enc.dt) return [];
+  const dts = enc.dt.split(','), ys = enc.y.split(',');
+  let t = Math.round(enc.t0 * 1000) - parseInt(dts[0], 36), y = 0; const out = [];
+  for (let i = 0; i < dts.length; i++) {
+    t += parseInt(dts[i], 36);
+    if (ys[i] === '_') out.push({ t: t / 1000, y: NaN }); else { y += parseInt(ys[i], 36); out.push({ t: t / 1000, y: y / 10000 }); }
+  }
+  return out;
+}
+/** Keep full traces only on the newest `keep` records that have one (storage stays small). */
+export function pruneTraces(records, keep = 40) {
+  let n = 0;
+  for (let i = records.length - 1; i >= 0; i--) {
+    const o = records[i] && records[i].observations;
+    if (o && o.heights) { if (++n > keep) { delete o.heights; o.trimmed = true; } }
+  }
+  return records;
+}
+
+// ── Joining ──
+/** Tracker export ({ exerciseId: { sets } } or [{ id, sets }]) → one entry per video. */
+export function trackerEntries(tracker) {
+  const docs = Array.isArray(tracker) ? tracker.map((d) => [d.id, d]) : Object.entries(tracker || {});
+  const out = [];
+  for (const [exId, doc] of docs) for (const s of (doc && doc.sets) || []) out.push({ exId, ...s, code: s.code ? String(s.code).toUpperCase() : null });
+  return out;
+}
+/**
+ * entries ↔ Arete records (by code) ↔ clips ({ name, size, path }: by the code in the name, then by the
+ * video's name and size as the tracker recorded them). Returns { joined, unmatchedRecords, unmatchedClips }.
+ */
+export function joinAll({ entries = [], records = [], clips = [] }) {
+  const usedR = new Set(), usedC = new Set();
+  const joined = entries.map((e) => {
+    const record = e.code ? records.find((r, i) => !usedR.has(i) && r && String(r.code || '').toUpperCase() === e.code && (usedR.add(i), true)) || null : null;
+    let clip = e.code ? clips.find((c, i) => !usedC.has(i) && codeIn(c.name) === e.code && (usedC.add(i), true)) : null;
+    if (!clip && e.video && e.video.name) clip = clips.find((c, i) => !usedC.has(i) && c.name === e.video.name && (!Number.isFinite(e.video.size) || c.size === e.video.size) && (usedC.add(i), true));
+    return { entry: e, record, clip: clip || null };
+  });
+  return {
+    joined,
+    unmatchedRecords: records.filter((r, i) => !usedR.has(i) && r && r.code),
+    unmatchedClips: clips.filter((c, i) => !usedC.has(i)),
+  };
+}
+
+const paired = (reps = []) => reps.filter((r) => Number(r.vitruve) > 0 && Number(r.arete) > 0);
+/** Plain reasons a video can't be trusted (problems), and what's missing but not fatal (notes). */
+export function intakeChecks({ entry, record, clip }, { machine = false } = {}) {
+  const problems = [], notes = [];
+  if (!entry.code) problems.push('No video code');
+  else if (!validCode(entry.code)) problems.push(`Video code “${entry.code}” isn’t in the tracker’s format`);
+  const reps = entry.reps || [];
+  const nV = reps.filter((r) => Number(r.vitruve) > 0).length, nA = reps.filter((r) => Number(r.arete) > 0).length;
+  if (!paired(reps).length) problems.push('No rep has both a Vitruve and an Arete speed');
+  else if (nV !== nA) problems.push(`Rep counts differ: Vitruve ${nV}, Arete ${nA} (reps are paired in order, so every pair after the gap is off)`);
+  const checks = entry.checks || {}, missing = ['rom', 'cable', 'view', 'reps'].filter((k) => !checks[k]);
+  if (missing.length) notes.push(`Session checks not ticked: ${missing.join(', ')}`);
+  if (!entry.angle || !entry.distance || !entry.height || !entry.side) notes.push('Camera spot not fully recorded');
+  if (!record) notes.push('No Arete record with this code: only the typed numbers can be checked');
+  else {
+    if (machine && !(record.observations && record.observations.cal)) problems.push('Machine set saved without its tap calibration: the clip can’t be re-run');
+    if (!(record.observations && record.observations.heights)) notes.push('No saved trace: rep-edge rules can’t be compared on this set');
+  }
+  if (!clip) notes.push('Clip not found on the computer yet (upload it with the Dev sheet, the code in its name)');
+  return { ok: !problems.length, problems, notes };
+}
+
+// ── Rep start/end rules against the Vitruve ──
+export const RULES = [
+  { id: 'arete', label: `Arete now (${LIFT_THRESHOLD * 100}% of peak, tail model)`, threshold: LIFT_THRESHOLD },
+  { id: 't5-notail', label: '5% of peak, no tail', threshold: 0.05, tail: 0 },
+  { id: 't10', label: '10% of peak, tail model', threshold: 0.1 },
+  { id: 't10-notail', label: '10% of peak, no tail', threshold: 0.1, tail: 0 },
+  { id: 't15-notail', label: '15% of peak, no tail', threshold: 0.15, tail: 0 },
+];
+/**
+ * For sets with a saved trace and Vitruve reps: every rule's speeds, paired in order with the Vitruve's.
+ * items: [{ samples: [{t,y}], vitruve: [m/s…], minRom }]. Returns rules ranked by mean absolute % error.
+ */
+export function compareRules(items) {
+  const res = RULES.map((rule) => {
+    const errs = [];
+    for (const it of items) {
+      const opts = { minRom: it.minRom ?? 0.05, threshold: rule.threshold, ...(rule.tail === undefined ? {} : { tail: rule.tail }) };
+      const reps = barMetrics(it.samples, opts).reps.filter((r) => r.ok);
+      reps.forEach((r, i) => { const v = it.vitruve[i]; if (v > 0) errs.push((r.mcv / v - 1) * 100); });
+    }
+    const n = errs.length, bias = n ? errs.reduce((a, b) => a + b, 0) / n : NaN, mae = n ? errs.reduce((a, b) => a + Math.abs(b), 0) / n : NaN;
+    return { ...rule, n, bias, mae };
+  });
+  return res.filter((r) => r.n).sort((a, b) => a.mae - b.mae);
+}
+
+/** Bias, 95% interval and spread (in %) of paired reps. */
+export function agreementPct(pairs) {
+  const p = pairs.map((x) => (x.arete / x.vitruve - 1) * 100), n = p.length;
+  if (!n) return { n: 0, bias: NaN, ci: NaN, sd: NaN };
+  const bias = p.reduce((a, b) => a + b, 0) / n, sd = n > 1 ? Math.sqrt(p.reduce((s, x) => s + (x - bias) ** 2, 0) / (n - 1)) : NaN;
+  return { n, bias, sd, ci: n > 1 ? 1.96 * sd / Math.sqrt(n) : NaN };
+}
+export const pairsOf = (entry) => paired(entry.reps).map((r) => ({ vitruve: Number(r.vitruve), arete: Number(r.arete), vitruveRom: Number(r.vitruveRom), areteRom: Number(r.areteRom) }));

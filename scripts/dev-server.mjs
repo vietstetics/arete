@@ -152,6 +152,16 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, count: areas.length });
   }
 
+  // Arete's set records for the Vitruve batch tool (vbt-dashboard.html "Export for Claude").
+  if (route === 'vbt-records' && req.method === 'POST') {
+    const body = await readJson(req, 30_000_000);
+    if (!Array.isArray(body.records)) return send(res, 400, { error: 'Expected records' });
+    const dir = join(videosDir, 'vbt'); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'arete-records.json'), JSON.stringify(body));
+    console.log(`  vbt records saved: ${body.records.length}`);
+    return send(res, 200, { ok: true, records: body.records.length });
+  }
+
   if (route === 'files' && req.method === 'GET') return send(res, 200, { folders: await listFiles(), jobs: jobs.map(publicJob) });
 
   if (route === 'folder' && req.method === 'POST') {

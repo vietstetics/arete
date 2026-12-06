@@ -353,6 +353,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       </div>
       <details class="coach-metrics" id="vbt-check" hidden><summary>Vitruve check</summary>
         <p class="hint">Filmed with the Vitruve clipped on? Type its numbers for this set: one rep per line, mean velocity (m/s), then range of motion (cm). For example <b>0.62, 48</b>. A CSV from the Vitruve app works too.</p>
+        <label class="field">Video code (from the tracker)<input id="vbt-code" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. BSQ-1205-1" style="font-weight:700;letter-spacing:.02em"></label>
         <label class="field">Exercise<select id="vbt-ex"></select></label>
         <label class="field" id="vbt-var-f">Variant<select id="vbt-var"></select></label>
         <label class="field">Vitruve reps<textarea id="vbt-ref" placeholder="0.62, 48&#10;0.60, 48&#10;0.55, 47" autocomplete="off" spellcheck="false"></textarea></label>
@@ -431,6 +432,8 @@ import { buildLiveSetRecord, saveSetRecord } from './features/velocity/services/
 import { compareSet } from './features/velocity/services/compare.js';
 import { VBT_EXERCISES, vbtExercisesForCamera, vbtExercise } from './features/velocity/data/vbtExercises.js';
 import { VALIDATION_KEY, listSessions, sessionFromSet, oursFromRecord, vbtProgress, parseVitruve } from './features/velocity/services/vbtProgress.js';
+import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
+import { listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
 import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarget, setChainTargetWeight, canonicalExerciseId, gatherPredictionHistory } from './features/velocity/services/workout.js';
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
 import { coachMetrics, renderCoachMetrics } from './features/velocity/services/coachMetrics.js';
@@ -2006,7 +2009,7 @@ function currentLiveRecord() {
   // coordinates are never labelled metres. Retain the full track in the lab
   // export when measurement debugging needs every frame.
   const stride = Math.max(1, Math.ceil(barTrace.length / 240));
-  record.observations = { clock: source==='file'?'video-media-seconds':'video-frame-seconds-aligned-to-monotonic-clock', frameCount: barTrace.length,
+  record.observations = { heights: barSource === 'plate' ? encodeTrace(barTrace) : null, clock: source==='file'?'video-media-seconds':'video-frame-seconds-aligned-to-monotonic-clock', frameCount: barTrace.length,
     positionUnits: barSource === 'plate' ? 'metres' : 'native',
     stride, sampled: stride > 1, points: barTrace.filter((_,i)=>i%stride===0).map((f)=>[+f.t.toFixed(4),Number.isFinite(f.y)?+f.y.toFixed(5):null]) };
   liveRecordId=record.id;
@@ -2061,14 +2064,18 @@ $('vbt-save').onclick = () => {
   if (!ref.length) { res.innerHTML = 'No Vitruve numbers found. One rep per line: mean velocity, then range of motion, e.g. <b>0.62, 48</b>.'; return; }
   const exerciseId = $('vbt-ex').value, ex = vbtExercise(exerciseId);
   const comparison = compareSet(oursFromRecord(record), ref, { scaled: true });
-  const session = { ...sessionFromSet({ exerciseId, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, record, comparison, loadKg: setLoadKg ?? null, lens: record.lens || '1x' }), setId: record.id };
+  const code = (() => { const v = String($('vbt-code').value || '').trim().toUpperCase(); return codeIn(v) || v || null; })();
+  record.code = code;
+  // The set's saved record carries the code too (it links the clip and the tracker entry).
+  try { const all = listSetRecords(localStorage); const i = all.findIndex((x) => x && x.id === record.id); if (i >= 0) { all[i].code = code; if (record.observations && record.observations.heights) all[i].observations = record.observations; } localStorage.setItem(SETS_KEY, JSON.stringify(pruneTraces(all, 40))); } catch {}
+  const session = { ...sessionFromSet({ exerciseId, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, record, comparison, loadKg: setLoadKg ?? null, lens: record.lens || '1x' }), setId: record.id, code };
   const all = listSessions(localStorage).filter((x) => !(x.setId && x.setId === record.id));
   all.push(session);
   try { localStorage.setItem(VALIDATION_KEY, JSON.stringify(all)); localStorage.setItem(VBT_LAST, exerciseId); }
   catch { res.innerHTML = 'Couldn’t save: this phone’s storage may be full.'; return; }
   const mv = comparison.mv, row = vbtProgress(all).rows.find((x) => x.ex.id === exerciseId);
   const sign = (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%';
-  res.innerHTML = (mv.n ? `This set: <b>${mv.n} paired rep${mv.n === 1 ? '' : 's'}</b>, camera ${sign(mv.biasPct)} against the Vitruve.` : 'No rep had both a camera speed and a Vitruve speed.')
+  res.innerHTML = (!code ? '<b>No video code:</b> this set can’t be matched to the tracker or its clip. ' : !validCode(code) ? `“${esc(code)}” doesn’t look like a tracker code (e.g. BSQ-1205-1). ` : '') + (mv.n ? `This set: <b>${mv.n} paired rep${mv.n === 1 ? '' : 's'}</b>, camera ${sign(mv.biasPct)} against the Vitruve.` : 'No rep had both a camera speed and a Vitruve speed.')
     + (comparison.detected !== comparison.refReps ? ` The camera found ${comparison.detected} reps, the Vitruve ${comparison.refReps}: reps are matched in order.` : '')
     + (row ? `<br>${esc(ex.name)}: <b>${row.n} / ${row.needed}</b> reps${row.n > 1 ? `, average ${sign(row.biasPct)} (±${row.ciPct}%)` : ''}.` : '');
 };
