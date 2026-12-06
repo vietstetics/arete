@@ -22,6 +22,8 @@
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (d) {
       if (!d || !d.dev) return;
+      // On the home Wi-Fi the computer lets the phone in and hands over its key: nothing to type.
+      if (d.key) { try { localStorage.setItem(KEY_STORE, d.key); } catch (_) {} }
       state.link = d.link || '';
       if (document.body) mount(d.paired); else document.addEventListener('DOMContentLoaded', function () { mount(d.paired); });
     })
@@ -73,7 +75,26 @@
     tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>'
   };
 
-  var state = { folders: [], jobs: [], open: null, paired: false, uploading: false, picking: false, sheet: {}, note: '', auto: true, prog: null, pending: null };
+  var state = { folders: [], jobs: [], open: null, paired: false, uploading: false, picking: false, sheet: {}, note: '', auto: true, prog: null, pending: null, vbt: null, vbtMsg: '', vbtBusy: false };
+
+  // ---- Speed accuracy: the same sync as the dashboard (features/velocity/services/vbtSync.js) ----
+  var sync = null;
+  function vbtSync() { return sync || (sync = import('/features/velocity/services/vbtSync.js')); }
+  function loadVbt() {
+    if (!state.paired) return Promise.resolve();
+    return vbtSync().then(function (m) { return m.vbtSnapshot({ key: key() || 'open' }); })
+      .then(function (snap) { state.vbt = snap; if (wrap && wrap.classList.contains('on') && !state.open && !state.pending && !state.uploading) render(); })
+      .catch(function () {});
+  }
+  function sendAll() {
+    if (state.vbtBusy) return;
+    state.vbtBusy = true; state.vbtMsg = 'Starting…'; render();
+    vbtSync().then(function (m) {
+      return m.syncAll(key() || 'open', { onProgress: function (t) { state.vbtMsg = t; var el = body.querySelector('.dv-vbtmsg'); if (el) el.textContent = t; } })
+        .then(function (r) { state.vbtMsg = m.syncText(r); });
+    }).catch(function () { state.vbtMsg = 'Couldn’t send. Check the computer is on and the dev server running.'; })
+      .then(function () { state.vbtBusy = false; refresh(); });
+  }
   var btn, wrap, body, timer, picker;
 
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -123,13 +144,18 @@
     wrap.appendChild(picker);
     document.body.appendChild(btn); document.body.appendChild(wrap);
     if (paired) poll();
+    // The dashboard (or another tab) sent something: show it here too.
+    vbtSync().then(function (m) { m.onSync(function () { if (wrap.classList.contains('on')) refresh(); else poll(); }); }).catch(function () {});
   }
+  // For the dashboard: open the sheet, straight to a folder if given.
+  window.AreteDev = { open: function (folder) { if (!wrap) return; wrap.classList.add('on'); if (folder && state.paired) openFolder(folder); else refresh(); } };
 
   function openSheet() { wrap.classList.add('on'); refresh(); }
   function closeSheet() { wrap.classList.remove('on'); }
 
   function refresh() {
     if (!state.paired) { render(); return Promise.resolve(); }
+    loadVbt();
     return api('files').then(function (d) { state.folders = d.folders; state.jobs = d.jobs; state.err = ''; render(); })
       .catch(function (e) { state.err = e.message; render(); });
   }
@@ -148,6 +174,37 @@
   function jobFor(folder, clip) {
     for (var i = state.jobs.length - 1; i >= 0; i--) { var j = state.jobs[i]; if (j.folder === folder && j.clip === clip) return j; }
     return null;
+  }
+
+  // Speed accuracy, as on the dashboard: videos waiting on the phone, what the computer is missing, one send.
+  function speedCard() {
+    var v = state.vbt, h = '<div class="dv-sec">Speed accuracy · same as the dashboard</div><div class="dv-add">';
+    if (!v) h += '<div style="font-size:14px;color:#6E6E73">Checking this phone against the computer…</div>';
+    else {
+      var mbs = v.clipsMB >= 1024 ? (v.clipsMB / 1024).toFixed(1) + ' GB' : v.clipsMB.toFixed(0) + ' MB';
+      h += '<div style="font-size:14px"><b>' + (v.clips.length ? v.clips.length + (v.clips.length === 1 ? ' video' : ' videos') + ' on this phone</b> (' + mbs + ')' : 'No videos waiting on this phone</b>') + '</div>';
+      var probs = v.seen.problems || [];
+      h += '<div style="font-size:14px;color:' + (v.seen.allGood ? '#248A3D' : probs.length ? '#C4271D' : '#6E6E73') + '">' +
+        (v.seen.allGood ? 'Claude can see everything: every set, clip and try matched by its code' : probs.length ? probs.length + (probs.length === 1 ? ' gap' : ' gaps') + ' before Claude can see everything' : 'Nothing recorded on this phone yet') + '</div>';
+      if (probs.length) h += '<ul style="margin:0;padding-left:18px;font-size:13px;color:#3A3A3C">' + probs.slice(0, 4).map(function (p) { return '<li>' + esc(p.text) + '</li>'; }).join('') + (probs.length > 4 ? '<li>…and ' + (probs.length - 4) + ' more on the dashboard</li>' : '') + '</ul>';
+      if (v.seen.computer) h += '<div style="font-size:12px;color:#8E8E93">On the computer: ' + v.seen.computer.setsExported + ' sets, ' + v.seen.computer.clipsRead + ' / ' + v.seen.computer.clips + ' clips read, ' + v.seen.computer.sandboxTries + ' sandbox tries</div>';
+    }
+    h += '<div style="display:flex;gap:8px"><button class="dv-b p big" type="button" data-sendall style="flex:2"' + (state.vbtBusy ? ' disabled' : '') + '>Send everything to the computer</button><a class="dv-b big" href="vbt-dashboard.html" style="flex:1;text-align:center;text-decoration:none">Dashboard</a></div>';
+    h += '<div class="dv-vbtmsg" style="font-size:13px;color:#6E6E73"' + (state.vbtMsg ? '' : ' hidden') + '>' + esc(state.vbtMsg) + '</div></div>';
+    h += '<div class="dv-list"><a class="dv-row" href="machine-cam.html" style="color:inherit;text-decoration:none"><span class="n">Machine camera (stacks, sleds)</span>' + ICON.chev + '</a>' +
+      '<a class="dv-row" href="curl-lab.html" style="color:inherit;text-decoration:none"><span class="n">Barbell camera</span>' + ICON.chev + '</a>' +
+      '<a class="dv-row" href="body-sandbox.html" style="color:inherit;text-decoration:none"><span class="n">Body sandbox</span>' + ICON.chev + '</a>' +
+      '<div class="dv-row" data-vbtfolder>' + ICON.folder + '<span class="n">vbt folder on the computer</span><span class="c">' + vbtFolderCount() + '</span>' + ICON.chev + '</div></div>';
+    return h;
+  }
+  function vbtFolderCount() {
+    var f = state.folders.filter(function (x) { return x.name === 'vbt'; })[0];
+    return f ? f.clips.length + (f.clips.length === 1 ? ' clip' : ' clips') : 'empty';
+  }
+  function openFolder(name) {
+    var f = state.folders.filter(function (x) { return x.name === name; })[0];
+    if (f) { state.open = name; render(); body.scrollTop = 0; return Promise.resolve(); }
+    return api('folder', { method: 'POST', json: { name: name } }).catch(function () {}).then(refresh).then(function () { state.open = name; render(); });
   }
 
   function render() {
@@ -174,7 +231,7 @@
       // The link that never changes (the computer's name, not its Wi-Fi address): bookmark it once.
       if (state.link) html += '<div class="dv-sec">Your dev link · bookmark it, it doesn’t change</div><div class="dv-add"><div style="font:13px ui-monospace,Menlo,monospace;word-break:break-all;color:#3A3A3C">' + esc(state.link) + '</div><button class="dv-b p" type="button" data-copylink>Copy link</button></div>';
       // Body map: draw around the muscles on the body diagram and name each area (body-map.html).
-      html += '<div class="dv-sec">Speed accuracy</div><div class="dv-list"><a class="dv-row" href="vbt-dashboard.html" style="color:inherit;text-decoration:none"><span class="n">Camera vs Vitruve, every exercise</span>' + ICON.chev + '</a><a class="dv-row" href="machine-cam.html" style="color:inherit;text-decoration:none"><span class="n">Machine camera (stacks, sleds)</span>' + ICON.chev + '</a></div>';
+      html += speedCard();
       html += '<div class="dv-sec">Body map</div><div class="dv-list"><a class="dv-row" href="body-map.html" style="color:inherit;text-decoration:none"><span class="n">Draw and name muscle areas</span>' + ICON.chev + '</a></div>';
       html += '<div class="dv-sec">Folders on the computer · tap one to add videos</div><div class="dv-list">';
       state.folders.forEach(function (x, i) {
@@ -185,6 +242,8 @@
       body.innerHTML = html;
       body.querySelectorAll('[data-open]').forEach(function (el) { el.onclick = function () { state.open = state.folders[+el.dataset.open].name; render(); body.scrollTop = 0; }; });
       body.querySelector('[data-new]').onclick = newFolder;
+      body.querySelector('[data-sendall]').onclick = sendAll;
+      body.querySelector('[data-vbtfolder]').onclick = function () { openFolder('vbt'); };
       var cl = body.querySelector('[data-copylink]');
       if (cl) cl.onclick = function () {
         var done = function () { cl.textContent = 'Copied'; setTimeout(function () { cl.textContent = 'Copy link'; }, 1500); };

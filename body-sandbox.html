@@ -435,8 +435,13 @@ function renderTries() {
 // Otherwise everything downloads.
 async function devKey() {
   let k = ''; try { k = localStorage.getItem('arete.devkey') || ''; } catch {}
-  if (!k) return '';
-  try { const r = await fetch('/__dev/ping', { headers: { 'X-Dev-Key': k } }); const d = await r.json(); return d.paired ? k : ''; } catch { return ''; }
+  // On the home Wi-Fi the computer lets the phone in and hands over its key: nothing to type.
+  try {
+    const d = await (await fetch('/__dev/ping', { headers: { 'X-Dev-Key': k }, cache: 'no-store' })).json();
+    if (!d.paired) return '';
+    if (d.key && d.key !== k) { k = d.key; try { localStorage.setItem('arete.devkey', k); } catch {} }
+    return k || 'open';
+  } catch { return ''; }
 }
 $('send').onclick = async () => {
   const msg = $('send-msg'); msg.className = 'msg'; msg.textContent = 'Sending…';

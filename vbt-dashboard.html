@@ -120,7 +120,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <section class="card" aria-labelledby="clips-h">
     <h2 id="clips-h">Videos on this phone</h2>
     <p class="sub" id="clips-sub">The camera pages keep every set’s video here, named by its code, until it reaches the computer.</p>
-    <div class="acts"><button class="btn p" type="button" id="clips-send">Send videos to the computer</button></div>
+    <div class="acts"><button class="btn p" type="button" id="clips-send">Send everything to the computer</button><button class="btn" type="button" id="open-dev">Open in Dev tools</button></div>
     <p class="foot" id="clips-msg" role="status"></p>
   </section>
 
@@ -158,7 +158,8 @@ import { listSessions, vbtProgress, VBT_TARGET, pairsByExercise } from './featur
 import { listSetRecords } from './features/velocity/services/record.js';
 import { loadSandbox } from './features/velocity/services/bodyMotion.js';
 import { claudeSees } from './features/velocity/services/vbtJoin.js';
-import { listClips, sendClips } from './features/velocity/services/clipVault.js';
+import { listClips } from './features/velocity/services/clipVault.js';
+import { devKey, computerStatus, syncAll, syncText, onSync, announceSync } from './features/velocity/services/vbtSync.js';
 import { VBT_EXERCISES } from './features/velocity/data/vbtExercises.js';
 import { machinesFor, MACHINE_KINDS } from './features/velocity/data/vbtMachines.js';
 
@@ -248,11 +249,11 @@ $('csv').onclick = () => {
 $('export').onclick = async () => {
   const payload = { exportedAt: new Date().toISOString(), records: listSetRecords(localStorage), sessions: listSessions(localStorage), sandbox: loadSandbox(localStorage) };
   const msg = $('export-msg'), body = JSON.stringify(payload);
-  let key = ''; try { key = localStorage.getItem('arete.devkey') || ''; } catch {}
+  const key = await devKey();
   if (key) {
     try {
       const r = await fetch('/__dev/vbt-records', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Key': key }, body });
-      if (r.ok) { const d = await r.json(); msg.textContent = `Saved on the computer: ${d.records} sets (test-videos/vbt/arete-records.json).`; return; }
+      if (r.ok) { const d = await r.json(); msg.textContent = `Saved on the computer: ${d.records} sets (test-videos/vbt/arete-records.json).`; announceSync({ records: d.records }); return; }
     } catch {}
   }
   const a = document.createElement('a');
@@ -271,11 +272,7 @@ function renderSandbox() {
 }
 
 // ── What Claude can see: this phone against the computer (dev server), set by set ──
-async function devStatus() {
-  let key = ''; try { key = localStorage.getItem('arete.devkey') || ''; } catch {}
-  if (!key) return null;
-  try { const r = await fetch('/__dev/vbt-status', { headers: { 'X-Dev-Key': key } }); return r.ok ? await r.json() : null; } catch { return null; }
-}
+const devStatus = async () => computerStatus(await devKey());
 const when = (ms) => ms ? new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never';
 async function renderSeen() {
   $('see-list').innerHTML = '<li>Checking…</li>';
@@ -305,20 +302,21 @@ async function renderClips() {
   const mb = list.reduce((a, c) => a + (c.size || 0), 0) / 1024 / 1024;
   const noCode = list.filter((c) => !c.code).length;
   $('clips-sub').textContent = list.length
-    ? `${list.length} video${list.length === 1 ? '' : 's'} waiting (${mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(0) + ' MB'})${noCode ? `, ${noCode} without a video code` : ''}. Send them on the home Wi-Fi: each is deleted from the phone once the computer has it.`
-    : 'No videos waiting. The camera pages keep every set’s video here, named by its code, until it reaches the computer.';
-  $('clips-send').disabled = !list.length;
+    ? `${list.length} video${list.length === 1 ? '' : 's'} waiting (${mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(0) + ' MB'})${noCode ? `, ${noCode} without a video code` : ''}. Send on the home Wi-Fi: set records and the body sandbox go too, and each video is deleted from the phone once the computer has it.`
+    : 'No videos waiting. The camera pages keep every set’s video here, named by its code, until it reaches the computer. Sending still updates the set records and body sandbox on the computer.';
 }
+// The same send as the Dev tools sheet (vbtSync.js): records, sandbox, then videos.
 $('clips-send').onclick = async () => {
-  const msg = $('clips-msg'); let key = ''; try { key = localStorage.getItem('arete.devkey') || ''; } catch {}
-  let paired = false;
-  if (key) { try { paired = (await (await fetch('/__dev/ping', { headers: { 'X-Dev-Key': key } })).json()).paired; } catch {} }
-  if (!paired) { msg.textContent = 'Open Speed accuracy from the dev link on the home Wi-Fi to send videos to the computer.'; return; }
+  const msg = $('clips-msg'); const key = await devKey();
+  if (!key) { msg.textContent = 'Open Speed accuracy from the dev link on the home Wi-Fi to send to the computer.'; return; }
   $('clips-send').disabled = true;
-  const r = await sendClips(key, { onProgress: (i, n, c) => { msg.textContent = `Sending ${i + 1} of ${n}: ${c.code || 'no code'}…`; } });
-  msg.textContent = `Sent ${r.sent}.${r.failed ? ` ${r.failed} failed: tap Send again.` : ''}${r.left ? ` ${r.left} still on the phone.` : ' All videos are on the computer.'}`;
-  await renderClips(); renderSeen();
+  try { msg.textContent = syncText(await syncAll(key, { onProgress: (t) => { msg.textContent = t; } })); }
+  finally { $('clips-send').disabled = false; }
 };
+// The vbt folder on the computer, in the Dev tools sheet (only on the dev server).
+$('open-dev').onclick = () => { if (window.AreteDev) window.AreteDev.open('vbt'); else $('clips-msg').textContent = 'Dev tools appear when this page is opened from the dev link on the home Wi-Fi.'; };
+// A send from the Dev tools sheet (or another tab): redraw.
+onSync(() => { renderClips(); renderSeen(); });
 
 render();
 renderSandbox();

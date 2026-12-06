@@ -8,7 +8,7 @@ Its database holds one document per exercise in the collection `exercises` (body
    with `query.cursor` if `next_cursor` comes back). Merge the files into one object `{ "<doc id>": { "sets": [...] } }`
    and write it to `test-videos/vbt/tracker.json`.
 2. **Clips.** Most arrive by themselves: the camera pages keep every set's video on the phone and the user taps
-   Speed accuracy → "Send videos to the computer" at home (they land in `test-videos/vbt`, named by code).
+   Speed accuracy → "Send everything to the computer" (or the same button in the Dev tools sheet) at home (they land in `test-videos/vbt`, named by code).
    **Stored tracker clips (20 MB or less).** For each set with `video.assetId`, `Artifact` → `action: "read"`, `url` as
    above, `path: <assetId>`, `out_dir: test-videos/vbt/clips`. Rename each to `<code> <video.name>` so the
    code is in the name. Bigger clips: the user uploads them with the Dev sheet into the `vbt` folder.

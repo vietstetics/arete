@@ -16,7 +16,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { validateAreas, bodyMapModule, recoveryBlock, homeBlock, replaceBlock } from '../features/muscles/services/bodyMap.js';
 
-const root = resolve('.'), videosDir = resolve('test-videos'), posesDir = join(videosDir, '.poses');
+const root = resolve('.'), videosDir = resolve(process.env.DEV_VIDEOS_DIR || 'test-videos'), posesDir = join(videosDir, '.poses');
 const PORT = +process.env.PORT || 8787;
 const VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm']);
 const MAX_UPLOAD = 4 * 1024 ** 3; // 4 GB: a long 4K clip
@@ -28,9 +28,18 @@ const keyFile = join(videosDir, '.devkey');
 let KEY = (await readFile(keyFile, 'utf8').catch(() => '')).trim();
 if (!/^[a-f0-9]{24}$/.test(KEY)) { KEY = randomBytes(12).toString('hex'); await writeFile(keyFile, KEY); }
 // The link that never changes: the computer's own name on the Wi-Fi (answered by Windows and macOS over
-// mDNS), so it keeps working when the Wi-Fi hands out a new address. With the key, which is kept.
-const LINK = `http://${hostname().toLowerCase()}.local:${PORT}/?devkey=${KEY}`;
+// mDNS), so it keeps working when the Wi-Fi hands out a new address.
+// No code needed from the home network: any phone or computer on this Wi-Fi (private addresses only) is let
+// in, so the links below are all there is. DEV_REQUIRE_KEY=1 brings the pairing code back (e.g. on a
+// shared or public Wi-Fi, where everyone on it could otherwise add videos).
+const OPEN = process.env.DEV_REQUIRE_KEY !== '1';
+const HOST = `http://${hostname().toLowerCase()}.local:${PORT}`;
+const LINK = OPEN ? `${HOST}/` : `${HOST}/?devkey=${KEY}`;
 const keyOk =(k) => typeof k === 'string' && k.length === KEY.length && timingSafeEqual(Buffer.from(k), Buffer.from(KEY));
+const onHomeNetwork = (addr) => {
+  const a = String(addr || '').replace(/^::ffff:/, '');
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(a) || a === '::1' || /^f[cde]/i.test(a);
+};
 
 // ---- Static app files (never the videos, sources of the server functions, or anything private) ----
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2', '.task': 'application/octet-stream', '.tflite': 'application/octet-stream', '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream', '.wasm': 'application/wasm' };
@@ -178,8 +187,9 @@ async function readJson(req, max = 100_000) {
 
 async function api(req, res, url) {
   const route = url.pathname.slice('/__dev/'.length);
-  const authed = keyOk(req.headers['x-dev-key'] || url.searchParams.get('key'));
-  if (route === 'ping') return send(res, 200, authed ? { dev: true, paired: true, link: LINK } : { dev: true, paired: false });
+  const authed = keyOk(req.headers['x-dev-key'] || url.searchParams.get('key')) || (OPEN && onHomeNetwork(req.socket.remoteAddress));
+  // The key goes back with the answer so pages that send it keep working without anyone typing it.
+  if (route === 'ping') return send(res, 200, authed ? { dev: true, paired: true, link: LINK, key: KEY } : { dev: true, paired: false });
   if (!authed) return send(res, 401, { error: 'Not paired: open the link this computer printed.' });
 
   // Body map (body-map.html): the named areas drawn over the muscle diagram. Saved as the data file, and
@@ -358,13 +368,23 @@ const server = createServer(async (req, res) => {
 server.requestTimeout = 0; // big uploads over Wi-Fi take minutes
 server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
-  console.log(`\nArete dev server — videos go to ${relative(root, videosDir) || videosDir}/\n`);
-  const now = ips.map((ip) => `http://${ip}:${PORT}/?devkey=${KEY}`);
-  console.log(`On your phone (same Wi-Fi), bookmark this. It doesn't change:\n  ${LINK}`);
-  console.log(`If that doesn't open, this Wi-Fi's address for now:`);
-  for (const l of now) console.log(`  ${l}`);
+  const q = OPEN ? '' : `?devkey=${KEY}`;
+  const pages = [['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Machine camera', 'machine-cam.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
+  const now = ips.map((ip) => `http://${ip}:${PORT}/${q}`);
+  const text = [
+    `Arete dev links. Bookmark these on the phone (same Wi-Fi as this computer). They don't change${OPEN ? ' and need no code' : ''}:`,
+    '',
+    ...pages.flatMap(([n, p]) => [`${n}:`, `  ${HOST}/${p}${q}`]),
+    '',
+    `If the .local links don't open, this Wi-Fi's address right now (it can change):`,
+    ...now.map((l) => '  ' + l),
+    ...(OPEN ? ['', 'Anyone on this Wi-Fi can open these. On a shared Wi-Fi, start the server with DEV_REQUIRE_KEY=1.'] : []),
+    '',
+  ].join('\n');
+  console.log(`\nArete dev server: videos go to ${relative(root, videosDir) || videosDir}/\n`);
+  console.log(text);
+  console.log(`On this computer: http://localhost:${PORT}/${q}`);
+  console.log('Ctrl+C to stop.\n');
   // Kept next to the videos too, for when the server runs in the background (npm run dev:autostart).
-  writeFile(join(videosDir, 'DEV LINK.txt'), `Bookmark this on the phone (same Wi-Fi as this computer). It doesn't change:\n${LINK}\n\nIf that doesn't open, this Wi-Fi's address right now:\n${now.join('\n')}\n`).catch(() => {});
-  console.log(`\nOn this computer: http://localhost:${PORT}/?devkey=${KEY}`);
-  console.log(`Keep the key private: anyone with it on your Wi-Fi can add videos. Ctrl+C to stop.\n`);
+  writeFile(join(videosDir, 'DEV LINK.txt'), text).catch(() => {});
 });
