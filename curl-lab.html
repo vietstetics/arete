@@ -433,6 +433,7 @@ import { compareSet } from './features/velocity/services/compare.js';
 import { VBT_EXERCISES, vbtExercisesForCamera, vbtExercise } from './features/velocity/data/vbtExercises.js';
 import { VALIDATION_KEY, listSessions, sessionFromSet, oursFromRecord, vbtProgress, parseVitruve } from './features/velocity/services/vbtProgress.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
+import { putClip } from './features/velocity/services/clipVault.js';
 import { listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
 import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarget, setChainTargetWeight, canonicalExerciseId, gatherPredictionHistory } from './features/velocity/services/workout.js';
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
@@ -2066,6 +2067,13 @@ $('vbt-save').onclick = () => {
   const comparison = compareSet(oursFromRecord(record), ref, { scaled: true });
   const code = (() => { const v = String($('vbt-code').value || '').trim().toUpperCase(); return codeIn(v) || v || null; })();
   record.code = code;
+  // The set's video (recorded live), kept on the phone by its code until it's sent to the computer.
+  if (recBlob && source === 'camera' && clipKeptFor !== record.id) {
+    clipKeptFor = record.id;
+    putClip({ code, exerciseId, exercise: ex ? ex.name : exerciseId, at: Date.now(), recordId: record.id, source: 'plate' }, recBlob)
+      .then((e) => { if (e) res.insertAdjacentHTML('beforeend', `<p style="margin-top:6px">Video kept on this phone (${(e.size / 1024 / 1024).toFixed(0)} MB${code ? ', ' + esc(code) : ', no code'}). Send it from Speed accuracy at home.</p>`); })
+      .catch(() => { clipKeptFor = null; res.insertAdjacentHTML('beforeend', '<p style="margin-top:6px">Couldn’t keep this set’s video on the phone: save it with Share instead.</p>'); });
+  }
   // The set's saved record carries the code too (it links the clip and the tracker entry).
   try { const all = listSetRecords(localStorage); const i = all.findIndex((x) => x && x.id === record.id); if (i >= 0) { all[i].code = code; if (record.observations && record.observations.heights) all[i].observations = record.observations; } localStorage.setItem(SETS_KEY, JSON.stringify(pruneTraces(all, 40))); } catch {}
   const session = { ...sessionFromSet({ exerciseId, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, record, comparison, loadKg: setLoadKg ?? null, lens: record.lens || '1x' }), setId: record.id, code };
@@ -2136,6 +2144,7 @@ $('replist').addEventListener('click', (e) => {
 
 // ── Set recording (for the coach's display) ─────────────
 let rec = null, recChunks = [], recT0 = 0, recURL = null, recBlob = null;
+let clipKeptFor = null;   // the set whose video is already kept for the Vitruve batch
 function startRecording() {
   if (recURL && recBlob) URL.revokeObjectURL(recURL);
   rec = null; recURL = null; recBlob = null; recChunks = [];

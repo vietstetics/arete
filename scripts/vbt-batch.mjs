@@ -58,10 +58,14 @@ export async function runBatch({ rerun = RERUN } = {}) {
 
   // Agreement, split by exercise, method, camera spot; spot checks separately.
   const group = (keyFn) => { const m = new Map(); for (const a of accepted) { const k = keyFn(a); if (k == null) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(...pairsOf(a.entry)); } return m; };
-  const own = accepted.filter((a) => !a.entry.spot);
-  const byEx = new Map(); for (const a of own) { const k = a.ex?.name || a.entry.exId; if (!byEx.has(k)) byEx.set(k, { pairs: [], videos: 0, days: new Set(), reps: 0, missed: 0 }); const g = byEx.get(k); g.reps += (a.entry.reps || []).length; g.missed += (a.entry.reps || []).filter((x) => isMissed(x.arete)).length; g.pairs.push(...pairsOf(a.entry)); g.videos++; g.days.add(a.entry.date); }
-  const byMethod = group((a) => a.entry.spot ? null : METHOD[a.ex?.how] || 'Unknown');
-  const bySpot = group((a) => a.entry.spot ? null : a.entry.angle ? `${a.entry.angle} · ${a.entry.distance || '?'} · ${a.entry.height || '?'}` : null);
+  // The stack/bar/belt comparison: an exercise's own sets, not variations, calibration sets or handle checks.
+  const main = (a) => !a.entry.spot && a.entry.kind !== 'calibration' && a.entry.clip !== 'handle';
+  const own = accepted.filter(main);
+  const handSets = accepted.filter((a) => !a.entry.spot && a.entry.kind !== 'calibration' && a.entry.clip === 'handle');
+  const calSets = accepted.concat(rejected).filter((a) => a.entry.kind === 'calibration');
+  const byEx = new Map(); for (const a of own) { const k = a.ex?.name || a.entry.exId; if (!byEx.has(k)) byEx.set(k, { pairs: [], videos: 0, days: new Set(), sessions: new Set(), reps: 0, missed: 0 }); const g = byEx.get(k); g.reps += (a.entry.reps || []).length; g.missed += (a.entry.reps || []).filter((x) => isMissed(x.arete)).length; g.pairs.push(...pairsOf(a.entry)); g.videos++; g.days.add(a.entry.date); g.sessions.add(`${a.entry.date}#${a.entry.visit || 1}`); }
+  const byMethod = group((a) => !main(a) ? null : METHOD[a.ex?.how] || 'Unknown');
+  const bySpot = group((a) => !main(a) ? null : a.entry.angle ? `${a.entry.angle} · ${a.entry.distance || '?'} · ${a.entry.height || '?'}` : null);
   const spots = group((a) => a.entry.spot ? `${a.ex?.name || a.entry.exId} → ${a.entry.spot}` : null);
 
   // Distance vs timing, from range of motion.
@@ -90,13 +94,23 @@ export async function runBatch({ rerun = RERUN } = {}) {
   if (notes.length) { L.push('### Used, with gaps worth closing', ''); for (const r of notes) L.push(`- **${r.entry.code}** · ${r.ex?.name || r.entry.exId}: ${r.chk.notes.join('; ')}`); L.push(''); }
   if (unmatchedClips.length) { L.push('### Clips with no tracker entry', ''); for (const c of unmatchedClips.slice(0, 40)) L.push(`- ${relative(videos, c.path)}`); L.push(''); }
 
-  L.push('## Per exercise', '', row(['Exercise', 'Videos', 'Days', 'Paired reps', 'Average (Arete vs Vitruve)', '95% range of the average', 'Single reps (SD)', 'Distance', 'Timing', 'Camera missed']), row(Array(10).fill('---')));
-  for (const [k, g] of [...byEx].sort((a, b) => b[1].pairs.length - a[1].pairs.length)) { const a = agreementPct(g.pairs), s = split(g.pairs); L.push(row([k, g.videos, g.days.size, a.n, f1(a.bias), Number.isFinite(a.ci) ? '±' + a.ci.toFixed(2) + '%' : '–', Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', s ? f1(s.dist) : '–', s ? f1(s.time) : '–', g.reps ? `${g.missed} of ${g.reps} (${(g.missed / g.reps * 100).toFixed(1)}%)` : '–'])); }
+  L.push('## Per exercise', '', row(['Exercise', 'Videos', 'Sessions · days', 'Paired reps', 'Average (Arete vs Vitruve)', '95% range of the average', 'Single reps (SD)', 'Distance', 'Timing', 'Camera missed']), row(Array(10).fill('---')));
+  for (const [k, g] of [...byEx].sort((a, b) => b[1].pairs.length - a[1].pairs.length)) { const a = agreementPct(g.pairs), s = split(g.pairs); L.push(row([k, g.videos, `${g.sessions.size} · ${g.days.size}`, a.n, f1(a.bias), Number.isFinite(a.ci) ? '±' + a.ci.toFixed(2) + '%' : '–', Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', s ? f1(s.dist) : '–', s ? f1(s.time) : '–', g.reps ? `${g.missed} of ${g.reps} (${(g.missed / g.reps * 100).toFixed(1)}%)` : '–'])); }
   L.push('', '## Per measuring method', '', row(['Method', 'Paired reps', 'Average', 'Single reps (SD)']), row(Array(4).fill('---')));
   for (const [k, p] of byMethod) { const a = agreementPct(p); L.push(row([k, a.n, f1(a.bias), Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–'])); }
   L.push('', '## Per camera spot', '', row(['Angle · distance · height', 'Paired reps', 'Average', 'Single reps (SD)', 'Camera missed']), row(Array(5).fill('---')));
   const spotMiss = new Map(); for (const a of own) { if (!a.entry.angle) continue; const k = `${a.entry.angle} · ${a.entry.distance || '?'} · ${a.entry.height || '?'}`; const m = spotMiss.get(k) || { reps: 0, missed: 0 }; m.reps += (a.entry.reps || []).length; m.missed += (a.entry.reps || []).filter((x) => isMissed(x.arete)).length; spotMiss.set(k, m); }
   for (const [k, p] of bySpot) { const a = agreementPct(p), m = spotMiss.get(k); L.push(row([k, a.n, f1(a.bias), Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', m?.reps ? `${m.missed} of ${m.reps}` : '–'])); }
+  if (handSets.length) {
+    L.push('', '## Hand speed (Vitruve on the handle, tripod)', '', row(['Exercise', 'Videos', 'Paired reps', 'Average (Arete vs Vitruve)', 'Single reps (SD)']), row(Array(5).fill('---')));
+    const byH = new Map(); for (const a of handSets) { const k = a.ex?.name || a.entry.exId; if (!byH.has(k)) byH.set(k, { pairs: [], videos: 0 }); byH.get(k).pairs.push(...pairsOf(a.entry)); byH.get(k).videos++; }
+    for (const [k, g] of byH) { const a = agreementPct(g.pairs); L.push(row([k, g.videos, a.n, f1(a.bias), Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–'])); }
+  }
+  if (calSets.length) {
+    L.push('', '## Calibration sets (machine maps: not counted in the agreement)', '');
+    const byC = new Map(); for (const a of calSets) { const k = a.ex?.name || a.entry.exId; byC.set(k, [...(byC.get(k) || []), a.entry.code || 'no code']); }
+    for (const [k, codes] of byC) L.push(`- **${k}:** ${codes.length} (${codes.join(', ')})${codes.length < 2 ? ' · film at least 2' : ''}`);
+  }
   if (spots.size) { L.push('', '## Variations (1 set each: does the transfer hold?)', '', row(['Covered by → exercise', 'Paired reps', 'Average', 'Verdict']), row(Array(4).fill('---')));
     for (const [k, p] of spots) { const a = agreementPct(p); L.push(row([k, a.n, f1(a.bias), a.n < 3 ? `${a.n} reps (film 1 set)` : Math.abs(a.bias) <= 2 ? 'Transfers' : 'Own entry needed'])); } }
   L.push('', '## Rep start/end rule against the Vitruve', '');

@@ -101,3 +101,16 @@ test('a rep the camera missed is kept as a miss, not a reason to reject the vide
   assert.ok(r.ok, r.problems.join('; '));
   assert.ok(r.notes.some((n) => /1 rep\(s\) the camera missed, 1 the Vitruve missed/.test(n)), r.notes.join('; '));
 });
+
+test('clip names start with the code; videos still on the phone are named in what Claude can see', async () => {
+  const { clipName } = await import('../services/clipVault.js');
+  const n = clipName({ code: 'LPD-1206-3', exercise: 'Lat pulldown', at: new Date(2026, 11, 6, 9, 5, 7).getTime(), type: 'video/mp4' });
+  assert.equal(n, 'LPD-1206-3 Lat pulldown 2026-12-06 09-05-07.mp4');
+  assert.match(clipName({ exercise: 'a/b:c', type: 'video/webm' }), /^NOCODE a-b-c .*\.webm$/);
+  const { claudeSees, codeIn } = await import('../services/vbtJoin.js');
+  assert.equal(codeIn(n), 'LPD-1206-3');
+  const r = claudeSees({ records: [{ code: 'LPD-1206-3', source: 'machine' }], phoneClips: [{ code: 'LPD-1206-3' }, { code: null }],
+    status: { records: { codes: ['LPD-1206-3'] }, clips: [], tracker: { codes: [] } } });
+  const kinds = r.problems.map((p) => p.kind).sort();
+  assert.deepEqual(kinds, ['clipOnPhone', 'clipOnPhone'], 'the set’s clip is reported once, as still on the phone');
+});

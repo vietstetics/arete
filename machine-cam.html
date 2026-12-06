@@ -142,6 +142,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
       <div id="warns"></div>
       <p class="hint">Mean concentric velocity of the tapped part (the stack’s speed, not your hands’). Paste these into the tracker’s Arete column, beside the Vitruve’s.</p>
       <p class="msg" id="result-msg" role="status"></p>
+      <p class="msg" id="clip-msg" role="status"></p>
       <div class="acts">
         <button class="btn s" id="copy" type="button">Copy for the tracker</button>
         <button class="btn p" id="again" type="button">New set</button>
@@ -158,6 +159,7 @@ import { createFrameClock } from './features/velocity/services/live/frameClock.j
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { buildSetRecord, saveSetRecord, listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
+import { startClipRecorder, putClip } from './features/velocity/services/clipVault.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
 import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
 
@@ -260,7 +262,10 @@ $('go').onclick = () => {
   setStatus(source === 'file' ? 'Reading the set…' : 'Following it · lift at max effort', 'good');
   // Files play at quarter speed so every frame is read (times come from the video itself, so speeds are unchanged).
   if (source === 'file') { video.playbackRate = 0.25; video.play().catch(() => {}); }
+  // The set's video, kept on the phone by its code until it's sent to the computer.
+  clipRec = source === 'camera' ? startClipRecorder(stream) : null;
 };
+let clipRec = null;
 
 // ── Frames ──
 function begin() {
@@ -307,6 +312,8 @@ function endSet() {
   phase = 'done';
   const moved = motion.moved(startedMs, performance.now()).moved;
   result = measureMachineSet(track, cal, { minRom: minRomFor(exId()), motionMoved: source === 'camera' && moved });
+  const clipDone = clipRec ? clipRec.stop() : null; clipRec = null;
+  savedRecordId = null;
   stopMedia(); setStatus('');
   const ok = result.reps.filter((r) => r.ok);
   $('rows').innerHTML = result.reps.length ? result.reps.map((r, i) => r.ok
@@ -329,8 +336,21 @@ function endSet() {
       saveSetRecord(localStorage, rec);
       const all = pruneTraces(listSetRecords(localStorage), 40);
       localStorage.setItem(SETS_KEY, JSON.stringify(all));
+      savedRecordId = rec.id;
     } catch {}
   }
+  if (clipDone) keepClip(clipDone, code);
+}
+let savedRecordId = null;
+async function keepClip(done, code) {
+  const msg = $('clip-msg');
+  try {
+    const blob = await done;
+    const ex = vbtExercise(exId());
+    const e = await putClip({ code: code && validCode(code) ? code : null, exerciseId: exId(), exercise: ex ? ex.name : exId(), at: Date.now(), recordId: savedRecordId, source: 'machine' }, blob);
+    msg.className = 'msg ok';
+    msg.textContent = e ? `Video kept on this phone (${(e.size / 1024 / 1024).toFixed(0)} MB${e.code ? ', ' + e.code : ', no code'}). Send it from Speed accuracy at home.` : 'No video was recorded for this set.';
+  } catch (err) { msg.className = 'msg err'; msg.textContent = 'Couldn’t keep this set’s video: ' + (err?.message || err); }
 }
 $('end').onclick = endSet;
 video.addEventListener('ended', () => { if (source === 'file') endSet(); });
@@ -340,7 +360,7 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(lines); msg.className = 'msg ok'; msg.textContent = 'Copied: paste into the tracker’s Arete column.'; }
   catch { msg.className = 'msg'; msg.textContent = lines.replace(/\n/g, ', '); }
 };
-$('again').onclick = () => { phase = 'idle'; t0 = NaN; show('setup'); ctx2d(); };
+$('again').onclick = () => { phase = 'idle'; t0 = NaN; savedRecordId = null; $('clip-msg').textContent = ''; show('setup'); ctx2d(); };
 
 // ── Starting: camera, a video, or the demo ──
 async function begin2(kind, file) {

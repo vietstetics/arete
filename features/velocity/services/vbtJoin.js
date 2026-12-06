@@ -139,13 +139,15 @@ export const pairsOf = (entry) => paired(entry.reps).map((r) => ({ vitruve: Numb
  * when not on the dev server). Every problem names the set or clip, so nothing is guessed.
  * Returns { phone, computer, problems: [{ kind, code?, text }], allGood }.
  */
-export function claudeSees({ records = [], sandboxTries = [], status = null } = {}) {
+export function claudeSees({ records = [], sandboxTries = [], status = null, phoneClips = [] } = {}) {
   const coded = records.filter((r) => validCode(r?.code));
   // The machine camera is only used for Vitruve checks, so its sets need a code; ordinary workout sets don't.
   const uncoded = records.filter((r) => r && !validCode(r.code) && r.source === 'machine');
   const problems = [];
   for (const r of uncoded) problems.push({ kind: 'noCode', text: `A set from ${r.at ? new Date(r.at).toLocaleString() : 'an unknown time'} has no video code, so its clip can’t be matched` });
-  const phone = { sets: coded.length, uncoded: uncoded.length, sandboxTries: sandboxTries.length };
+  // Videos still on the phone (clip vault): none of them has reached Claude yet.
+  for (const c of phoneClips) problems.push({ kind: 'clipOnPhone', code: c.code || undefined, text: `${c.code || 'A video with no code'}: still on this phone (tap Send videos to the computer)` });
+  const phone = { sets: coded.length, uncoded: uncoded.length, sandboxTries: sandboxTries.length, clips: phoneClips.length };
   if (!status) return { phone, computer: null, problems, allGood: false };
   const exported = new Set(status.records?.codes || []);
   const clipCodes = new Map();
@@ -154,7 +156,8 @@ export function claudeSees({ records = [], sandboxTries = [], status = null } = 
   for (const r of coded) {
     const k = String(r.code).toUpperCase();
     if (!exported.has(k)) problems.push({ kind: 'notExported', code: k, text: `${k}: the set isn’t on the computer yet (tap Export for Claude)` });
-    if (!clipCodes.has(k)) problems.push({ kind: 'noClip', code: k, text: `${k}: no clip on the computer with this code in its name or note (upload it with the Dev sheet into the vbt folder)` });
+    if (!clipCodes.has(k) && phoneClips.some((c) => c.code === k)) continue;
+    if (!clipCodes.has(k)) problems.push({ kind: 'noClip', code: k, text: `${k}: no clip on the computer with this code in its name or note (send it from the phone that filmed it, or upload it with the Dev sheet into the vbt folder)` });
     else if (!clipCodes.get(k).framesRead) problems.push({ kind: 'framesNotRead', code: k, text: `${k}: the clip is there, but its frames haven’t been read yet (tap Analyse on it in the Dev sheet)` });
   }
   const mine = new Set(coded.map((r) => String(r.code).toUpperCase()));
