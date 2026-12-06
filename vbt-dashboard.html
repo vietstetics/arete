@@ -152,6 +152,7 @@ import { listSetRecords } from './features/velocity/services/record.js';
 import { loadSandbox } from './features/velocity/services/bodyMotion.js';
 import { claudeSees } from './features/velocity/services/vbtJoin.js';
 import { VBT_EXERCISES } from './features/velocity/data/vbtExercises.js';
+import { machinesFor, MACHINE_KINDS } from './features/velocity/data/vbtMachines.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -213,6 +214,7 @@ function detailHtml(x) {
     <p class="adv">${esc(x.advice)}</p>
     ${cells.length ? `<div class="grid">${cells.map(([k, v]) => `<div class="cell"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>` : ''}
     <p><b>Vitruve:</b> ${esc(VBT_CLIP[x.ex.how])}.</p>
+    ${machinesFor(x.ex.id).map((m) => `<p style="margin-top:6px"><b>${esc(m.name)}</b> (${esc(MACHINE_KINDS[m.kind]?.name || '')}): ratio listed ${esc(m.listed)}. ${esc(MACHINE_KINDS[m.kind]?.link || '')}</p>`).join('')}
     ${x.ex.variants.length ? `<p style="margin-top:4px"><b>Variants:</b> ${esc(x.ex.variants.join(', '))}</p>` : ''}
     ${film ? `<div class="acts">${film}</div>` : ''}
   </div>`;

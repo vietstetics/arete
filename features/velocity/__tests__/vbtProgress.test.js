@@ -109,3 +109,12 @@ test('every machine exercise opens the machine camera; barbell lifts keep the pl
   assert.equal(cameraUrlFor(vbtExercise('bb-back-squat')), 'curl-lab.html?ex=squat');
   for (const x of VBT_EXERCISES) assert.ok(x.same, `${x.id} measured at the Vitruve's point`);
 });
+
+test('machine notes point at real exercises and kinds', async () => {
+  const { VBT_MACHINES, MACHINE_KINDS } = await import('../data/vbtMachines.js');
+  const { vbtExercise } = await import('../data/vbtExercises.js');
+  for (const [id, list] of Object.entries(VBT_MACHINES)) {
+    assert.ok(vbtExercise(id), id);
+    for (const m of list) { assert.ok(MACHINE_KINDS[m.kind], `${id}: ${m.kind}`); assert.ok(!m.src || m.src.startsWith('https://')); }
+  }
+});
