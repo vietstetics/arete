@@ -13,7 +13,7 @@
     'workouts.html', 'nutrition.html', 'recovery.html', 'steps.html',
     'exercises.html', 'programs.html', 'analytics.html', 'consistency.html',
     'connected-health.html', 'connections.html', 'settings.html', 'goals.html',
-    'tasks.html', 'habits.html', 'finance.html', 'curl-lab.html', 'velocity-lab.html', 'isometric.html', 'vbt-dashboard.html', 'machine-cam.html',
+    'tasks.html', 'habits.html', 'finance.html', 'curl-lab.html', 'velocity-lab.html', 'isometric.html', 'vbt-dashboard.html', 'machine-cam.html', 'body-sandbox.html',
     'login.html',
   ];
   const pending = new Set();

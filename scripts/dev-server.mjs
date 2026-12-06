@@ -122,6 +122,49 @@ async function moveClip(folder, clip, to) {
 }
 const publicJob = (j) => ({ id: j.id, folder: j.folder, clip: j.clip, renameTo: j.renameTo || null, state: j.state, last: j.log[j.log.length - 1] || '', started: j.started, ended: j.ended });
 
+// ---- What Claude can see (vbt-status) ----
+const CODE_RE = /\b[A-Z0-9]{2,4}-\d{4}-\d{1,3}\b/g;
+const codesIn = (s) => [...new Set(String(s || '').toUpperCase().match(CODE_RE) || [])];
+async function readJsonFile(f) { try { return JSON.parse(await readFile(f, 'utf8')); } catch { return null; } }
+async function fileInfo(f) { const s = await stat(f).catch(() => null); return s ? { at: s.mtimeMs, size: s.size } : null; }
+async function clipsUnder(folder, depth = 2) {
+  const out = [], base = join(videosDir, folder);
+  async function walk(dir, d) {
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (e.name.startsWith('.')) continue;
+      const p = join(dir, e.name);
+      if (e.isDirectory() && d > 0) { await walk(p, d - 1); continue; }
+      if (!VIDEO.has(extname(e.name).toLowerCase())) continue;
+      const rel = relative(base, p).split(sep).join('/'), top = rel.includes('/') ? null : e.name;
+      const note = (await readFile(noteFor(dir, e.name), 'utf8').catch(() => '')).trim();
+      const s = await stat(p);
+      out.push({
+        name: rel, size: s.size, codes: codesIn(rel + ' ' + note),
+        framesRead: top ? !!(await stat(posesFor(folder, top)).catch(() => null)) : false,
+        sheet: top ? !!(await stat(sheetFor(folder, top)).catch(() => null)) : false,
+      });
+    }
+  }
+  await walk(base, depth);
+  return out;
+}
+async function vbtStatus() {
+  const vbt = join(videosDir, 'vbt'), sbx = join(videosDir, 'sandbox');
+  const recs = await readJsonFile(join(vbt, 'arete-records.json'));
+  const tracker = await readJsonFile(join(vbt, 'tracker.json'));
+  const sandbox = await readJsonFile(join(sbx, 'sandbox.json'));
+  const trackerCodes = [];
+  if (tracker) for (const doc of Object.values(tracker)) for (const s of doc?.sets || []) if (s?.code) trackerCodes.push(String(s.code).toUpperCase());
+  return {
+    records: recs ? { exportedAt: recs.exportedAt || null, count: (recs.records || []).length, codes: [...new Set((recs.records || []).map((r) => String(r?.code || '').toUpperCase()).filter(Boolean))] } : null,
+    tracker: tracker ? { ...(await fileInfo(join(vbt, 'tracker.json'))), sets: trackerCodes.length, codes: [...new Set(trackerCodes)] } : null,
+    clips: await clipsUnder('vbt'),
+    sandbox: sandbox ? { exportedAt: sandbox.exportedAt || null, tries: (sandbox.tries || []).length, definitions: Object.keys(sandbox.definitions || {}).length, codes: (sandbox.tries || []).map((t) => t.code).filter(Boolean) } : null,
+    sandboxClips: await clipsUnder('sandbox', 0),
+    report: await fileInfo(join(vbt, 'REPORT.md')),
+  };
+}
+
 // ---- HTTP ----
 function send(res, code, body, type = 'text/plain; charset=utf-8') {
   const buf = typeof body === 'string' ? body : JSON.stringify(body);
@@ -161,6 +204,21 @@ async function api(req, res, url) {
     console.log(`  vbt records saved: ${body.records.length}`);
     return send(res, 200, { ok: true, records: body.records.length });
   }
+
+  // Body sandbox (body-sandbox.html "Send to Claude"): every try's numbers and pose points, and the
+  // definitions. The videos come through 'upload' into the sandbox folder.
+  if (route === 'sandbox' && req.method === 'POST') {
+    const body = await readJson(req, 30_000_000);
+    if (!Array.isArray(body.tries) || typeof body.definitions !== 'object') return send(res, 400, { error: 'Expected tries and definitions' });
+    const dir = join(videosDir, 'sandbox'); await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'sandbox.json'), JSON.stringify(body));
+    console.log(`  sandbox saved: ${body.tries.length} tries, ${Object.keys(body.definitions).length} definitions`);
+    return send(res, 200, { ok: true, tries: body.tries.length });
+  }
+
+  // What this computer has for Claude (Speed accuracy's "What Claude can see"): exported records, the
+  // pulled tracker, every clip with whether its frames were read, the sandbox and the last report.
+  if (route === 'vbt-status' && req.method === 'GET') return send(res, 200, await vbtStatus());
 
   if (route === 'files' && req.method === 'GET') return send(res, 200, { folders: await listFiles(), jobs: jobs.map(publicJob) });
 

@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0E110C">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="js/auth.js"></script>
+<script src="js/authguard.js"></script>
+<title>Arete — Body sandbox</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<!--
+  Body sandbox: do an exercise's movement with no weight, and see what the camera sees. Pick the
+  exercise, mark the joint that moves (tap it on the skeleton), pick where the phone is, and film a try.
+  It reads the joint's range, its speed in degrees a second, and whether this camera spot can see it.
+  Definitions (which joint, best camera spot) feed the machine camera's body tracking. Maths in
+  features/velocity/services/bodyMotion.js. Every try, its numbers, its pose points and its video go
+  to the computer for Claude (dev server: test-videos/sandbox), or download.
+-->
+<style>
+:root{
+  --ink:#171B12;--ink2:#5F6A55;--ink3:#8B957F;--paper:#FFFFFF;--wash:#F3F5F1;
+  --line:rgba(23,27,18,.10);--lime:#58DB3D;--lime-ink:#237A12;--amber-ink:#8A5A12;--red:#C0403A;
+  --stage:#0E110C;--r:24px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--stage);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,select{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.app{position:fixed;inset:0;display:flex;flex-direction:column}
+.stage{position:relative;flex:1;min-height:180px;overflow:hidden;background:var(--stage)}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.stage video{object-fit:contain}
+.stage canvas{touch-action:none}
+.top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;z-index:3;background:linear-gradient(rgba(14,17,12,.75),rgba(14,17,12,0));pointer-events:none}
+.top>*{pointer-events:auto}
+.ibtn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.12)}
+.ibtn svg{width:18px;height:18px}
+.ttl{flex:1;color:#fff;font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;z-index:3;max-width:calc(100% - 32px);padding:8px 14px;border-radius:999px;background:rgba(14,17,12,.75);color:#fff;font-size:13px;font-weight:600;text-align:center}
+.status.good{background:rgba(35,122,18,.88)}
+.status.warn{background:rgba(138,90,18,.9)}
+.sheet{background:var(--paper);border-radius:var(--r) var(--r) 0 0;padding:16px 16px calc(14px + env(safe-area-inset-bottom,0px));z-index:4;max-height:58vh;overflow-y:auto}
+.h{font-size:19px;font-weight:800;letter-spacing:-.02em}
+.hint{font-size:12.5px;color:var(--ink2);line-height:1.5;margin-top:8px}
+.hint b{color:var(--ink)}
+.lbl{font-size:12px;font-weight:600;color:var(--ink2);margin-top:14px}
+select{width:100%;height:44px;border-radius:12px;background:var(--wash);padding:0 12px;font-size:16px;font-weight:600;color:var(--ink);margin-top:6px}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.opt{height:38px;padding:0 12px;border-radius:12px;background:var(--wash);font-size:13.5px;font-weight:700}
+.opt[aria-pressed="true"]{background:var(--ink);color:#F1F7E9}
+.acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.btn{flex:1;min-width:120px;min-height:48px;border-radius:14px;font-size:14.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;position:relative}
+.btn.p{background:var(--ink);color:#F1F7E9}
+.btn.s{background:var(--wash);color:var(--ink)}
+.btn.rec{background:var(--red);color:#fff}
+.btn:disabled{opacity:.45}
+label.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.read{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.cell{background:var(--wash);border-radius:12px;padding:8px 10px}
+.cell b{display:block;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.cell span{font-size:11px;color:var(--ink2)}
+.card{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--wash);font-size:13px;line-height:1.5}
+.card b{color:var(--ink)}
+.good{color:var(--lime-ink)}.warnt{color:var(--amber-ink)}.bad{color:var(--red)}
+.list{list-style:none;display:grid;gap:6px;margin-top:8px}
+.list li{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;background:var(--wash);border-radius:10px;padding:8px 10px;font-variant-numeric:tabular-nums}
+.msg{font-size:13px;line-height:1.5;margin-top:10px;color:var(--ink2);font-weight:600}
+.msg:empty{display:none}
+.msg.err{color:var(--red)}.msg.ok{color:var(--lime-ink)}
+.link{min-height:40px;font-size:13px;font-weight:700;color:var(--lime-ink)}
+</style>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+</head>
+<body>
+<div class="app">
+  <div class="stage" id="stage">
+    <video id="video" playsinline muted></video><canvas id="overlay" aria-label="Skeleton: tap a joint to mark it as the one that moves"></canvas>
+    <div class="top">
+      <a class="ibtn" href="vbt-dashboard.html" aria-label="Back to Speed accuracy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
+      <div class="ttl" id="title">Body sandbox</div>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <div class="sheet" id="sheet">
+    <section id="setup">
+      <div class="h">Body sandbox</div>
+      <p class="hint">Do the movement <b>with no weight</b>. Tap the joint that moves on the skeleton, set where the phone is, and film a try. You’ll see what the camera reads: the joint’s range, its speed and whether this spot can see it.</p>
+      <p class="lbl">Exercise or muscle action</p>
+      <select id="pick" aria-label="Exercise or muscle action"></select>
+      <p class="hint" id="works"></p>
+      <p class="lbl">What moves (tap a joint on the skeleton, or here)</p>
+      <div class="opts" id="joints" role="group" aria-label="Joints that move"></div>
+      <p class="lbl">Where the phone is</p>
+      <div class="opts" id="views" role="group" aria-label="Camera spot"></div>
+      <p class="hint" id="best"></p>
+      <div class="acts">
+        <label class="btn s">Analyse a video<input id="file" type="file" accept="video/*"></label>
+        <button class="btn p" id="start" type="button">Start camera</button>
+      </div>
+      <button class="link" id="demo" type="button">No camera to hand? Try the demo</button>
+    </section>
+
+    <section id="live" hidden>
+      <div class="read">
+        <div class="cell"><b id="r-angle">—</b><span id="r-angle-l">Angle</span></div>
+        <div class="cell"><b id="r-range">—</b><span>Range</span></div>
+        <div class="cell"><b id="r-speed">—</b><span>Peak °/s</span></div>
+        <div class="cell"><b id="r-seen">—</b><span>Seen</span></div>
+      </div>
+      <div class="acts">
+        <button class="btn s" id="back" type="button">Done</button>
+        <button class="btn rec" id="rec" type="button">Start try</button>
+      </div>
+    </section>
+
+    <section id="result" hidden>
+      <div class="card" id="result-card"></div>
+      <div class="acts">
+        <button class="btn s" id="again" type="button">Another try</button>
+        <button class="btn p" id="keep" type="button">Use as the definition</button>
+      </div>
+    </section>
+
+    <section id="saved">
+      <p class="lbl" id="tries-h">Tries</p>
+      <ul class="list" id="tries"></ul>
+      <div class="acts">
+        <button class="btn s" id="send" type="button">Send to Claude</button>
+      </div>
+      <p class="msg" id="send-msg" role="status"></p>
+    </section>
+  </div>
+</div>
+
+<script type="module">
+import { READINGS, JOINT_LABEL, VIEWS, VIEW_ORDER, POINTS, analyseTry, readingAngle, readingsFor, pickSide, seenText, defaultDefinition, packFrames, loadSandbox, saveSandbox, bestView } from './features/velocity/services/bodyMotion.js';
+import { VBT_EXERCISES, VBT_ACTION, VBT_PARTS } from './features/velocity/data/vbtExercises.js';
+import { MUSCLE_ACTIONS } from './features/muscles/data/muscleActions.js';
+import { ISO_ACTIONS } from './features/isometric/data/actions.js';
+import { isoFigure, BONES } from './features/isometric/services/figure.js';
+import { pickPerson } from './features/standard/services/repEngine.js';
+import { createFrameClock } from './features/velocity/services/live/frameClock.js';
+import { playVideo } from './features/velocity/services/live/playVideo.js';
+
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+const MAX_TRY_SEC = 30;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const video = $('video'), overlay = $('overlay');
+
+// ── What's being defined ─────────────────────────────────
+// Keys: "ex:<exercise id>" (the Vitruve list) or "act:<muscle action id>".
+const choices = [];
+for (const part of VBT_PARTS) for (const x of VBT_EXERCISES.filter((e) => e.part === part)) choices.push({ key: 'ex:' + x.id, group: 'Exercises · ' + part, name: x.name, exerciseId: x.id, actionId: VBT_ACTION[x.id] || null });
+for (const m of MUSCLE_ACTIONS) choices.push({ key: 'act:' + m.id, group: 'Muscle actions', name: `${m.muscle}: ${m.muscleAction}`, exerciseId: null, actionId: m.id });
+const byKey = new Map(choices.map((c) => [c.key, c]));
+const groups = [...new Set(choices.map((c) => c.group))];
+$('pick').innerHTML = groups.map((g) => `<optgroup label="${esc(g)}">${choices.filter((c) => c.group === g).map((c) => `<option value="${esc(c.key)}">${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
+
+let data = loadSandbox(localStorage);
+const params = new URLSearchParams(location.search);
+let key = byKey.has(params.get('key')) ? params.get('key') : byKey.has('ex:' + params.get('exercise')) ? 'ex:' + params.get('exercise') : choices[0].key;
+let joints = [], view = 'side';
+function loadChoice() {
+  const c = byKey.get(key);
+  const d = data.definitions[key] || defaultDefinition({ exerciseId: c.exerciseId, actionId: c.actionId });
+  joints = [...(d.joints || [])]; view = d.view || 'side';
+  $('pick').value = key; $('title').textContent = c.name;
+  const m = MUSCLE_ACTIONS.find((x) => x.id === c.actionId);
+  $('works').innerHTML = m ? `Muscle action: <b>${esc(m.muscle)}</b>, ${esc(m.muscleAction.toLowerCase())}.${data.definitions[key] ? ' <b>Your definition.</b>' : ' Starting guess: correct it if it’s wrong.'}` : 'Not in the muscle database: mark the joint that moves.';
+  drawChips(); showBest(); renderTries(); drawGhost();
+}
+function drawChips() {
+  $('joints').innerHTML = Object.entries(JOINT_LABEL).map(([j, l]) => `<button class="opt" type="button" data-j="${j}" aria-pressed="${joints.includes(j)}">${esc(l)}</button>`).join('');
+  $('views').innerHTML = VIEW_ORDER.map((v) => [v, VIEWS[v]]).map(([v, l]) => `<button class="opt" type="button" data-v="${v}" aria-pressed="${v === view}">${esc(l)}</button>`).join('');
+}
+function showBest() {
+  const ranked = bestView(data.tries, key);
+  $('best').innerHTML = ranked.length ? 'Camera spots tried: ' + ranked.map((r) => `<b>${esc(VIEWS[r.view] || r.view)}</b> ${Math.round(r.score * 100)}% seen (${r.n})`).join(' · ') : 'No tries yet for this one.';
+}
+function toggleJoint(j) {
+  joints = joints.includes(j) ? joints.filter((x) => x !== j) : [...joints, j];
+  drawChips(); if (phase === 'idle') drawGhost();
+}
+$('pick').onchange = () => { key = $('pick').value; loadChoice(); };
+$('joints').onclick = (e) => { const b = e.target.closest('[data-j]'); if (b) toggleJoint(b.dataset.j); };
+$('views').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; view = b.dataset.v; drawChips(); };
+
+// ── Drawing: the skeleton, marked joints in green, tap a joint to mark it ──
+// The point drawn for each joint (the person's working side); the trunk and shoulder blade use the hip
+// and shoulder.
+const JOINT_POINT = { shoulder: 'shoulder', elbow: 'elbow', wrist: 'wrist', spine: 'hip', hip: 'hip', knee: 'knee', ankle: 'ankle', scapula: 'shoulder' };
+let lastPose = null, lastSide = 'right', mapTo = null;   // mapTo: picture pixels → canvas pixels
+function fit(W, H, fw, fh, cover) { const k = cover ? Math.max(W / fw, H / fh) : Math.min(W / fw, H / fh); return { k, ox: (W - fw * k) / 2, oy: (H - fh * k) / 2 }; }
+function canvas2d() {
+  const W = overlay.clientWidth, H = overlay.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (overlay.width !== Math.round(W * dpr) || overlay.height !== Math.round(H * dpr)) { overlay.width = Math.round(W * dpr); overlay.height = Math.round(H * dpr); }
+  const c = overlay.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  return { c, W, H };
+}
+function drawSkeleton(pose, side, fw, fh, { ghost = false } = {}) {
+  const { c, W, H } = canvas2d();
+  if (!pose || !fw) return;
+  const { k, ox, oy } = fit(W, H, fw, fh, false);
+  mapTo = (p) => [ox + p.x * k, oy + p.y * k];
+  const ok = (i) => pose[i] && (pose[i].visibility ?? 0) >= 0.5;
+  c.lineCap = 'round'; c.lineWidth = ghost ? 10 : 4; c.strokeStyle = ghost ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.7)';
+  for (const [a, b] of BONES) if (ok(a) && ok(b)) { c.beginPath(); c.moveTo(...mapTo(pose[a])); c.lineTo(...mapTo(pose[b])); c.stroke(); }
+  // Marked joints: their reading's three points in green, with the angle.
+  const J = POINTS[side];
+  for (const j of joints) {
+    const rk = readingsFor(j, view)[0], R = READINGS[rk];
+    const pts = R.pts.map((n) => pose[J[n]]);
+    if (!pts.every((p) => p && (p.visibility ?? 0) >= 0.5)) continue;
+    c.strokeStyle = '#58DB3D'; c.lineWidth = 5; c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo : c.moveTo).call(c, ...mapTo(p))); c.stroke();
+    const a = readingAngle(pose, rk, side);
+    const [x, y] = mapTo(pts[1]);
+    c.fillStyle = '#58DB3D'; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
+    if (Number.isFinite(a)) { c.font = '700 14px Inter, sans-serif'; c.fillStyle = '#fff'; c.fillText(`${Math.round(a)}°`, x + 14, y - 10); }
+  }
+  // Every joint you can tap: a ring, filled when marked.
+  for (const [j, n] of Object.entries(JOINT_POINT)) {
+    if (j === 'spine' || j === 'scapula') continue;
+    const p = pose[J[n]]; if (!p || (p.visibility ?? 0) < 0.5) continue;
+    const [x, y] = mapTo(p);
+    c.strokeStyle = joints.includes(j) ? '#58DB3D' : 'rgba(255,255,255,.85)'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, 13, 0, 7); c.stroke();
+  }
+}
+overlay.addEventListener('click', (e) => {
+  if (!lastPose || !mapTo) return;
+  const r = overlay.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 34;
+  for (const [j, n] of Object.entries(JOINT_POINT)) {
+    if (j === 'spine' || j === 'scapula') continue;
+    const p = lastPose[POINTS[lastSide][n]]; if (!p || (p.visibility ?? 0) < 0.5) continue;
+    const [px, py] = mapTo(p), d = Math.hypot(px - x, py - y);
+    if (d < bd) { bd = d; best = j; }
+  }
+  if (best) { toggleJoint(best); if (phase === 'idle') drawGhost(); else drawSkeleton(lastPose, lastSide, frameW, frameH); }
+});
+// Before the camera: the muscle action's figure (its isometric position), or a person standing.
+function drawGhost() {
+  if (phase !== 'idle') return;
+  const c = byKey.get(key), iso = ISO_ACTIONS.find((a) => a.id === c.actionId);
+  const pose = isoFigure(iso ? iso.pose : { torso: -90, upper: 90, fore: 90 });
+  lastPose = pose; lastSide = 'right'; frameW = 720; frameH = 1280;
+  drawSkeleton(pose, 'right', 720, 1280, { ghost: true });
+}
+addEventListener('resize', () => { if (phase === 'idle') drawGhost(); });
+
+// ── Camera, video file or demo ───────────────────────────
+let landmarker = null, stream = null, source = 'camera', phase = 'idle', rvfc = 0, raf = 0, demoRaf = 0;
+let frameW = 0, frameH = 0, prevCenter = null, lastTs = -1, tsShift = 0, setLastMs = -Infinity;
+let trying = false, tryFrames = [], tryStartedAt = 0, recorder = null, recChunks = [], fileInfo = null, lastLive = 0;
+const clock = createFrameClock();
+function setStatus(t, kind = '') { const el = $('status'); el.textContent = t; el.hidden = !t; el.className = 'status' + (kind ? ' ' + kind : ''); }
+
+async function loadTracker() {
+  if (landmarker) return landmarker;
+  setStatus('Loading the tracker…');
+  const { PoseLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
+  const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); } catch { landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); }
+  setStatus('');
+  return landmarker;
+}
+function showLive() { $('setup').hidden = true; $('result').hidden = true; $('live').hidden = false; }
+function stopAll() {
+  if (rvfc && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(rvfc); rvfc = 0;
+  cancelAnimationFrame(raf); cancelAnimationFrame(demoRaf);
+  if (recorder && recorder.state !== 'inactive') try { recorder.stop(); } catch {}
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+}
+addEventListener('pagehide', stopAll);
+
+$('start').onclick = async () => {
+  source = 'camera'; fileInfo = null;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable here. Use the app over HTTPS, or analyse a video.');
+    showLive(); await loadTracker();
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    video.srcObject = stream; video.removeAttribute('src');
+    await playVideo(video); begin();
+    setStatus('Get in the picture, then Start try');
+  } catch (e) { stopAll(); backToSetup(); $('send-msg').className = 'msg err'; $('send-msg').textContent = 'Couldn’t start: ' + (e?.message || e); }
+};
+$('file').onchange = async () => {
+  const f = $('file').files[0]; if (!f) return;
+  source = 'file'; fileInfo = { name: f.name, size: f.size, type: f.type, lastModified: f.lastModified, blob: f };
+  try {
+    showLive(); await loadTracker(); stopAll();
+    video.srcObject = null; video.src = URL.createObjectURL(f); video.playbackRate = 0.5;   // half speed: every frame read
+    video.onended = () => { if (trying) endTry(); };
+    await playVideo(video); begin(); startTry();
+  } catch (e) { backToSetup(); $('send-msg').className = 'msg err'; $('send-msg').textContent = 'Couldn’t read this video: ' + (e?.message || e); }
+  finally { $('file').value = ''; }
+};
+function begin() {
+  phase = 'live'; clock.reset(); setLastMs = -Infinity;
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) rvfc = video.requestVideoFrameCallback(onFrame);
+  else raf = requestAnimationFrame(loop);
+}
+function onFrame(now, md) {
+  rvfc = 0; if (phase !== 'live') return;
+  rvfc = video.requestVideoFrameCallback(onFrame);
+  const t = clock.time(md.mediaTime, now, { file: source === 'file', captureTime: md.captureTime });
+  if (t !== null) processFrame(t);
+}
+let lastVT = -1;
+function loop() { raf = requestAnimationFrame(loop); if (phase !== 'live' || video.readyState < 2 || video.currentTime === lastVT) return; lastVT = video.currentTime; processFrame(source === 'file' ? video.currentTime * 1000 : performance.now()); }
+function processFrame(tMs) {
+  if (!(tMs > setLastMs) || !landmarker) return;
+  setLastMs = tMs;
+  if (tMs + tsShift <= lastTs) tsShift = lastTs + 1 - tMs;
+  lastTs = tMs + tsShift;
+  let res; try { res = landmarker.detectForVideo(video, lastTs); } catch { setStatus('Tracking stopped. Try better light', 'warn'); return; }
+  const poses = res.landmarks || [], W = video.videoWidth, H = video.videoHeight;
+  frameW = W; frameH = H;
+  let i = pickPerson(poses, prevCenter); if (i < 0 && poses.length) { prevCenter = null; i = pickPerson(poses, null); }
+  let pose = [];
+  if (i >= 0) { const p = poses[i]; prevCenter = { x: (p[11].x + p[12].x) / 2, y: (p[11].y + p[12].y) / 2 }; pose = p.map((l) => ({ x: l.x * W, y: l.y * H, visibility: l.visibility ?? 0 })); }
+  step({ t: tMs / 1000, pose });
+}
+function step(f) {
+  if (f.pose.length) { lastPose = f.pose; lastSide = pickSide([f]); }
+  drawSkeleton(f.pose.length ? f.pose : null, lastSide, frameW, frameH);
+  if (trying) {
+    tryFrames.push(f);
+    if (f.t - tryFrames[0].t > MAX_TRY_SEC) endTry();
+  }
+  if (f.t - lastLive < 0.15) return;
+  lastLive = f.t;
+  const rk = joints.length ? readingsFor(joints[0], view)[0] : null;
+  $('r-angle-l').textContent = rk ? READINGS[rk].label : 'Mark a joint';
+  const a = rk && f.pose.length ? readingAngle(f.pose, rk, lastSide) : null;
+  $('r-angle').textContent = Number.isFinite(a) ? Math.round(a) + '°' : '—';
+  if (trying && tryFrames.length > 5) {
+    const r = analyseTry(tryFrames, { joints, view }), m = r.marked[0];
+    $('r-range').textContent = m && Number.isFinite(m.rangeDeg) ? m.rangeDeg + '°' : '—';
+    $('r-speed').textContent = m && Number.isFinite(m.peakDegPerSec) ? String(m.peakDegPerSec) : '—';
+    $('r-seen').textContent = Math.round(r.score * 100) + '%';
+    if (source !== 'file') setStatus(`Recording · ${Math.round(f.t - tryFrames[0].t)} s`, 'good');
+  }
+}
+
+// ── A try ────────────────────────────────────────────────
+function startTry() {
+  if (!joints.length) { setStatus('Mark the joint that moves first: tap it on the skeleton', 'warn'); return; }
+  trying = true; tryFrames = []; tryStartedAt = Date.now(); recChunks = [];
+  $('rec').textContent = 'Stop try'; $('back').disabled = true;
+  if (source === 'camera' && stream && window.MediaRecorder) {
+    try {
+      const type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+      recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      recorder.ondataavailable = (e) => { if (e.data?.size) recChunks.push(e.data); };
+      recorder.start(1000);
+    } catch { recorder = null; }
+  }
+  setStatus(source === 'file' ? 'Reading the video…' : 'Recording: do the movement', 'good');
+}
+function endTry() {
+  if (!trying) return;
+  trying = false; $('rec').textContent = 'Start try'; $('back').disabled = false;
+  const frames = tryFrames; tryFrames = [];
+  const finish = (blob) => saveTry(frames, blob);
+  if (recorder && recorder.state !== 'inactive') { recorder.onstop = () => finish(new Blob(recChunks, { type: recorder.mimeType || 'video/webm' })); recorder.stop(); }
+  else finish(source === 'file' ? fileInfo?.blob || null : null);
+  recorder = null;
+  if (source === 'file') video.pause();
+}
+$('rec').onclick = () => (trying ? endTry() : startTry());
+$('back').onclick = () => { stopAll(); backToSetup(); };
+$('again').onclick = () => { $('result').hidden = true; if (source === 'file' || source === 'demo') { stopAll(); backToSetup(); } else { $('live').hidden = false; } };
+function backToSetup() { phase = 'idle'; trying = false; $('live').hidden = true; $('result').hidden = true; $('setup').hidden = false; setStatus(''); drawGhost(); }
+
+// Video codes for sandbox clips: SBX-MMDD-n, so a clip on the computer is matched to its try.
+function nextCode() {
+  const d = new Date(), md = String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+  const n = data.tries.filter((t) => t.code?.startsWith(`SBX-${md}-`)).length + 1;
+  return `SBX-${md}-${n}`;
+}
+const pendingVideos = new Map();   // try id → video blob, until sent to the computer
+function saveTry(frames, blob) {
+  if (frames.length < 10) { setStatus('Too short: nothing to read', 'warn'); return; }
+  const result = analyseTry(frames, { joints, view });
+  const c = byKey.get(key);
+  const t = {
+    id: `sbx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, code: nextCode(), at: Date.now(), key,
+    exerciseId: c.exerciseId, actionId: c.actionId, joints: [...joints], view, source,
+    frameW, frameH, result, frames: packFrames(frames),
+    video: blob ? { name: fileInfo?.name || null, size: blob.size, type: blob.type || fileInfo?.type || '', sent: false } : null,
+  };
+  if (blob) pendingVideos.set(t.id, blob);
+  data.tries.push(t);
+  if (!saveSandbox(localStorage, data)) setStatus('This phone’s storage is full: send the tries to Claude', 'warn');
+  showResult(t);
+  renderTries(); showBest();
+}
+function showResult(t) {
+  $('live').hidden = true; $('result').hidden = false;
+  const r = t.result;
+  const lines = r.marked.map((m) => `<div><b>${esc(READINGS[m.reading].label)}</b>: ${m.rangeDeg ?? '—'}° range (${m.minDeg ?? '—'}° to ${m.maxDeg ?? '—'}°), peak ${m.peakDegPerSec ?? '—'}°/s, seen in ${m.seenPct}% of frames</div>`).join('');
+  const cls = r.score >= 0.8 ? 'good' : r.score >= 0.5 ? 'warnt' : 'bad';
+  const mm = r.mostMoved;
+  const check = mm && !t.joints.some((j) => READINGS[mm.reading].joint === j)
+    ? `<div class="warnt" style="margin-top:6px"><b>Check:</b> the joint that moved most was the <b>${esc(JOINT_LABEL[READINGS[mm.reading].joint].toLowerCase())}</b> (${mm.rangeDeg}°), not the one you marked.</div>` : '';
+  $('result-card').innerHTML = `<div class="${cls}" style="font-weight:800;font-size:15px">${esc(seenText(r.score))} · ${Math.round(r.score * 100)}%</div>
+    <div style="margin-top:4px">${esc(VIEWS[t.view])}, ${r.durationSec} s at ${r.fps ?? '—'} fps · <b>${esc(t.code)}</b></div>${lines}${check}`;
+  setStatus('');
+}
+$('keep').onclick = () => {
+  const ranked = bestView(data.tries, key);
+  data.definitions[key] = { joints: [...joints], view: ranked[0]?.view || view, at: Date.now(), exerciseId: byKey.get(key).exerciseId, actionId: byKey.get(key).actionId };
+  saveSandbox(localStorage, data);
+  $('send-msg').className = 'msg ok'; $('send-msg').textContent = `Saved: ${joints.map((j) => JOINT_LABEL[j]).join(' + ')}, filmed ${VIEWS[data.definitions[key].view].toLowerCase()}.`;
+  loadChoice();
+};
+
+function renderTries() {
+  const list = data.tries.filter((t) => t.key === key).slice(-8).reverse();
+  $('tries-h').textContent = `Tries for this one (${data.tries.filter((t) => t.key === key).length}) · all: ${data.tries.length}, definitions: ${Object.keys(data.definitions).length}`;
+  $('tries').innerHTML = list.length ? list.map((t) => `<li><span><b>${esc(t.code)}</b> ${esc(VIEWS[t.view] || t.view)} · ${esc(t.joints.map((j) => JOINT_LABEL[j]).join(' + '))}</span><span>${Math.round((t.result?.score || 0) * 100)}% seen${t.video ? (t.video.sent ? ' · video sent' : ' · video not sent') : ''}</span></li>`).join('') : '<li><span>None yet</span><span></span></li>';
+}
+
+// ── Send to Claude ───────────────────────────────────────
+// On the dev server (home Wi-Fi, paired): every try's video goes into test-videos/sandbox named by its
+// code (and is analysed there, so Claude can look at its frames), then all tries and definitions.
+// Otherwise everything downloads.
+async function devKey() {
+  let k = ''; try { k = localStorage.getItem('arete.devkey') || ''; } catch {}
+  if (!k) return '';
+  try { const r = await fetch('/__dev/ping', { headers: { 'X-Dev-Key': k } }); const d = await r.json(); return d.paired ? k : ''; } catch { return ''; }
+}
+$('send').onclick = async () => {
+  const msg = $('send-msg'); msg.className = 'msg'; msg.textContent = 'Sending…';
+  const k = await devKey();
+  if (k) {
+    await fetch('/__dev/folder', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Key': k }, body: JSON.stringify({ name: 'sandbox' }) }).catch(() => {});
+    let sent = 0, failed = 0;
+    for (const t of data.tries) {
+      const blob = pendingVideos.get(t.id); if (!blob || t.video?.sent) continue;
+      const ext = /mp4/.test(blob.type) ? '.mp4' : /quicktime/.test(blob.type) ? '.mov' : '.webm';
+      const name = `${t.code} ${t.key.replace(/^(ex|act):/, '')} ${t.view}${ext}`.replace(/[\\/:*?"<>|]/g, '-');
+      const note = JSON.stringify({ code: t.code, key: t.key, joints: t.joints, view: t.view, score: t.result?.score });
+      try {
+        const r = await fetch(`/__dev/upload?folder=sandbox&name=${encodeURIComponent(name)}&analyse=1&note=${encodeURIComponent(note)}`, { method: 'POST', headers: { 'X-Dev-Key': k }, body: blob });
+        if (!r.ok) throw new Error(); t.video.sent = true; t.video.file = (await r.json()).name; pendingVideos.delete(t.id); sent++;
+      } catch { failed++; }
+    }
+    const r = await fetch('/__dev/sandbox', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Key': k }, body: JSON.stringify({ exportedAt: new Date().toISOString(), ...data }) }).catch(() => null);
+    saveSandbox(localStorage, data); renderTries();
+    const unsent = data.tries.filter((t) => t.video && !t.video.sent).length;
+    msg.className = 'msg ' + (r?.ok && !failed ? 'ok' : 'err');
+    msg.textContent = r?.ok ? `On the computer: ${data.tries.length} tries, ${Object.keys(data.definitions).length} definitions, ${sent} new videos.${failed ? ` ${failed} videos failed: send again.` : ''}${unsent && !failed ? ` ${unsent} older videos were recorded before this page was reopened and aren’t on this phone any more: their numbers and pose points are sent.` : ''}` : 'Couldn’t reach the computer. Try again on the home Wi-Fi.';
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), ...data })], { type: 'application/json' }));
+  a.download = 'arete-sandbox.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  msg.textContent = `Downloaded ${data.tries.length} tries. Open this page from the dev link at home to send the videos too.`;
+};
+
+// ── Demo: a made-up arm curling, side-on, through the same reading as the camera ──
+function demoPose(t) {
+  const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0.05 }));
+  const R = POINTS.right, e = 165 - 120 * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / 2.4));
+  const put = (i, x, y) => { pose[i] = { x: x + (Math.random() - 0.5), y: y + (Math.random() - 0.5), visibility: 0.95 }; };
+  put(R.ear, 360, 380); put(R.shoulder, 360, 470); put(R.elbow, 360, 650); put(R.hip, 360, 800); put(R.knee, 370, 1010); put(R.ankle, 360, 1210); put(R.toe, 430, 1230);
+  // The forearm leaves the elbow at angle e to the upper arm, which points up.
+  put(R.wrist, 360 + Math.sin((Math.PI / 180) * e) * 160, 650 - Math.cos((Math.PI / 180) * e) * 160);
+  put(R.index, pose[R.wrist].x + Math.sin((Math.PI / 180) * e) * 30, pose[R.wrist].y - Math.cos((Math.PI / 180) * e) * 30);
+  return pose;
+}
+let demoT0 = 0;
+function demoLoop() {
+  demoRaf = requestAnimationFrame(demoLoop);
+  if (phase !== 'live') return;
+  const t = performance.now() / 1000 - demoT0;
+  step({ t, pose: demoPose(t) });
+}
+$('demo').onclick = () => {
+  stopAll(); source = 'demo'; fileInfo = null; frameW = 720; frameH = 1280;
+  video.removeAttribute('src'); video.srcObject = null;
+  showLive(); phase = 'live'; demoT0 = performance.now() / 1000;
+  setStatus('Demo: a made-up curl. Start try, then Stop try after a few reps');
+  demoRaf = requestAnimationFrame(demoLoop);
+};
+
+loadChoice();
+window.__sandbox = { get data() { return data; }, get phase() { return phase; }, startTry, endTry, setJoints(j) { joints = j; drawChips(); }, setView(v) { view = v; drawChips(); }, setKey(k) { key = k; loadChoice(); } };
+</script>
+</body>
+</html>

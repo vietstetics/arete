@@ -125,3 +125,46 @@ export function agreementPct(pairs) {
   return { n, bias, sd, ci: n > 1 ? 1.96 * sd / Math.sqrt(n) : NaN };
 }
 export const pairsOf = (entry) => paired(entry.reps).map((r) => ({ vitruve: Number(r.vitruve), arete: Number(r.arete), vitruveRom: Number(r.vitruveRom), areteRom: Number(r.areteRom) }));
+
+/**
+ * What has reached Claude, set by set (Speed accuracy's "What Claude can see"). records: this phone's
+ * Arete set records; sandboxTries: this phone's sandbox tries; status: the dev server's vbt-status (null
+ * when not on the dev server). Every problem names the set or clip, so nothing is guessed.
+ * Returns { phone, computer, problems: [{ kind, code?, text }], allGood }.
+ */
+export function claudeSees({ records = [], sandboxTries = [], status = null } = {}) {
+  const coded = records.filter((r) => validCode(r?.code));
+  // The machine camera is only used for Vitruve checks, so its sets need a code; ordinary workout sets don't.
+  const uncoded = records.filter((r) => r && !validCode(r.code) && r.source === 'machine');
+  const problems = [];
+  for (const r of uncoded) problems.push({ kind: 'noCode', text: `A set from ${r.at ? new Date(r.at).toLocaleString() : 'an unknown time'} has no video code, so its clip can’t be matched` });
+  const phone = { sets: coded.length, uncoded: uncoded.length, sandboxTries: sandboxTries.length };
+  if (!status) return { phone, computer: null, problems, allGood: false };
+  const exported = new Set(status.records?.codes || []);
+  const clipCodes = new Map();
+  for (const c of status.clips || []) for (const k of c.codes || []) clipCodes.set(k, c);
+  const tracker = new Set(status.tracker?.codes || []);
+  for (const r of coded) {
+    const k = String(r.code).toUpperCase();
+    if (!exported.has(k)) problems.push({ kind: 'notExported', code: k, text: `${k}: the set isn’t on the computer yet (tap Export for Claude)` });
+    if (!clipCodes.has(k)) problems.push({ kind: 'noClip', code: k, text: `${k}: no clip on the computer with this code in its name or note (upload it with the Dev sheet into the vbt folder)` });
+    else if (!clipCodes.get(k).framesRead) problems.push({ kind: 'framesNotRead', code: k, text: `${k}: the clip is there, but its frames haven’t been read yet (tap Analyse on it in the Dev sheet)` });
+  }
+  const mine = new Set(coded.map((r) => String(r.code).toUpperCase()));
+  for (const c of status.clips || []) if (!c.codes?.length) problems.push({ kind: 'clipNoCode', text: `${c.name}: this clip has no video code in its name or note` });
+  for (const k of tracker) if (!mine.has(k) && !exported.has(k)) problems.push({ kind: 'trackerOnly', code: k, text: `${k}: on the tracker, but no Arete set has this code` });
+  const sbxOnComputer = new Set(status.sandbox?.codes || []);
+  const sbxClips = new Set((status.sandboxClips || []).flatMap((c) => c.codes || []));
+  for (const t of sandboxTries) {
+    if (!sbxOnComputer.has(t.code)) problems.push({ kind: 'sandboxNotSent', code: t.code, text: `${t.code}: sandbox try not on the computer yet (Send to Claude on the sandbox page)` });
+    else if (t.video && !sbxClips.has(t.code)) problems.push({ kind: 'sandboxNoClip', code: t.code, text: `${t.code}: the try’s numbers are there, but not its video` });
+  }
+  const computer = {
+    setsExported: status.records?.count ?? 0, exportedAt: status.records?.exportedAt || null,
+    clips: (status.clips || []).length, clipsRead: (status.clips || []).filter((c) => c.framesRead).length,
+    trackerSets: status.tracker?.sets ?? 0, trackerAt: status.tracker?.at || null,
+    sandboxTries: status.sandbox?.tries ?? 0, sandboxClips: (status.sandboxClips || []).length,
+    reportAt: status.report?.at || null,
+  };
+  return { phone, computer, problems, allGood: problems.length === 0 };
+}

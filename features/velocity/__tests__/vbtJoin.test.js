@@ -75,3 +75,20 @@ test('agreement in % of the Vitruve', () => {
   const a = agreementPct(pairsOf(entry()));
   assert.equal(a.n, 2); assert.ok(Math.abs(a.bias - (1.667 + 1.818) / 2) < 0.01);
 });
+
+test('what Claude can see: every missing piece is named', async () => {
+  const { claudeSees } = await import('../services/vbtJoin.js');
+  const records = [{ code: 'LPD-1206-1', source: 'machine' }, { code: 'LPD-1206-2', source: 'machine' }, { code: 'HSQ-1206-1', source: 'machine' }, { source: 'machine', at: 1 }, { source: 'pose', at: 2 }];
+  const status = {
+    records: { codes: ['LPD-1206-1', 'LPD-1206-2'], count: 2 },
+    clips: [{ name: 'LPD-1206-1 a.mov', codes: ['LPD-1206-1'], framesRead: true }, { name: 'x.mov', codes: [], framesRead: false }, { name: 'LPD-1206-2.mov', codes: ['LPD-1206-2'], framesRead: false }],
+    tracker: { codes: ['LPD-1206-1', 'BSQ-1206-1'], sets: 2 }, sandbox: { codes: ['SBX-1206-1'], tries: 1 }, sandboxClips: [],
+  };
+  const r = claudeSees({ records, sandboxTries: [{ code: 'SBX-1206-1', video: { size: 1 } }, { code: 'SBX-1206-2' }], status });
+  const kinds = r.problems.map((p) => `${p.kind}${p.code ? ':' + p.code : ''}`).sort();
+  assert.deepEqual(kinds, ['clipNoCode', 'framesNotRead:LPD-1206-2', 'noClip:HSQ-1206-1', 'noCode', 'notExported:HSQ-1206-1', 'sandboxNoClip:SBX-1206-1', 'sandboxNotSent:SBX-1206-2', 'trackerOnly:BSQ-1206-1']);
+  assert.equal(r.allGood, false);
+  const ok = claudeSees({ records: [records[0]], status: { ...status, clips: [status.clips[0]], tracker: { codes: ['LPD-1206-1'] } } });
+  assert.equal(ok.allGood, true, JSON.stringify(ok.problems));
+  assert.equal(claudeSees({ records }).computer, null);
+});

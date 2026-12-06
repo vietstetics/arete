@@ -42,7 +42,9 @@ export async function runBatch({ rerun = RERUN } = {}) {
   await mkdir(dir, { recursive: true });
   const tracker = await readJson(join(dir, 'tracker.json'), null);
   const arete = await readJson(join(dir, 'arete-records.json'), { records: [] });
-  const clips = await listClips(videos);
+  // Vitruve clips live in test-videos/vbt (Dev sheet uploads, and clips pulled from the tracker into vbt/clips);
+  // older training clips and the sandbox are left out. VBT_VIDEOS (dry runs) points straight at a clip folder.
+  const clips = await listClips(process.env.VBT_VIDEOS ? videos : join(videos, 'vbt'));
   const entries = tracker ? trackerEntries(tracker) : [];
   const { joined, unmatchedRecords, unmatchedClips } = joinAll({ entries, records: arete.records || [], clips });
 
@@ -111,6 +113,21 @@ export async function runBatch({ rerun = RERUN } = {}) {
   if (worstSpot && Math.abs(worstSpot[1].bias) > 1) fixes.push(`Camera spot "${worstSpot[0]}" reads ${f1(worstSpot[1].bias)}: the tracker isn't yet placement-proof there`);
   const worstEx = [...byEx].map(([k, g]) => [k, agreementPct(g.pairs)]).filter(([, a]) => a.n >= 20).sort((a, b) => Math.abs(b[1].bias) - Math.abs(a[1].bias))[0];
   if (worstEx && Math.abs(worstEx[1].bias) > 1) fixes.push(`${worstEx[0]} reads ${f1(worstEx[1].bias)} overall`);
+  // Body sandbox (body-sandbox.html): each definition, its best camera spot, and every try with its clip.
+  const sandbox = await readJson(join(videos, 'sandbox', 'sandbox.json'), null);
+  if (sandbox) {
+    const sbxClips = await listClips(join(videos, 'sandbox'));
+    L.push('', '## Body sandbox (no weight: what the camera sees each joint do)', '', row(['Exercise / action', 'Joint(s)', 'Camera spot', 'Tries', 'Best seen', 'Range · peak speed (best try)']), row(Array(6).fill('---')));
+    const keys = [...new Set([...Object.keys(sandbox.definitions || {}), ...(sandbox.tries || []).map((t) => t.key)])];
+    for (const k of keys) {
+      const d = sandbox.definitions?.[k], tries = (sandbox.tries || []).filter((t) => t.key === k);
+      const best = tries.slice().sort((a, b) => (b.result?.score ?? 0) - (a.result?.score ?? 0))[0];
+      const m = best?.result?.marked?.[0];
+      L.push(row([k.replace(/^(ex|act):/, ''), (d?.joints || best?.joints || []).join(' + ') + (d ? '' : ' (not saved)'), d?.view || best?.view || '', tries.length, best ? Math.round((best.result?.score ?? 0) * 100) + '%' : '', m ? `${m.rangeDeg}° · ${m.peakDegPerSec}°/s` : '']));
+    }
+    const noClip = (sandbox.tries || []).filter((t) => t.video && !sbxClips.some((c) => c.name.toUpperCase().includes(t.code)));
+    L.push('', `${(sandbox.tries || []).length} tries, ${sbxClips.length} sandbox clips on the computer.${noClip.length ? ' Tries whose video isn’t here: ' + noClip.map((t) => t.code).join(', ') + '.' : ''}`);
+  }
   L.push('', '## Top things to fix next', '', ...(fixes.length ? fixes.slice(0, 3).map((x, i) => `${i + 1}. ${x}`) : [all.n ? 'Nothing stands out yet: keep filming across camera spots.' : 'No paired reps yet.']), '');
   await writeFile(join(dir, 'REPORT.md'), L.join('\n'));
   return { accepted: accepted.length, rejected: rejected.length, unmatchedRecords: unmatchedRecords.length, unmatchedClips: unmatchedClips.length, rules: rulesAll, reruns, report: join(dir, 'REPORT.md') };
