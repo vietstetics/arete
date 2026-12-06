@@ -7,6 +7,8 @@
 import { barMetrics, LIFT_THRESHOLD } from './bar3d.js';
 
 /** A video code like BSQ-1205-3 (exercise, month+day, number that day). */
+/** A rep one device missed (the tracker saves 'missed'). */
+export const isMissed = (v) => /^\s*(missed|miss|x|n\/?a|-)\s*$/i.test(String(v ?? ''));
 export const CODE_RE = /\b[A-Z0-9]{2,4}-\d{4}-\d{1,3}\b/;
 export const codeIn = (text) => { const m = String(text || '').toUpperCase().match(CODE_RE); return m ? m[0] : null; };
 export const validCode = (c) => !!c && CODE_RE.test(String(c).toUpperCase()) && codeIn(c) === String(c).toUpperCase().trim();
@@ -76,9 +78,14 @@ export function intakeChecks({ entry, record, clip }, { machine = false } = {}) 
   if (!entry.code) problems.push('No video code');
   else if (!validCode(entry.code)) problems.push(`Video code “${entry.code}” isn’t in the tracker’s format`);
   const reps = entry.reps || [];
+  // A rep one device missed is marked 'missed' on its row, so the rows stay lined up; an unmarked gap means
+  // the pairs after it may be off by one.
   const nV = reps.filter((r) => Number(r.vitruve) > 0).length, nA = reps.filter((r) => Number(r.arete) > 0).length;
+  const marked = reps.filter((r) => isMissed(r.vitruve) || isMissed(r.arete)).length;
+  const gaps = reps.map((r, i) => (!(Number(r.vitruve) > 0) && !isMissed(r.vitruve)) || (!(Number(r.arete) > 0) && !isMissed(r.arete)) ? i + 1 : 0).filter(Boolean);
   if (!paired(reps).length) problems.push('No rep has both a Vitruve and an Arete speed');
-  else if (nV !== nA) problems.push(`Rep counts differ: Vitruve ${nV}, Arete ${nA} (reps are paired in order, so every pair after the gap is off)`);
+  else if (gaps.length) problems.push(`Rep${gaps.length > 1 ? 's' : ''} ${gaps.join(', ')} ha${gaps.length > 1 ? 've' : 's'} an empty speed that isn’t marked as missed (Vitruve ${nV}, Arete ${nA}), so the pairs may be off`);
+  if (marked) notes.push(`${reps.filter((r) => isMissed(r.arete)).length} rep(s) the camera missed, ${reps.filter((r) => isMissed(r.vitruve)).length} the Vitruve missed`);
   const checks = entry.checks || {}, missing = ['rom', 'cable', 'view', 'reps'].filter((k) => !checks[k]);
   if (missing.length) notes.push(`Session checks not ticked: ${missing.join(', ')}`);
   if (!entry.angle || !entry.distance || !entry.height || !entry.side) notes.push('Camera spot not fully recorded');

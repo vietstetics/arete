@@ -12,7 +12,7 @@
 import { readFile, writeFile, readdir, stat, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve, extname, sep, relative } from 'node:path';
-import { trackerEntries, joinAll, intakeChecks, compareRules, decodeTrace, agreementPct, pairsOf } from '../features/velocity/services/vbtJoin.js';
+import { trackerEntries, joinAll, intakeChecks, compareRules, decodeTrace, agreementPct, pairsOf, isMissed } from '../features/velocity/services/vbtJoin.js';
 import { vbtExercise } from '../features/velocity/data/vbtExercises.js';
 import { minRomFor } from '../features/velocity/services/machineSet.js';
 
@@ -59,7 +59,7 @@ export async function runBatch({ rerun = RERUN } = {}) {
   // Agreement, split by exercise, method, camera spot; spot checks separately.
   const group = (keyFn) => { const m = new Map(); for (const a of accepted) { const k = keyFn(a); if (k == null) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(...pairsOf(a.entry)); } return m; };
   const own = accepted.filter((a) => !a.entry.spot);
-  const byEx = new Map(); for (const a of own) { const k = a.ex?.name || a.entry.exId; if (!byEx.has(k)) byEx.set(k, { pairs: [], videos: 0, days: new Set() }); const g = byEx.get(k); g.pairs.push(...pairsOf(a.entry)); g.videos++; g.days.add(a.entry.date); }
+  const byEx = new Map(); for (const a of own) { const k = a.ex?.name || a.entry.exId; if (!byEx.has(k)) byEx.set(k, { pairs: [], videos: 0, days: new Set(), reps: 0, missed: 0 }); const g = byEx.get(k); g.reps += (a.entry.reps || []).length; g.missed += (a.entry.reps || []).filter((x) => isMissed(x.arete)).length; g.pairs.push(...pairsOf(a.entry)); g.videos++; g.days.add(a.entry.date); }
   const byMethod = group((a) => a.entry.spot ? null : METHOD[a.ex?.how] || 'Unknown');
   const bySpot = group((a) => a.entry.spot ? null : a.entry.angle ? `${a.entry.angle} · ${a.entry.distance || '?'} · ${a.entry.height || '?'}` : null);
   const spots = group((a) => a.entry.spot ? `${a.ex?.name || a.entry.exId} → ${a.entry.spot}` : null);
@@ -90,12 +90,13 @@ export async function runBatch({ rerun = RERUN } = {}) {
   if (notes.length) { L.push('### Used, with gaps worth closing', ''); for (const r of notes) L.push(`- **${r.entry.code}** · ${r.ex?.name || r.entry.exId}: ${r.chk.notes.join('; ')}`); L.push(''); }
   if (unmatchedClips.length) { L.push('### Clips with no tracker entry', ''); for (const c of unmatchedClips.slice(0, 40)) L.push(`- ${relative(videos, c.path)}`); L.push(''); }
 
-  L.push('## Per exercise', '', row(['Exercise', 'Videos', 'Days', 'Paired reps', 'Average (Arete vs Vitruve)', '95% range of the average', 'Single reps (SD)', 'Distance', 'Timing']), row(Array(9).fill('---')));
-  for (const [k, g] of [...byEx].sort((a, b) => b[1].pairs.length - a[1].pairs.length)) { const a = agreementPct(g.pairs), s = split(g.pairs); L.push(row([k, g.videos, g.days.size, a.n, f1(a.bias), Number.isFinite(a.ci) ? '±' + a.ci.toFixed(2) + '%' : '–', Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', s ? f1(s.dist) : '–', s ? f1(s.time) : '–'])); }
+  L.push('## Per exercise', '', row(['Exercise', 'Videos', 'Days', 'Paired reps', 'Average (Arete vs Vitruve)', '95% range of the average', 'Single reps (SD)', 'Distance', 'Timing', 'Camera missed']), row(Array(10).fill('---')));
+  for (const [k, g] of [...byEx].sort((a, b) => b[1].pairs.length - a[1].pairs.length)) { const a = agreementPct(g.pairs), s = split(g.pairs); L.push(row([k, g.videos, g.days.size, a.n, f1(a.bias), Number.isFinite(a.ci) ? '±' + a.ci.toFixed(2) + '%' : '–', Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', s ? f1(s.dist) : '–', s ? f1(s.time) : '–', g.reps ? `${g.missed} of ${g.reps} (${(g.missed / g.reps * 100).toFixed(1)}%)` : '–'])); }
   L.push('', '## Per measuring method', '', row(['Method', 'Paired reps', 'Average', 'Single reps (SD)']), row(Array(4).fill('---')));
   for (const [k, p] of byMethod) { const a = agreementPct(p); L.push(row([k, a.n, f1(a.bias), Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–'])); }
-  L.push('', '## Per camera spot', '', row(['Angle · distance · height', 'Paired reps', 'Average', 'Single reps (SD)']), row(Array(4).fill('---')));
-  for (const [k, p] of bySpot) { const a = agreementPct(p); L.push(row([k, a.n, f1(a.bias), Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–'])); }
+  L.push('', '## Per camera spot', '', row(['Angle · distance · height', 'Paired reps', 'Average', 'Single reps (SD)', 'Camera missed']), row(Array(5).fill('---')));
+  const spotMiss = new Map(); for (const a of own) { if (!a.entry.angle) continue; const k = `${a.entry.angle} · ${a.entry.distance || '?'} · ${a.entry.height || '?'}`; const m = spotMiss.get(k) || { reps: 0, missed: 0 }; m.reps += (a.entry.reps || []).length; m.missed += (a.entry.reps || []).filter((x) => isMissed(x.arete)).length; spotMiss.set(k, m); }
+  for (const [k, p] of bySpot) { const a = agreementPct(p), m = spotMiss.get(k); L.push(row([k, a.n, f1(a.bias), Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', m?.reps ? `${m.missed} of ${m.reps}` : '–'])); }
   if (spots.size) { L.push('', '## Variations (1 set each: does the transfer hold?)', '', row(['Covered by → exercise', 'Paired reps', 'Average', 'Verdict']), row(Array(4).fill('---')));
     for (const [k, p] of spots) { const a = agreementPct(p); L.push(row([k, a.n, f1(a.bias), a.n < 3 ? `${a.n} reps (film 1 set)` : Math.abs(a.bias) <= 2 ? 'Transfers' : 'Own entry needed'])); } }
   L.push('', '## Rep start/end rule against the Vitruve', '');

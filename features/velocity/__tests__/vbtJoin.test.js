@@ -44,7 +44,7 @@ test('intake: every problem has a plain reason', () => {
   const bad = intakeChecks({ entry: entry({ code: null, reps: [{ vitruve: 0.6, arete: 0.6 }, { vitruve: 0.5 }], checks: {}, angle: null }), record: { observations: {} }, clip: null }, { machine: true });
   assert.ok(!bad.ok);
   const all = [...bad.problems, ...bad.notes].join(' | ');
-  for (const w of ['No video code', 'Rep counts differ: Vitruve 2, Arete 1', 'tap calibration', 'Session checks not ticked', 'Camera spot', 'No saved trace', 'Clip not found']) assert.ok(all.includes(w), w + ' in: ' + all);
+  for (const w of ['No video code', 'Rep 2 has an empty speed that isn’t marked as missed (Vitruve 2, Arete 1)', 'tap calibration', 'Session checks not ticked', 'Camera spot', 'No saved trace', 'Clip not found']) assert.ok(all.includes(w), w + ' in: ' + all);
   assert.ok(intakeChecks({ entry: entry({ reps: [] }), record: null, clip: null }).problems.includes('No rep has both a Vitruve and an Arete speed'));
 });
 
@@ -91,4 +91,13 @@ test('what Claude can see: every missing piece is named', async () => {
   const ok = claudeSees({ records: [records[0]], status: { ...status, clips: [status.clips[0]], tracker: { codes: ['LPD-1206-1'] } } });
   assert.equal(ok.allGood, true, JSON.stringify(ok.problems));
   assert.equal(claudeSees({ records }).computer, null);
+});
+
+test('a rep the camera missed is kept as a miss, not a reason to reject the video', async () => {
+  const { intakeChecks } = await import('../services/vbtJoin.js');
+  const e = { code: 'LPD-1206-1', exId: 'lat-pulldown', checks: { rom: 1, cable: 1, view: 1, reps: 1 }, angle: 'side', distance: 'mid', height: 'bar', side: 'left',
+    reps: [{ vitruve: 0.6, arete: 0.61 }, { vitruve: 0.55, arete: 'missed' }, { vitruve: 'missed', arete: 0.5 }, { vitruve: 0.5, arete: 0.49 }] };
+  const r = intakeChecks({ entry: e, record: { observations: { heights: {}, cal: {} } }, clip: { name: 'x' } }, { machine: true });
+  assert.ok(r.ok, r.problems.join('; '));
+  assert.ok(r.notes.some((n) => /1 rep\(s\) the camera missed, 1 the Vitruve missed/.test(n)), r.notes.join('; '));
 });
