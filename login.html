@@ -150,7 +150,7 @@ h1 em{font-style:normal;color:var(--lime)}
         <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+1 555 123 4567" aria-describedby="phone-note">
         <div class="note" id="phone-note">Start with your country code, like +1.</div>
       </div>
-      <div class="field" id="code-field" hidden><label for="code">6-digit code</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
+      <div class="field" id="code-field" hidden><label for="code">6-digit code</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></div>
       <button class="go" id="phone-btn" type="submit">Text me a code</button>
     </form>
 
@@ -209,7 +209,12 @@ function setMethod(x) {
   if (x === 'phone') $('form-phone').prepend($('consent-row')); else $('email-btn').before($('consent-row'));
   resetPhone();
 }
-function resetPhone() { codeSent = false; $('code-field').hidden = true; $('phone-btn').textContent = 'Text me a code'; }
+function resetPhone() { codeSent = false; $('code-field').hidden = true; $('phone-btn').textContent = 'Text me a code'; try { sessionStorage.removeItem(PHONE_STEP); } catch {} }
+// Leaving to copy the code from Messages can reload this page: remember the step for 10 minutes.
+const PHONE_STEP = 'arete.login.phone';
+function showCodeStep(phone) { codeSent = true; $('phone').value = phone; $('code-field').hidden = false; $('phone-btn').textContent = 'Verify and continue'; }
+// A pasted "123 456" or "123-456" becomes 123456.
+$('code').addEventListener('input', () => { const d = $('code').value.replace(/\D/g, '').slice(0, 6); if (d !== $('code').value) $('code').value = d; });
 
 // ── Sign-in methods: only the ones switched on in Supabase are offered ──
 const SOCIAL = {
@@ -333,13 +338,13 @@ async function submitPhone() {
   const btn = $('phone-btn');
   if (!codeSent) {
     btn.disabled = true; setMsg('Texting you a code…');
-    try { const { error } = await Auth.sendPhoneCode(phone); if (error) throw error; codeSent = true; $('code-field').hidden = false; btn.textContent = 'Verify and continue'; setMsg('Code sent. Enter it above.', 'ok'); $('code').focus(); }
+    try { const { error } = await Auth.sendPhoneCode(phone); if (error) throw error; showCodeStep(phone); try { sessionStorage.setItem(PHONE_STEP, JSON.stringify({ phone, at: Date.now() })); } catch {} setMsg('Code sent. Enter it above.', 'ok'); $('code').focus(); }
     catch (e) { fail(e); } finally { btn.disabled = false; }
   } else {
-    const code = $('code').value.trim();
+    const code = $('code').value.replace(/\D/g, '');
     if (!/^\d{6}$/.test(code)) return setMsg('Enter the 6-digit code we texted you.', 'err');
     btn.disabled = true; setMsg('Checking…');
-    try { const { error } = await Auth.verifyPhoneCode(phone, code); if (error) throw error; done(); }
+    try { const { error } = await Auth.verifyPhoneCode(phone, code); if (error) throw error; try { sessionStorage.removeItem(PHONE_STEP); } catch {} done(); }
     catch (e) { fail(e); } finally { btn.disabled = false; }
   }
 }
@@ -387,7 +392,12 @@ $('recover-view').addEventListener('submit', (e) => { e.preventDefault(); saveNe
   if (!Auth.isConfigured()) {
     $('legal-line').innerHTML = 'Your account and data are stored on this device. By signing in you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.';
   }
+  let st = null; try { st = JSON.parse(sessionStorage.getItem(PHONE_STEP) || 'null'); } catch {}
   setMode(mode);
+  if (st && st.phone && Date.now() - st.at < 10 * 60000) {
+    setMethod('phone'); showCodeStep(st.phone); setMsg('Code sent. Enter it above.', 'ok');
+    try { sessionStorage.setItem(PHONE_STEP, JSON.stringify(st)); } catch {}
+  }
   Auth.providers().then((p) => { enabled = p; renderSocial(); });
   const s = await Auth.sessionAny();
   // Already signed in, or back from an email link, Google/Apple or a phone code: read the account's

@@ -298,6 +298,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
     <!-- before the set -->
     <div id="pre">
       <div class="h" id="pre-h">&nbsp;</div>
+      <div class="vbt-res" id="vbt-restore" hidden role="status"></div>
       <p class="hint" id="intro">Your <b>first rep sets the standard</b>: where it starts (full stretch) and where it finishes. Every rep after must reach both to count. Slowing down is fine.</p>
       <p class="hint" id="last-std" hidden></p>
       <div class="fields" id="fields">
@@ -433,7 +434,7 @@ import { compareSet } from './features/velocity/services/compare.js';
 import { VBT_EXERCISES, vbtExercisesForCamera, vbtExercise } from './features/velocity/data/vbtExercises.js';
 import { VALIDATION_KEY, listSessions, sessionFromSet, oursFromRecord, vbtProgress, parseVitruve } from './features/velocity/services/vbtProgress.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
-import { putClip } from './features/velocity/services/clipVault.js';
+import { putClip, setClipCode } from './features/velocity/services/clipVault.js';
 import { listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
 import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarget, setChainTargetWeight, canonicalExerciseId, gatherPredictionHistory } from './features/velocity/services/workout.js';
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
@@ -1157,8 +1158,18 @@ function beep(freq, dur = 0.09) {
 }
 const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 /** A rep's tap: one light tap when it counts, two when it's short. The app's own haptics where there are some. */
+// iPhone browsers can't vibrate, and the silent switch mutes the beeps: a lifter on silent would get no
+// rep cue at all. So the screen's edge flashes too (green counted, amber short).
+function flashCue(kind) {
+  let f = document.getElementById('cue-flash');
+  if (!f) { f = document.createElement('div'); f.id = 'cue-flash'; f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9999;opacity:0;transition:opacity .35s ease-out'; document.body.appendChild(f); }
+  f.style.boxShadow = `inset 0 0 0 10px ${kind === 'short' ? 'rgba(232,160,32,.95)' : 'rgba(88,219,61,.95)'}`;
+  f.style.transition = 'none'; f.style.opacity = '1';
+  requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transition = 'opacity .35s ease-out'; f.style.opacity = '0'; }));
+}
 function haptic(kind) {
   const H = window.Capacitor?.Plugins?.Haptics;
+  if (!H && !('vibrate' in navigator)) flashCue(kind);
   if (!H) { buzz(kind === 'short' ? [18, 70, 18] : 14); return; }
   const tap = () => H.impact({ style: 'LIGHT' }).catch(() => {});
   tap(); if (kind === 'short') setTimeout(tap, 110);
@@ -1336,6 +1347,9 @@ async function startCamera() {
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
     if (generation !== startGeneration) { stopStream(); if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } return; }
     begin();
+    // Low Power Mode or a hot phone drops the camera to 30 fps: half the timing detail behind each speed.
+    const fr = track.getSettings?.().frameRate;
+    if (PLATE_ON && fr && fr < 50) setStatus(`Camera at ${Math.round(fr)} fps, not 60: turn off Low Power Mode or let the phone cool for the most exact speeds`, 'warn');
   } catch (e) {
     stopStream();
     const nativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -2056,6 +2070,42 @@ function vbtVariants() {
   $('vbt-var').innerHTML = (ex?.variants || []).map((v) => `<option>${esc(v)}</option>`).join('');
 }
 $('vbt-ex').onchange = vbtVariants;
+// The Vitruve check, typed after a set: kept as a draft on every keystroke (with the set's video, kept
+// the moment typing starts), so a dead battery, a call or iOS closing the app never loses the pair.
+const VBT_DRAFT = 'arete.vbt.draft';
+const vbtCode = () => { const v = String($('vbt-code').value || '').trim().toUpperCase(); return codeIn(v) || v || null; };
+function keepSetClip(recordId, code) {
+  if (!recBlob || source !== 'camera' || !recordId || clipKeptFor === recordId) return Promise.resolve(null);
+  clipKeptFor = recordId;
+  const exerciseId = $('vbt-ex').value, ex = vbtExercise(exerciseId);
+  return putClip({ code, exerciseId, exercise: ex ? ex.name : exerciseId, at: Date.now(), recordId, source: 'plate' }, recBlob)
+    .catch((e) => { clipKeptFor = null; throw e; });
+}
+function saveVbtDraft() {
+  if (!liveRecordId) return;
+  const d = { recordId: liveRecordId, code: $('vbt-code').value, ref: $('vbt-ref').value, exerciseId: $('vbt-ex').value, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, loadKg: setLoadKg ?? null, at: Date.now() };
+  try { if (d.code || d.ref) localStorage.setItem(VBT_DRAFT, JSON.stringify(d)); } catch {}
+  keepSetClip(liveRecordId, vbtCode()).catch(() => {});
+}
+for (const id of ['vbt-code', 'vbt-ref', 'vbt-ex', 'vbt-var']) $(id).addEventListener('input', saveVbtDraft);
+// Saves one pair: the set record against the typed Vitruve reps. Returns the result as HTML.
+function savePair({ record, ref, code, exerciseId, variant, loadKg }) {
+  const ex = vbtExercise(exerciseId);
+  const comparison = compareSet(oursFromRecord(record), ref, { scaled: true });
+  record.code = code;
+  // The set's saved record carries the code too (it links the clip and the tracker entry).
+  try { const all = listSetRecords(localStorage); const i = all.findIndex((x) => x && x.id === record.id); if (i >= 0) { all[i].code = code; if (record.observations && record.observations.heights) all[i].observations = record.observations; } localStorage.setItem(SETS_KEY, JSON.stringify(pruneTraces(all, 40))); } catch {}
+  const session = { ...sessionFromSet({ exerciseId, variant, record, comparison, loadKg: loadKg ?? null, lens: record.lens || '1x' }), setId: record.id, code };
+  const all = listSessions(localStorage).filter((x) => !(x.setId && x.setId === record.id));
+  all.push(session);
+  localStorage.setItem(VALIDATION_KEY, JSON.stringify(all)); localStorage.setItem(VBT_LAST, exerciseId);
+  try { localStorage.removeItem(VBT_DRAFT); } catch {}
+  const mv = comparison.mv, row = vbtProgress(all).rows.find((x) => x.ex.id === exerciseId);
+  const sign = (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+  return (!code ? '<b>No video code:</b> this set can’t be matched to the tracker or its clip. ' : !validCode(code) ? `“${esc(code)}” doesn’t look like a tracker code (e.g. BSQ-1205-1). ` : '') + (mv.n ? `This set: <b>${mv.n} paired rep${mv.n === 1 ? '' : 's'}</b>, camera ${sign(mv.biasPct)} against the Vitruve.` : 'No rep had both a camera speed and a Vitruve speed.')
+    + (comparison.detected !== comparison.refReps ? ` The camera found ${comparison.detected} reps, the Vitruve ${comparison.refReps}: reps are matched in order.` : '')
+    + (row ? `<br>${esc(ex ? ex.name : exerciseId)}: <b>${row.n} / ${row.needed}</b> reps${row.n > 1 ? `, average ${sign(row.biasPct)} (±${row.ciPct}%)` : ''}.` : '');
+}
 $('vbt-save').onclick = () => {
   const res = $('vbt-res'); res.hidden = false;
   const record = counter?.reps.length ? currentLiveRecord() : null;
@@ -2063,30 +2113,36 @@ $('vbt-save').onclick = () => {
   if (record.units !== 'm/s') { res.innerHTML = 'This set’s speed isn’t in m/s, so it can’t be compared. Enter your height, or film the plate.'; return; }
   const ref = parseVitruve($('vbt-ref').value);
   if (!ref.length) { res.innerHTML = 'No Vitruve numbers found. One rep per line: mean velocity, then range of motion, e.g. <b>0.62, 48</b>.'; return; }
-  const exerciseId = $('vbt-ex').value, ex = vbtExercise(exerciseId);
-  const comparison = compareSet(oursFromRecord(record), ref, { scaled: true });
-  const code = (() => { const v = String($('vbt-code').value || '').trim().toUpperCase(); return codeIn(v) || v || null; })();
-  record.code = code;
-  // The set's video (recorded live), kept on the phone by its code until it's sent to the computer.
-  if (recBlob && source === 'camera' && clipKeptFor !== record.id) {
-    clipKeptFor = record.id;
-    putClip({ code, exerciseId, exercise: ex ? ex.name : exerciseId, at: Date.now(), recordId: record.id, source: 'plate' }, recBlob)
-      .then((e) => { if (e) res.insertAdjacentHTML('beforeend', `<p style="margin-top:6px">Video kept on this phone (${(e.size / 1024 / 1024).toFixed(0)} MB${code ? ', ' + esc(code) : ', no code'}). Send it from Speed accuracy at home.</p>`); })
-      .catch(() => { clipKeptFor = null; res.insertAdjacentHTML('beforeend', '<p style="margin-top:6px">Couldn’t keep this set’s video on the phone: save it with Share instead.</p>'); });
-  }
-  // The set's saved record carries the code too (it links the clip and the tracker entry).
-  try { const all = listSetRecords(localStorage); const i = all.findIndex((x) => x && x.id === record.id); if (i >= 0) { all[i].code = code; if (record.observations && record.observations.heights) all[i].observations = record.observations; } localStorage.setItem(SETS_KEY, JSON.stringify(pruneTraces(all, 40))); } catch {}
-  const session = { ...sessionFromSet({ exerciseId, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, record, comparison, loadKg: setLoadKg ?? null, lens: record.lens || '1x' }), setId: record.id, code };
-  const all = listSessions(localStorage).filter((x) => !(x.setId && x.setId === record.id));
-  all.push(session);
-  try { localStorage.setItem(VALIDATION_KEY, JSON.stringify(all)); localStorage.setItem(VBT_LAST, exerciseId); }
+  const code = vbtCode();
+  try { res.innerHTML = savePair({ record, ref, code, exerciseId: $('vbt-ex').value, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, loadKg: setLoadKg }); }
   catch { res.innerHTML = 'Couldn’t save: this phone’s storage may be full.'; return; }
-  const mv = comparison.mv, row = vbtProgress(all).rows.find((x) => x.ex.id === exerciseId);
-  const sign = (v) => (v > 0 ? '+' : '') + v.toFixed(1) + '%';
-  res.innerHTML = (!code ? '<b>No video code:</b> this set can’t be matched to the tracker or its clip. ' : !validCode(code) ? `“${esc(code)}” doesn’t look like a tracker code (e.g. BSQ-1205-1). ` : '') + (mv.n ? `This set: <b>${mv.n} paired rep${mv.n === 1 ? '' : 's'}</b>, camera ${sign(mv.biasPct)} against the Vitruve.` : 'No rep had both a camera speed and a Vitruve speed.')
-    + (comparison.detected !== comparison.refReps ? ` The camera found ${comparison.detected} reps, the Vitruve ${comparison.refReps}: reps are matched in order.` : '')
-    + (row ? `<br>${esc(ex.name)}: <b>${row.n} / ${row.needed}</b> reps${row.n > 1 ? `, average ${sign(row.biasPct)} (±${row.ciPct}%)` : ''}.` : '');
+  // The set's video, kept on the phone by its code until it's sent to the computer (already kept when
+  // typing started: then it only takes the code).
+  const kept = clipKeptFor === record.id;
+  (kept ? setClipCode(record.id, code) : keepSetClip(record.id, code))
+    .then((e) => { if (e) res.insertAdjacentHTML('beforeend', `<p style="margin-top:6px">Video kept on this phone (${(e.size / 1024 / 1024).toFixed(0)} MB${code ? ', ' + esc(code) : ', no code'}). Send it from Speed accuracy at home.</p>`); })
+    .catch(() => { res.insertAdjacentHTML('beforeend', '<p style="margin-top:6px">Couldn’t keep this set’s video on the phone: save it with Share instead.</p>'); });
 };
+// Reopened after the app was closed with a Vitruve check typed but not saved: offer to save it from the
+// set's saved record (its video was kept when typing started).
+(function restoreVbtDraft() {
+  let d = null; try { d = JSON.parse(localStorage.getItem(VBT_DRAFT) || 'null'); } catch {}
+  if (!d || !d.recordId) return;
+  const record = listSetRecords(localStorage).find((x) => x && x.id === d.recordId);
+  const box = $('vbt-restore');
+  if (!record || Date.now() - (d.at || 0) > 3 * 86400000) { try { localStorage.removeItem(VBT_DRAFT); } catch {} return; }
+  const ref = parseVitruve(d.ref || '');
+  box.hidden = false;
+  box.innerHTML = `<b>Unsaved Vitruve check</b> from your last set${d.code ? ` (${esc(d.code)})` : ''}: ${ref.length} Vitruve rep${ref.length === 1 ? '' : 's'} typed before the app closed.<div style="display:flex;gap:8px;margin-top:8px"><button class="btn p" type="button" id="vbt-restore-save">Save the pair</button><button class="btn s" type="button" id="vbt-restore-drop">Discard</button></div>`;
+  $('vbt-restore-drop').onclick = () => { try { localStorage.removeItem(VBT_DRAFT); } catch {} box.hidden = true; };
+  $('vbt-restore-save').onclick = () => {
+    if (!ref.length) { box.textContent = 'No Vitruve numbers were typed: nothing to save.'; try { localStorage.removeItem(VBT_DRAFT); } catch {} return; }
+    const code = (() => { const v = String(d.code || '').trim().toUpperCase(); return codeIn(v) || v || null; })();
+    try { box.innerHTML = savePair({ record, ref, code, exerciseId: d.exerciseId, variant: d.variant, loadKg: d.loadKg }); }
+    catch { box.textContent = 'Couldn’t save: this phone’s storage may be full.'; return; }
+    setClipCode(record.id, code).catch(() => {});
+  };
+})();
 function renderSummary() {
   vbtPrepare();
   const s = counter.summary();
@@ -2420,7 +2476,13 @@ $('flip-btn').onclick = async () => {
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'hidden' && starting) startGeneration++;
   if (document.visibilityState === 'hidden' && (phase === 'live' || phase === 'ready' || phase === 'finding')) { endSet(); setStatus('Set ended when the app went into the background. Completed reps were kept.', 'warn'); }
-  if (document.visibilityState === 'visible' && stream) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
+  if (document.visibilityState === 'hidden' && ($('vbt-code').value || $('vbt-ref').value)) saveVbtDraft();
+  if (document.visibilityState === 'visible' && stream) {
+    // Back from a lock or a call: iOS may have cut the camera off. Start it again.
+    const tr = stream.getVideoTracks()[0];
+    if ((!tr || tr.readyState === 'ended' || tr.muted) && (phase === 'idle' || phase === 'ready' || phase === 'finding')) { stopStream(); try { await startCamera(); } catch {} }
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  }
 });
 window.addEventListener('pagehide', () => {
   startGeneration++;

@@ -279,6 +279,19 @@ function stopAll() {
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
 }
 addEventListener('pagehide', stopAll);
+// Leaving mid-try ends it (the frames so far are kept); back from a lock or a call, a camera iOS cut off
+// is started again.
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'hidden') { if (trying) endTry(); return; }
+  if (source !== 'camera' || !stream) return;
+  const tr = stream.getVideoTracks()[0];
+  if (tr && tr.readyState === 'live' && !tr.muted) return;
+  try {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    video.srcObject = stream; await playVideo(video);
+  } catch {}
+});
 
 $('start').onclick = async () => {
   source = 'camera'; fileInfo = null;

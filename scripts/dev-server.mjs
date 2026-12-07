@@ -127,6 +127,9 @@ async function moveClip(folder, clip, to) {
   const dir = join(videosDir, folder);
   await rename(join(dir, clip), join(dir, to));
   for (const f of [(c) => noteFor(dir, c), (c) => posesFor(folder, c), (c) => sheetFor(folder, c), (c) => coverFor(folder, c)]) await rename(f(clip), f(to)).catch(() => {});
+  // The phone-video ledger follows the new name, so a retry still finds it.
+  const seen = JSON.parse(await readFile(join(dir, '.clipkeys.json'), 'utf8').catch(() => '{}'));
+  if (Object.values(seen).includes(clip)) { for (const k in seen) if (seen[k] === clip) seen[k] = to; await writeFile(join(dir, '.clipkeys.json'), JSON.stringify(seen)).catch(() => {}); }
   console.log(`Renamed ${folder}/${clip} → ${to}`);
 }
 const publicJob = (j) => ({ id: j.id, folder: j.folder, clip: j.clip, renameTo: j.renameTo || null, state: j.state, last: j.log[j.log.length - 1] || '', started: j.started, ended: j.ended });
@@ -185,6 +188,21 @@ async function readJson(req, max = 100_000) {
   return JSON.parse(s || '{}');
 }
 
+const keysFile = (dir) => join(dir, '.clipkeys.json');
+async function receivedClip(dir, key, size) {
+  if (!key) return null;
+  const seen = JSON.parse(await readFile(keysFile(dir), 'utf8').catch(() => '{}'));
+  const name = seen[key];
+  if (!name) return null;
+  const st = await stat(join(dir, name)).catch(() => null);
+  return st && (!size || st.size === size) ? name : null;
+}
+async function rememberClip(dir, key, name) {
+  const seen = JSON.parse(await readFile(keysFile(dir), 'utf8').catch(() => '{}'));
+  seen[String(key).slice(0, 200)] = name;
+  await writeFile(keysFile(dir), JSON.stringify(seen));
+}
+
 async function api(req, res, url) {
   const route = url.pathname.slice('/__dev/'.length);
   const authed = keyOk(req.headers['x-dev-key'] || url.searchParams.get('key')) || (OPEN && onHomeNetwork(req.socket.remoteAddress));
@@ -239,12 +257,23 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true });
   }
 
+  // A phone video already received (by its key from the phone's vault): a retry after a lost reply must
+  // not make a second copy. The ledger of keys sits in the folder as .clipkeys.json.
+  if (route === 'upload-check') {
+    const dir = await folderPath(url.searchParams.get('folder'));
+    if (!dir) return send(res, 400, { error: 'Pick a folder.' });
+    return send(res, 200, { have: await receivedClip(dir, url.searchParams.get('clipKey'), +url.searchParams.get('size')) });
+  }
+
   if (route === 'upload' && req.method === 'POST') {
     const dir = await folderPath(url.searchParams.get('folder'));
     let name = basename(url.searchParams.get('name') || '');
     if (!dir) { console.log('  refused: no such folder'); return send(res, 400, { error: 'Pick a folder.' }); }
     if (!safeName(name) || !VIDEO.has(extname(name).toLowerCase())) { console.log(`  refused name: ${JSON.stringify(name)}`); return send(res, 400, { error: 'Only .mp4, .mov, .m4v or .webm videos.' }); }
     if (+req.headers['content-length'] > MAX_UPLOAD) return send(res, 413, { error: 'Over 4 GB.' });
+    const clipKey = url.searchParams.get('clipKey');
+    const have = await receivedClip(dir, clipKey, +req.headers['content-length']);
+    if (have) { await new Promise((r) => { req.on('end', r); req.on('error', r); req.resume(); }); console.log(`  already have ${basename(dir)}/${have}`); return send(res, 200, { ok: true, name: have, already: true }); }
     // Never overwrite: a clip with the same name gets " (2)", " (3)", …
     const stem = basename(name, extname(name)), ext = extname(name);
     for (let i = 2; await stat(join(dir, name)).catch(() => null); i++) name = `${stem} (${i})${ext}`;
@@ -259,6 +288,7 @@ async function api(req, res, url) {
       req.pipe(out);
     }).catch(async (e) => { await rm(part, { force: true }); throw e; });
     await rename(part, join(dir, name));
+    if (clipKey) await rememberClip(dir, clipKey, name);
     const note = (url.searchParams.get('note') || '').slice(0, 2000).trim();
     if (note) await writeFile(noteFor(dir, name), note + '\n');
     const folder = basename(dir);

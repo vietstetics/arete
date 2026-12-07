@@ -393,6 +393,20 @@ function stopCamera() {
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
 }
 window.addEventListener('pagehide', stopCamera);
+// Back from a lock or a call: iOS may have cut the camera off. Start it again (the push in progress, if
+// any, restarts from the relaxed hold, since the frames in between are missing).
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || source !== 'camera' || !stream || phase === 'idle' || phase === 'done') return;
+  const tr = stream.getVideoTracks()[0];
+  if (tr && tr.readyState === 'live' && !tr.muted) return;
+  try {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    video.srcObject = stream; await playVideo(video);
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    if (phase === 'push' || phase === 'countdown') begin();
+  } catch {}
+});
 
 function begin() {
   clock.reset(); setLastMs = -Infinity;

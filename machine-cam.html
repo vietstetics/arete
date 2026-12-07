@@ -374,6 +374,7 @@ async function begin2(kind, file) {
       video.srcObject = stream; video.removeAttribute('src'); await playVideo(video);
       if (await motionOk) motion.start();
       try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+      cameraChecks();
     } else if (kind === 'file') {
       video.srcObject = null; video.src = URL.createObjectURL(file); video.muted = true;
       await playVideo(video); video.pause(); video.currentTime = 0;
@@ -398,7 +399,44 @@ function stopMedia() {
   motion.stop(); if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   if (source === 'file') video.pause();
 }
-window.addEventListener('pagehide', stopMedia);
+// Leaving the app mid-set (lock, call, Siri, home screen): end the set so the reps and the video are
+// saved, as tapping End set does. iOS can close a hidden page without warning.
+window.addEventListener('pagehide', () => { if (phase === 'live') endSet(); stopMedia(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    if (phase === 'live') {
+      endSet();
+      const m = $('result-msg'); m.className = 'msg'; m.textContent = 'Set ended when the phone locked or you left the app. The reps so far are saved.';
+    }
+    return;
+  }
+  if (phase === 'calib' && source === 'camera') reviveCamera();
+});
+// Back from a lock or a call: iOS may have cut the camera off (its track ended or muted). Start it again,
+// keeping the taps already made.
+async function reviveCamera() {
+  const tr = stream && stream.getVideoTracks()[0];
+  if (tr && tr.readyState === 'live' && !tr.muted) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} return; }
+  try {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    video.srcObject = stream; await playVideo(video);
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    cameraChecks();
+  } catch (e) { setStatus('The camera stopped while the app was away. Tap New set to start it again.', 'warn'); }
+}
+// Low Power Mode and a hot phone drop the camera to 30 fps, which halves the timing behind every speed.
+// And a day of set videos is about 1 GB: say so before the phone runs out, not after a set.
+async function cameraChecks() {
+  const notes = [];
+  const fps = stream?.getVideoTracks()[0]?.getSettings?.().frameRate;
+  if (fps && fps < 50) notes.push(`The camera is running at ${Math.round(fps)} fps, not 60: turn off Low Power Mode, or let the phone cool down`);
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est && est.quota && est.quota - est.usage < 2 * 1024 ** 3) notes.push(`Only ${((est.quota - est.usage) / 1024 ** 3).toFixed(1)} GB left for set videos on this phone: send them home from Speed accuracy soon`);
+  } catch {}
+  if (notes.length) setStatus(notes.join('. '), 'warn');
+}
 addEventListener('resize', () => { if (phase === 'calib') drawCalib(); });
 
 // ── Demo: a made-up weight stack lifted 0.5 m in 0.8 s, three times, filmed at 60 fps ──

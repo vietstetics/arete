@@ -1,11 +1,11 @@
 /* ============================================================================
  *  Arete service worker — makes the app installable and usable offline.
  *  - HTML: network-first (always fresh when online, cached copy offline)
- *  - Assets (css/js): stale-while-revalidate
+ *  - Assets (css/js): network-first, cached copy offline (never old scripts with a new page)
  *  - Never touches /api/ or cross-origin requests (Open Food Facts, fonts…)
  *  Bump VERSION to invalidate old caches on deploy.
  * ==========================================================================*/
-const VERSION = 'arete-v81';
+const VERSION = 'arete-v82';
 
 const CORE = [
   'index.html', 'workouts.html', 'nutrition.html', 'recovery.html',
@@ -111,14 +111,16 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // assets: stale-while-revalidate
+  // assets: network-first too, the cache only when offline. Serving cached scripts first meant the first
+  // open after a deploy mixed a new page with old scripts, and a page importing something new broke.
+  // On a very slow network (a gym's), the cached copy is used after 3 s so pages still open.
+  const net = fetch(req).then((res) => {
+    if (res && res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)).catch(() => {}); }
+    return res;
+  });
   e.respondWith(
-    caches.match(req).then((hit) => {
-      const refresh = fetch(req).then((res) => {
-        if (res && res.ok) caches.open(VERSION).then((c) => c.put(req, res.clone()));
-        return res;
-      }).catch(() => hit);
-      return hit || refresh;
-    })
+    caches.match(req).then((hit) => hit
+      ? Promise.race([net.catch(() => hit), new Promise((r) => setTimeout(() => r(hit), 3000))])
+      : net.catch(() => Response.error()))
   );
 });

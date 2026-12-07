@@ -70,6 +70,16 @@ export async function listClips() {
   return (all || []).map(({ blob, ...m }) => m).sort((a, b) => a.at - b.at);
 }
 export const deleteClip = (key) => run('readwrite', (s) => s.delete(key));
+/** Gives the kept video of a set (by its record id) the video code typed after the set. Returns the entry or null. */
+export async function setClipCode(recordId, code) {
+  if (!recordId) return null;
+  const all = await run('readonly', (s) => s.getAll()).catch(() => []);
+  const hit = (all || []).find((c) => c.recordId === recordId);
+  if (!hit || hit.code === (code || null)) return hit ? (({ blob, ...m }) => m)(hit) : null;
+  const next = { ...hit, code: code || null }; next.name = clipName(next);
+  await run('readwrite', (s) => s.put(next));
+  const { blob, ...m } = next; return m;
+}
 const getClip = (key) => run('readonly', (s) => s.get(key));
 
 export function sentLog(store = globalThis.localStorage) {
@@ -87,17 +97,24 @@ export async function sendClips(devKey, { onProgress } = {}) {
   const list = await listClips();
   await fetch('/__dev/folder', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Key': devKey }, body: JSON.stringify({ name: 'vbt' }) }).catch(() => {});
   let sent = 0, failed = 0;
+  // Keep the screen on while sending: a locked phone stops the upload.
+  let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   for (let i = 0; i < list.length; i++) {
     const m = list[i]; onProgress?.(i, list.length, m);
     try {
       const full = await getClip(m.key); if (!full?.blob) { failed++; continue; }
+      // Already on the computer (a retry after the reply was lost): don't send a second copy.
+      const q = `folder=vbt&clipKey=${encodeURIComponent(m.key)}&size=${full.blob.size}`;
+      const have = await fetch(`/__dev/upload-check?${q}`, { headers: { 'X-Dev-Key': devKey } }).then((r) => r.ok ? r.json() : null).catch(() => null);
+      if (have?.have) { logSent(m, have.have); await deleteClip(m.key); sent++; continue; }
       const note = JSON.stringify({ code: m.code, exerciseId: m.exerciseId, recordId: m.recordId, at: m.at, source: m.source });
-      const r = await fetch(`/__dev/upload?folder=vbt&name=${encodeURIComponent(m.name)}&analyse=1&note=${encodeURIComponent(note)}`, { method: 'POST', headers: { 'X-Dev-Key': devKey }, body: full.blob });
+      const r = await fetch(`/__dev/upload?${q}&name=${encodeURIComponent(m.name)}&analyse=1&note=${encodeURIComponent(note)}`, { method: 'POST', headers: { 'X-Dev-Key': devKey }, body: full.blob });
       if (!r.ok) throw new Error(String(r.status));
       const d = await r.json();
       logSent(m, d.name || m.name);
       await deleteClip(m.key); sent++;
     } catch { failed++; }
   }
+  try { await lock?.release(); } catch {}
   return { sent, failed, left: (await listClips()).length };
 }
