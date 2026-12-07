@@ -1,8 +1,8 @@
 /* ============================================================================
  *  Mobile bottom navigation — shared across every page.
  *  Soft-green theme: a floating white pill (inset from the screen edges)
- *  with four tabs and a black centre action button ringed in lime that
- *  jumps straight to today's workout. A "More" sheet holds the rest.
+ *  with four tabs (Velocity, Train, Nutrition, More) and a black centre
+ *  Home button. A "More" sheet holds the rest.
  *  Only shows at ≤767px. Self-contained: it injects its own CSS.
  * ==========================================================================*/
 (function () {
@@ -29,7 +29,7 @@
     food:    '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/>',
     recover: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
     more:    '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
-    plus:    '<path d="M12 5v14M5 12h14"/>',
+    velocity:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13l4-4.5"/><circle cx="12" cy="13" r="1.3" fill="currentColor" stroke="none"/>',
     connect: '<path d="M9 12a3 3 0 0 1 3-3h2.5a3.5 3.5 0 0 0 0-7H11M15 12a3 3 0 0 1-3 3H9.5a3.5 3.5 0 0 0 0 7H13"/>',
     sleep:   '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
     exercises:'<path d="M4 6h16M4 10h16M4 14h10"/>',
@@ -42,8 +42,8 @@
   var svg = function (paths) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>'; };
 
   var LEFT = [
-    { href: 'index.html',    label: 'Home',  icon: ic.home },
-    { href: 'workouts.html', label: 'Train', icon: ic.train },
+    { href: 'velocity.html', label: 'Velocity', icon: ic.velocity },
+    { href: 'workouts.html', label: 'Train',    icon: ic.train },
   ];
   var RIGHT = [
     { href: 'nutrition.html', label: 'Nutrition', icon: ic.food },
@@ -73,7 +73,7 @@
     + '.mnav button:active{transform:scale(.92)}'
     + '.mnav .mnav-fab{flex:0 0 auto;width:48px;height:48px;margin:-24px 8px 0;border-radius:50%;background:#111114;'
     +   'display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(17,17,20,.28);padding:0}'
-    + '.mnav .mnav-fab svg{width:22px;height:22px;color:#FFFFFF;stroke-width:2.4}'
+    + '.mnav .mnav-fab svg{width:22px;height:22px;color:#FFFFFF;stroke-width:2}'
     + '.main{padding-bottom:96px!important}'
     + '.mnav-sheet-bk{display:block;position:fixed;inset:0;background:rgba(18,26,12,.4);z-index:130;opacity:0;pointer-events:none;transition:opacity .25s}'
     + '.mnav-sheet-bk.open{opacity:1;pointer-events:auto}'
@@ -115,9 +115,10 @@
     };
     LEFT.forEach(add);
     var fab = document.createElement('button'); fab.className = 'mnav-fab';
-    fab.setAttribute('aria-label', "Start today's workout");
-    fab.innerHTML = svg(ic.plus);
-    fab.onclick = function () { location.href = 'workouts.html?start=today'; };
+    fab.setAttribute('aria-label', 'Home');
+    if (cur === 'index.html') fab.setAttribute('aria-current', 'page');
+    fab.innerHTML = svg(ic.home);
+    fab.onclick = function () { if (cur !== 'index.html') location.href = 'index.html'; };
     bar.appendChild(fab);
     RIGHT.forEach(add);
 

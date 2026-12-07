@@ -16,6 +16,7 @@ Arete is a personal fitness app built around training plans, workout logging, ca
 | Area | Entry points and ownership |
 | --- | --- |
 | Home | `index.html` brings together the planned session, nutrition summary, steps, body metrics, tasks, and muscle recovery previews. The readiness card above calories was introduced as a layout trial. Training produces the bar-speed comparison. |
+| Velocity | `velocity.html` is the start of velocity performance analytics: tracked-set counts and recent sets (best speed, speed loss) from `arete_velocity_sets`. The mobile bottom bar (`js/mobilenav.js`) is Velocity, Train, a centre Home button, Nutrition, More. |
 | Training and programs | `workouts.html` owns the logger, active session and templates, set tracking, rest timer, workout history, and coaching UI. `programs.html` has the standalone Programs screen. `features/training/` contains the plan wizard and home, starter splits, schedule, plan store, and consistency calculations. `js/workoutcard.js` renders workout cards, and `js/focuslock.js` coordinates workout focus and native support. |
 | Progress and consistency | `analytics.html` and `consistency.html` expose workout progress and adherence. `js/fitness.js`, `js/consistency.js`, and the training services are shared sources. |
 | Food | `nutrition.html` owns diary dates, meals, portions, custom foods, calories, macros, water, micronutrient coverage, barcode lookup, and photo estimates. See the nutrition section below. |

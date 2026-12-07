@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Arete">
+<meta name="theme-color" content="#F2F2F7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/touch.css">
+<script src="js/auth.js"></script>
+<script src="js/setSync.js"></script>
+<script src="js/authguard.js"></script>
+<title>Arete — Velocity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--t1:#111114;--t2:#5E5E66;--t3:#A1A1A9;--bd:rgba(17,17,20,.07);--r:20px}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+.main{min-height:100vh}
+.pg{max-width:640px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top,0px)) 16px 120px}
+.ph-title{font-size:28px;font-weight:600;letter-spacing:-.02em}
+.ph-sub{font-size:13.5px;color:var(--t2);margin-top:4px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:20px}
+.stat{background:var(--card);border-radius:16px;padding:14px 12px}
+.stat b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.stat span{font-size:12px;color:var(--t2)}
+.sec-h{font-size:13px;font-weight:600;color:var(--t2);margin:28px 4px 8px}
+.card{background:var(--card);border-radius:var(--r);overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:14px 16px}
+.row+.row{border-top:1px solid var(--bd)}
+.row .n{flex:1;min-width:0}
+.row .n b{display:block;font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .n span{font-size:12px;color:var(--t3)}
+.row .v{text-align:right;font-variant-numeric:tabular-nums}
+.row .v b{display:block;font-weight:600;font-size:14.5px}
+.row .v span{font-size:12px;color:var(--t2)}
+.empty{padding:32px 20px;text-align:center;color:var(--t2);font-size:13.5px;line-height:1.6}
+.empty a{display:inline-block;margin-top:14px;padding:11px 20px;border-radius:13px;background:#111114;color:#fff;font-weight:600}
+.note{font-size:12px;color:var(--t3);margin:12px 4px 0;line-height:1.5}
+</style>
+<link rel="stylesheet" href="css/theme.css">
+<link rel="apple-touch-icon" href="icon-180.png">
+<script src="js/feel.js" defer></script>
+<link rel="stylesheet" href="css/motion.css">
+<script src="js/motion.js"></script>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+</head>
+<body>
+<main class="main">
+<div class="pg">
+  <div class="ph-title">Velocity</div>
+  <div class="ph-sub">Bar speed from your camera-tracked sets</div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="sec-h">Recent sets</div>
+  <div class="card" id="sets"></div>
+  <p class="note">Speeds are estimates until the camera is checked against a VBT device. Speed loss compares your last rep with your fastest.</p>
+</div>
+</main>
+
+<script type="module">
+  import { listSetRecords } from './features/velocity/services/record.js';
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const name = (r) => r.exercise || r.lift || 'Untitled set';
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const speed = (r) => r.units === 'm/s' && r.best ? `${r.best.toFixed(2)} m/s` : null;
+  const loss = (r) => r.best && r.last && r.counted >= 2 ? Math.round(100 * (1 - r.last / r.best)) : null;
+
+  function render() {
+    const sets = listSetRecords(localStorage).filter((r) => r && r.at).sort((a, b) => b.at - a.at);
+    const weekAgo = Date.now() - 7 * 864e5;
+    const exercises = new Set(sets.map(name));
+    document.getElementById('stats').innerHTML = [
+      [sets.length, 'Tracked sets'],
+      [sets.filter((r) => r.at >= weekAgo).length, 'This week'],
+      [exercises.size, 'Exercises'],
+    ].map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+
+    const box = document.getElementById('sets');
+    if (!sets.length) {
+      box.innerHTML = '<div class="empty">No tracked sets yet. Film a set with the camera from a workout and it shows up here.<br><a href="workouts.html">Go to Train</a></div>';
+      return;
+    }
+    box.innerHTML = sets.slice(0, 30).map((r) => {
+      const meta = [day(r.at), r.loadKg ? `${r.loadKg} kg` : null, `${r.counted || 0} reps`].filter(Boolean).join(' · ');
+      const s = speed(r), l = loss(r);
+      return `<div class="row"><div class="n"><b>${esc(name(r))}</b><span>${esc(meta)}</span></div>`
+        + `<div class="v"><b>${s ? esc(s) : '—'}</b><span>${l != null ? `${l}% loss` : 'Best rep'}</span></div></div>`;
+    }).join('');
+  }
+  render();
+  window.addEventListener('storage', (e) => { if (e.key === 'arete_velocity_sets') render(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
+</script>
+<script src="js/mobilenav.js" defer></script>
+</body>
+</html>
