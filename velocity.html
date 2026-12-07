@@ -18,31 +18,42 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#F2F2F7;--card:#fff;--t1:#111114;--t2:#5E5E66;--t3:#A1A1A9;--bd:rgba(17,17,20,.07);--r:20px}
+:root{--bg:#F2F2F7;--card:#fff;--t1:#111114;--t2:#5E5E66;--t3:#A1A1A9;--bd:rgba(17,17,20,.07);--ph:#E9E9EE;--ph2:#D9D9E0;--r:20px}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.5}
 a{color:inherit;text-decoration:none}
-.main{min-height:100vh}
-.pg{max-width:640px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top,0px)) 16px 120px}
+button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
+.pg{max-width:880px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top,0px)) 16px 120px}
 .ph-title{font-size:28px;font-weight:600;letter-spacing:-.02em}
 .ph-sub{font-size:13.5px;color:var(--t2);margin-top:4px}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:20px}
-.stat{background:var(--card);border-radius:16px;padding:14px 12px}
-.stat b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.stat span{font-size:12px;color:var(--t2)}
-.sec-h{font-size:13px;font-weight:600;color:var(--t2);margin:28px 4px 8px}
-.card{background:var(--card);border-radius:var(--r);overflow:hidden}
-.row{display:flex;align-items:center;gap:12px;padding:14px 16px}
-.row+.row{border-top:1px solid var(--bd)}
-.row .n{flex:1;min-width:0}
-.row .n b{display:block;font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.row .n span{font-size:12px;color:var(--t3)}
-.row .v{text-align:right;font-variant-numeric:tabular-nums}
-.row .v b{display:block;font-weight:600;font-size:14.5px}
-.row .v span{font-size:12px;color:var(--t2)}
-.empty{padding:32px 20px;text-align:center;color:var(--t2);font-size:13.5px;line-height:1.6}
-.empty a{display:inline-block;margin-top:14px;padding:11px 20px;border-radius:13px;background:#111114;color:#fff;font-weight:600}
-.note{font-size:12px;color:var(--t3);margin:12px 4px 0;line-height:1.5}
+
+/* Section switcher: sticks under the status bar while scrolling */
+.seg-wrap{position:sticky;top:0;z-index:20;margin:20px -16px 0;padding:calc(8px + env(safe-area-inset-top,0px)) 16px 8px;background:rgba(242,242,247,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:rgba(118,118,128,.12);border-radius:12px;padding:2px}
+.seg button{padding:8px 4px;border-radius:10px;font-size:12.5px;font-weight:500;color:var(--t2);white-space:nowrap}
+.seg button.on{background:#fff;color:var(--t1);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.seg button:focus-visible,.slot:focus-visible{outline:2px solid #111114;outline-offset:2px}
+
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:20px 4px 4px}
+.sec-head h2{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.sec-head span{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sec-lead{font-size:13px;color:var(--t2);margin:0 4px 14px;max-width:560px}
+
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slot{background:var(--card);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.slot.wide{grid-column:1/-1}
+.slot-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.slot h3{font-size:14.5px;font-weight:600;line-height:1.3}
+.slot p{font-size:12.5px;color:var(--t2);line-height:1.45}
+.tag{flex:none;font-size:11px;font-weight:500;color:var(--t3);border:1px solid var(--bd);border-radius:6px;padding:1px 6px}
+.viz{color:var(--ph2)}
+.viz svg{display:block;width:100%;height:auto}
+.big{font-size:28px;font-weight:600;color:var(--ph2);font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.big small{font-size:13px;font-weight:500;margin-left:4px}
+
+.note{font-size:12px;color:var(--t3);margin:16px 4px 0;line-height:1.5}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+@media(min-width:521px){.seg button{font-size:13.5px}}
 </style>
 <link rel="stylesheet" href="css/theme.css">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -57,48 +68,91 @@ a{color:inherit;text-decoration:none}
   <div class="ph-title">Velocity</div>
   <div class="ph-sub">Bar speed from your camera-tracked sets</div>
 
-  <div class="stats" id="stats"></div>
+  <div class="seg-wrap">
+    <div class="seg" role="tablist" id="seg"></div>
+  </div>
 
-  <div class="sec-h">Recent sets</div>
-  <div class="card" id="sets"></div>
-  <p class="note">Speeds are estimates until the camera is checked against a VBT device. Speed loss compares your last rep with your fastest.</p>
+  <div id="section"></div>
+  <p class="note">Every number here is an estimate until the camera is checked against a VBT device.</p>
 </div>
 </main>
 
-<script type="module">
-  import { listSetRecords } from './features/velocity/services/record.js';
+<script>
+// Layout only: each slot is where a feature goes, with the kind of picture it will draw. Nothing is measured yet.
+(function () {
+  var SECTIONS = [
+    { id: 'measure', tab: 'Measure', title: 'Measurements', lead: 'What happened in each rep and set, read straight from the camera.', items: [
+      { t: 'Mean concentric velocity', d: 'Speed of every rep, lifting phase only', v: 'bars', wide: true },
+      { t: 'Fastest, slowest, average', d: 'The spread of speeds in a set', v: 'trio' },
+      { t: 'Velocity loss', d: 'How much the last rep slowed against the fastest', v: 'number', unit: '%' },
+      { t: 'Live loss alerts', d: 'A cue during the set when you pass your loss limit', v: 'meter' },
+      { t: 'Range of motion', d: 'Distance the bar travels each rep', v: 'bars' },
+      { t: 'Tempo and phases', d: 'Time lowering, paused and lifting', v: 'phases', wide: true },
+      { t: 'Tracking quality', d: 'Frame rate, lost frames and whether a set can be trusted', v: 'checks', wide: true },
+    ]},
+    { id: 'perform', tab: 'Perform', title: 'Performance analytics', lead: 'How you are getting faster or stronger over weeks.', items: [
+      { t: 'Speed at the same weight', d: 'Your speed at one load, session by session', v: 'line', wide: true },
+      { t: 'Weight at the same speed', d: 'The load you move at a fixed speed, over time', v: 'line' },
+      { t: 'Load–velocity profile', d: 'Your own speed at every weight', v: 'scatter' },
+      { t: 'Velocity records', d: 'Your fastest rep at each weight', v: 'list' },
+      { t: 'Set-to-set decline', d: 'How much each set slows across a session', v: 'steps' },
+      { t: 'Warm-up check', d: 'Today’s warm-up against your usual, the same weight every time', v: 'compare', wide: true },
+    ]},
+    { id: 'predict', tab: 'Predict', title: 'Predictive analytics', lead: 'What your speed says about your strength and effort, from your own history.', items: [
+      { t: 'Estimated 1RM', d: 'Your max from speed, with how sure the estimate is', v: 'range', wide: true },
+      { t: 'Reps in reserve', d: 'How many reps were left, learned from your sets', v: 'number', unit: 'RIR' },
+      { t: 'RPE from RIR', d: 'The same effort on the 1–10 scale', v: 'number', unit: 'RPE' },
+      { t: 'Fatigue profile', d: 'How fast you slow down, by exercise', v: 'line' },
+      { t: 'Rest recommendation', d: 'How long to rest before the next set', v: 'number', unit: 'min' },
+    ]},
+    { id: 'biomech', tab: 'Biomech', title: 'Advanced biomechanics', lead: 'How the bar moved, not only how fast.', items: [
+      { t: 'Bar path', d: 'The bar’s route, side-on, for each rep', v: 'path', wide: true },
+      { t: 'Sticking region', d: 'Where in the lift the bar slows most', v: 'curve' },
+      { t: 'Mechanical work', d: 'Work done lifting the load', v: 'number', unit: 'J' },
+      { t: 'Gravitational power', d: 'Power spent raising the load', v: 'number', unit: 'W' },
+      { t: 'Peak velocity', d: 'The fastest moment of each rep, once validated', v: 'bars' },
+    ]},
+  ];
 
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const name = (r) => r.exercise || r.lift || 'Untitled set';
-  const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  const speed = (r) => r.units === 'm/s' && r.best ? `${r.best.toFixed(2)} m/s` : null;
-  const loss = (r) => r.best && r.last && r.counted >= 2 ? Math.round(100 * (1 - r.last / r.best)) : null;
+  // Placeholder pictures: grey shapes the size of the real chart, so the layout is fixed before data arrives.
+  var S = function (h, body) { return '<svg viewBox="0 0 300 ' + h + '" fill="none" aria-hidden="true">' + body + '</svg>'; };
+  var VIZ = {
+    bars: function () { var b = '', hs = [70, 66, 61, 58, 52, 47]; hs.forEach(function (h, i) { b += '<rect x="' + (8 + i * 49) + '" y="' + (80 - h) + '" width="36" height="' + h + '" rx="6" fill="currentColor"/>'; }); return S(80, b); },
+    line: function () { return S(80, '<path d="M4 64 L60 58 L116 52 L172 44 L228 38 L296 26" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 79H296" stroke="var(--ph)" stroke-width="2"/>'); },
+    scatter: function () { var b = '<path d="M10 12 L290 70" stroke="currentColor" stroke-width="2" stroke-dasharray="4 6"/>'; [[24,18],[70,26],[118,38],[160,46],[206,54],[250,64]].forEach(function (p) { b += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="6" fill="currentColor"/>'; }); return S(80, b); },
+    trio: function () { return '<div class="big">0.00<small>fast</small></div><div class="big" style="font-size:20px">0.00<small>avg</small> · 0.00<small>slow</small></div>'; },
+    number: function (it) { return '<div class="big">—<small>' + it.unit + '</small></div>'; },
+    meter: function () { return S(36, '<rect x="0" y="12" width="300" height="12" rx="6" fill="var(--ph)"/><rect x="0" y="12" width="170" height="12" rx="6" fill="currentColor"/><path d="M210 4V32" stroke="var(--t3)" stroke-width="2"/>'); },
+    phases: function () { return S(36, '<rect x="0" y="10" width="120" height="16" rx="6" fill="currentColor"/><rect x="126" y="10" width="40" height="16" rx="6" fill="var(--ph)"/><rect x="172" y="10" width="128" height="16" rx="6" fill="currentColor"/>'); },
+    checks: function () { var b = ''; [0, 1, 2].forEach(function (i) { b += '<circle cx="' + (12 + i * 100) + '" cy="14" r="7" fill="currentColor"/><rect x="' + (26 + i * 100) + '" y="9" width="56" height="10" rx="5" fill="var(--ph)"/>'; }); return S(28, b); },
+    list: function () { var b = ''; [0, 1, 2].forEach(function (i) { b += '<rect x="0" y="' + (4 + i * 24) + '" width="120" height="10" rx="5" fill="var(--ph)"/><rect x="240" y="' + (4 + i * 24) + '" width="60" height="10" rx="5" fill="currentColor"/>'; }); return S(70, b); },
+    steps: function () { var b = '', hs = [70, 62, 55, 46]; hs.forEach(function (h, i) { b += '<rect x="' + (10 + i * 74) + '" y="' + (80 - h) + '" width="56" height="' + h + '" rx="6" fill="currentColor"/>'; }); return S(80, b); },
+    compare: function () { return S(44, '<rect x="0" y="4" width="300" height="12" rx="6" fill="var(--ph)"/><rect x="0" y="4" width="220" height="12" rx="6" fill="currentColor"/><rect x="0" y="28" width="300" height="12" rx="6" fill="var(--ph)"/><rect x="0" y="28" width="236" height="12" rx="6" fill="var(--ph2)" opacity=".6"/>'); },
+    range: function () { return S(44, '<path d="M10 22H290" stroke="var(--ph)" stroke-width="2"/><rect x="100" y="12" width="110" height="20" rx="10" fill="var(--ph)"/><circle cx="155" cy="22" r="9" fill="currentColor"/>'); },
+    path: function () { return S(120, '<path d="M150 112 C134 90 132 60 144 36 C152 20 158 12 150 6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M150 6 C140 24 144 48 154 72 C162 92 160 104 150 112" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 7"/><path d="M60 112H240" stroke="var(--ph)" stroke-width="2"/>'); },
+    curve: function () { return S(80, '<path d="M4 70 C40 20 80 12 120 40 C150 60 170 58 200 30 C230 10 270 20 296 70" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="118" y="6" width="64" height="70" rx="8" fill="var(--ph)" opacity=".7"/>'); },
+  };
 
-  function render() {
-    const sets = listSetRecords(localStorage).filter((r) => r && r.at).sort((a, b) => b.at - a.at);
-    const weekAgo = Date.now() - 7 * 864e5;
-    const exercises = new Set(sets.map(name));
-    document.getElementById('stats').innerHTML = [
-      [sets.length, 'Tracked sets'],
-      [sets.filter((r) => r.at >= weekAgo).length, 'This week'],
-      [exercises.size, 'Exercises'],
-    ].map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+  var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var seg = document.getElementById('seg'), box = document.getElementById('section');
 
-    const box = document.getElementById('sets');
-    if (!sets.length) {
-      box.innerHTML = '<div class="empty">No tracked sets yet. Film a set with the camera from a workout and it shows up here.<br><a href="workouts.html">Go to Train</a></div>';
-      return;
-    }
-    box.innerHTML = sets.slice(0, 30).map((r) => {
-      const meta = [day(r.at), r.loadKg ? `${r.loadKg} kg` : null, `${r.counted || 0} reps`].filter(Boolean).join(' · ');
-      const s = speed(r), l = loss(r);
-      return `<div class="row"><div class="n"><b>${esc(name(r))}</b><span>${esc(meta)}</span></div>`
-        + `<div class="v"><b>${s ? esc(s) : '—'}</b><span>${l != null ? `${l}% loss` : 'Best rep'}</span></div></div>`;
-    }).join('');
+  function show(id) {
+    var s = SECTIONS.filter(function (x) { return x.id === id; })[0] || SECTIONS[0];
+    [].forEach.call(seg.children, function (b) { var on = b.dataset.id === s.id; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    box.innerHTML = '<div class="sec-head"><h2>' + esc(s.title) + '</h2><span>0 of ' + s.items.length + ' built</span></div>'
+      + '<p class="sec-lead">' + esc(s.lead) + '</p><div class="grid">'
+      + s.items.map(function (it) {
+          return '<div class="slot' + (it.wide ? ' wide' : '') + '"><div class="slot-top"><div><h3>' + esc(it.t) + '</h3><p>' + esc(it.d) + '</p></div><span class="tag">Planned</span></div>'
+            + '<div class="viz">' + VIZ[it.v](it) + '</div></div>';
+        }).join('') + '</div>';
+    if (location.hash !== '#' + s.id) history.replaceState(null, '', '#' + s.id);
   }
-  render();
-  window.addEventListener('storage', (e) => { if (e.key === 'arete_velocity_sets') render(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
+
+  seg.innerHTML = SECTIONS.map(function (s) { return '<button role="tab" data-id="' + s.id + '">' + esc(s.tab) + '</button>'; }).join('');
+  seg.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { show(b.dataset.id); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
+  show(location.hash.slice(1));
+  window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
+})();
 </script>
 <script src="js/mobilenav.js" defer></script>
 </body>
