@@ -64,12 +64,23 @@ test('jitter at rest never invents reps', () => {
   assert.equal(rc.reps.length, 1);
 });
 
-test('losing the arm mid-rep marks it unclear, not short', () => {
+test('losing the arm mid-rep, then seeing it reach the top, still counts the rep', () => {
   const trace = curlTrace(Array(3).fill({ bottom: 170, top: 45 }));
-  // Drop ~0.8 s of tracking in the middle of rep 3's lift.
+  // Drop ~0.8 s of tracking in the middle of rep 3's lift; the arm is seen again at the top.
   const t3 = trace.filter((f) => f.a < 120).map((f) => f.t);
   const mid = t3[Math.floor(t3.length * 0.8)];
   for (const f of trace) if (f.t > mid - 0.4 && f.t < mid + 0.4) f.ok = false;
+  const { rc } = run(trace);
+  assert.equal(rc.reps.length, 3);
+  assert.equal(rc.summary().counted, 3);
+});
+
+test('losing the arm around the top marks it unclear, never short', () => {
+  const trace = curlTrace(Array(3).fill({ bottom: 170, top: 45 }));
+  // Rep 3: the arm is lost from halfway up until it is on the way back down (the top is never seen).
+  const reps3 = trace.filter((f) => f.t > trace[trace.length - 1].t * 0.66);
+  const lo = reps3.find((f) => f.a < 110).t, hi = reps3.filter((f) => f.a < 110).pop().t;
+  for (const f of trace) if (f.t >= lo && f.t <= hi) f.ok = false;
   const { rc } = run(trace);
   assert.equal(rc.reps.length, 3);
   assert.equal(rc.reps[2].result, 'unclear');
@@ -374,4 +385,55 @@ test('restandard: reps that disagree with each other (a part-rep among full ones
   const { rc, events } = run(curlTrace(reps), { early: true });
   assert.ok(!events.some((e) => e.restandard));
   assert.equal(results(rc)[2], 'short', 'the part-rep stays short');
+});
+
+const hide = (trace, t0, t1) => { for (const f of trace) if (f.t > t0 && f.t < t1) f.ok = false; return trace; };
+
+test('a rep found again after over a second unseen, already lifting, is unclear, never short: its start was not seen', () => {
+  // Rep 2's lowering and rep 3's start happen out of sight (5.0–6.4 s); the arm is found again 0.3 s into
+  // rep 3's lift. Where it started can't be known, so it isn't blamed for missing the Start.
+  const trace = hide(curlTrace(Array(4).fill({ bottom: 170, top: 45 })), 5.0, 6.4);
+  const { rc } = run(trace, { early: true });
+  assert.deepEqual(results(rc), ['counted', 'counted', 'unclear', 'counted']);
+  // Found again while still lowering (it rises to the Start in view): the start is seen, the rep counts.
+  const back = hide(curlTrace(Array(4).fill({ bottom: 170, top: 45 })), 5.0, 6.05);
+  assert.deepEqual(results(run(back, { early: true }).rc), ['counted', 'counted', 'counted', 'counted']);
+});
+
+test('restandard: a part-rep is never made full because the deep rep before it was unclear', () => {
+  // Rep 2 goes as deep as rep 1, but its start was out of sight (unclear). Rep 3 is a part-rep, rep 4 a
+  // shallower full one. Rep 2 shows rep 1's depth wasn't odd: the standard stays, and rep 3 stays short.
+  const reps = [{ bottom: 170, top: 45 }, { bottom: 170, top: 45 }, { bottom: 170, top: 75 }, { bottom: 170, top: 62 }];
+  const { rc, events } = run(hide(curlTrace(reps), 2.5, 3.85), { early: true });
+  assert.deepEqual(results(rc), ['counted', 'unclear', 'short', 'counted']);
+  assert.ok(!events.some((e) => e.restandard));
+});
+
+// ── rejudge: reps before the standard that the camera partly lost ───────────
+
+test('rejudge: rep 1 lost mid-lift but seen at both ends counts once rep 2 sets the standard', () => {
+  // Rep 1 lifts from 1.0 to 2.0 s; the arm is unseen for 0.6 s of it, then seen at the top.
+  const rc = createRepCounter(), seen = [];
+  let std = null;
+  for (const f of hide(curlTrace(Array(3).fill({ bottom: 170, top: 45 })), 1.4, 1.99)) {
+    const e = rc.push(f.t, f.a, f.ok);
+    if (e) { seen.push([e.type, e.rep.n, e.rep.result]); if (e.type === 'standard') std = e; }
+  }
+  // Rep 1 arrives unclear (it can't set the standard); rep 2 sets it, and rep 1 counts after all.
+  assert.deepEqual(seen, [['rep', 1, 'unclear'], ['standard', 2, 'counted'], ['rep', 3, 'counted']]);
+  assert.deepEqual(std.rejudged, [1]);
+  assert.deepEqual(results(rc), ['counted', 'counted', 'counted']);
+});
+
+test('rejudge: a partly lost rep 1 that falls short of the standard stays unclear (never counted, never short)', () => {
+  const { rc, events } = run(hide(curlTrace([{ bottom: 170, top: 100 }, { bottom: 170, top: 45 }, { bottom: 170, top: 45 }]), 1.4, 1.99));
+  assert.ok(!events.some((e) => e.rejudged));
+  assert.deepEqual(results(rc), ['unclear', 'counted', 'counted']);
+});
+
+test('rejudge: a partly lost rep over twice the size of the standard rep stays unclear', () => {
+  // Next to a standard that small, a rep twice its size says more about the standard than about itself.
+  const { rc, events } = run(hide(curlTrace([{ bottom: 170, top: 45 }, { bottom: 120, top: 60 }]), 1.4, 1.99));
+  assert.ok(!events.some((e) => e.rejudged));
+  assert.deepEqual(results(rc), ['unclear', 'counted']);
 });

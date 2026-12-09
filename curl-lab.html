@@ -440,7 +440,8 @@ import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarge
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
 import { coachMetrics, renderCoachMetrics } from './features/velocity/services/coachMetrics.js';
 import { predictionsForSet } from './features/velocity/services/predictions.js';
-import { LIFTS, createLiftTracker } from './features/standard/services/liftTrackers.js';
+import { LIFTS } from './features/standard/services/liftTrackers.js';
+import { createLiftSession } from './features/standard/services/liftSession.js';
 import { demoLiftPose, demoPlan, DEMO_RANGE } from './features/standard/services/liftDemo.js';
 
 // Exercise setups. Curl: elbow angle, judged at the top of each rep.
@@ -1074,6 +1075,8 @@ function pushBar(t, y) {
 // reading is refined half a second later, once the bar has reached the top.
 function measureRep(rep, t) {
   if (pendingVel) settleVel(t);
+  // Lifts: on the rep's own side (an arm's speed from that arm's path, never the other arm's).
+  if (EX.lift && liftSess) { rep.vel = bodyVel(concentricVelocity(liftSess.traceOf(rep), rep.startT - 0.15, rep.topT + 0.15)); return; }
   if (!EX.height) { rep.vel = bodyVel(concentricVelocity(barTrace, rep.startT - 0.15, rep.topT + 0.15)); return; }
   rep.vel = barSource === 'plate' ? plateRepVel(rep) : bodyVel(concentricVelocity(barTrace, ...liftWindow(rep, t)));
   pendingVel = { rep, until: t + 0.5 };
@@ -1262,8 +1265,8 @@ function resetSet() {
   if (detector) detector.reset();
   if (AUTO) candidates = Object.fromEntries(['squat', 'bench', 'deadlift'].map((k) => [k, createHeightTracker(k, { minVis: MIN_VIS })]));
   armT = NaN;
-  if (EX.lift) liftTr = createLiftTracker(EX.lift);
-  counter = EX.lift ? createRepCounter({ minRange: LIFTS[EX.lift].minRange, hysteresis: LIFTS[EX.lift].hysteresis, tolFloor: LIFTS[EX.lift].hysteresis / 2, tolPct: LIFT_TOL_PCT, early: true }) : EX.pullup ? createReturnCounter(PULLUP_DEFAULTS) : EX.height ? createReturnCounter({ ...HEIGHT_DEFAULTS, invert: !!EX.concentricFirst }) : EX.row ? createRepCounter({ ...REACH_DEFAULTS, early: true }) : createRepCounter({ early: true });
+  if (EX.lift) { liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }); liftTr = liftSess.tracker; barSide = null; }
+  counter = EX.lift ? liftSess : EX.pullup ? createReturnCounter(PULLUP_DEFAULTS) : EX.height ? createReturnCounter({ ...HEIGHT_DEFAULTS, invert: !!EX.concentricFirst }) : EX.row ? createRepCounter({ ...REACH_DEFAULTS, early: true }) : createRepCounter({ early: true });
   if (tracker) tracker.reset();
   if (pu) pu.reset();
   gate.reset(); armed = false;
@@ -1414,7 +1417,7 @@ function processFrame(tMs) {
   try { res = landmarker.detectForVideo(video, lastTs); }
   catch (e) { endSet(); setStatus('Tracking stopped. Your completed reps were kept. Try again with better light or another video.', 'warn'); return; }
   lastHands = null;
-  if (handLandmarker && liftTr && (LIFTS[EX.lift].handPath || liftTr.mode !== 'joints')) {
+  if (handLandmarker && liftSess && liftSess.needsHands) {
     try { lastHands = handLandmarker.detectForVideo(video, lastTs).landmarks || null; } catch { handLandmarker = null; }
   }
   // The plate never breaks the rep count: if its tracking throws, it stops for this set. Before counting
@@ -1450,6 +1453,10 @@ let curT = 0; // time of the frame being processed (rep timing for the coach vie
 function frame(poses, t, vw, vh, worlds = []) {
   curT = t;
   if (phase === 'idle' || phase === 'done') return;
+  // Lifts: every frame, with every body in it, goes to the lift session, which keeps to the lifter by
+  // itself. (Choosing one body here first dropped the lifter's frames whenever they moved more than a
+  // quarter of the picture between frames, or someone else stood nearer the middle: reps were lost.)
+  if (EX.lift) { liftFrame(poses, t, vw, vh, worlds); return; }
   const idx = pickPerson(poses, center);
   if (chainDet && chainTick(t, idx >= 0)) return;
   if (idx < 0) {
@@ -1464,7 +1471,6 @@ function frame(poses, t, vw, vh, worlds = []) {
   lostSince = null;
   const p = poses[idx];
   center = { x: (p[11].x + p[12].x) / 2, y: (p[11].y + p[12].y) / 2 };
-  if (EX.lift) { liftFrame(p, t, vw, vh, worlds[idx] || null, poses, worlds); return; }
   if (EX.pullup) { pullupFrame(p, t, vw, vh); return; }
   if (EX.row) { rowFrame(p, t, vw, vh, worlds[idx] || null); return; }
   if (EX.auto) { autoFrame(p, t, vw, vh); return; }
@@ -1537,50 +1543,49 @@ function rowFrame(p, t, vw, vh, world) {
   draw({ p, ok, a }, vw, vh);
 }
 
-// Lifts from liftTrackers.js: one value per frame (already smoothed by the tracker), the still gate,
-// then the rep counter. Speed is the moving point's path in the lift's body unit (× your height = m/s).
-let liftTr = EX.lift ? createLiftTracker(EX.lift) : null, lastHands = null;
-function liftFrame(p, t, vw, vh, world, poses, worlds) {
-  // Every body in the picture goes to the tracker: it keeps to the lifter (the one picked here first),
-  // and skips frames where someone nearer the phone is in front of them.
-  const order = [p, ...poses.filter((q) => q !== p)], wOrder = [world, ...poses.filter((q) => q !== p).map((q) => worlds[poses.indexOf(q)] || null)];
-  const m = liftTr.push(t, order, wOrder, vw, vh, lastHands);
-  const ok = m.ok;
-  // The lifter only shows who they are by lifting: if that turns out to be someone other than the
-  // person followed so far, whatever was counted belonged to them, so the count starts again.
-  // The measure this set uses (elbow angle, or hand distance when filmed close) has its own thresholds.
-  // A change of measure mid-set (the elbow went out of view, so it's the hand now) restarts the count
-  // too: a standard in elbow degrees can't judge reps measured in hand lengths.
-  const want = liftTr.counter, remeasured = counter && counter.__minRange !== want.minRange;
-  const fresh = () => { counter = createRepCounter({ ...want, tolFloor: want.hysteresis / 2, tolPct: LIFT_TOL_PCT, early: true }); counter.__minRange = want.minRange; };
-  if ((m.switched || remeasured) && phase === 'live' && counter.reps.length) {
-    fresh();
+// Lifts from liftTrackers.js, run by a lift session (liftSession.js): each side of the body followed on
+// its own, so the arm that moves is counted whichever it is and the resting arm never is, from the very
+// first frame (someone who starts lifting the moment they're found still gets rep 1). Every body in the
+// picture goes in: the session keeps to the lifter. Speed is the moving point's path in the lift's body
+// unit (× your height = m/s), on the rep's own side.
+let liftSess = EX.lift ? createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }) : null, liftTr = liftSess ? liftSess.tracker : null, lastHands = null, barSide = null;
+function liftFrame(poses, t, vw, vh, worlds) {
+  if (chainDet && chainEnding) return;
+  const out = liftSess.push(t, poses, worlds, vw, vh, lastHands);
+  liftTr = liftSess.tracker;
+  if (chainDet && chainTick(t, poses.length > 0)) return;
+  const ok = out.ok;
+  // The lifter only shows who they are by lifting: if that turns out to be someone other than the person
+  // followed so far, whatever was counted belonged to them, so the count started again. So did a change of
+  // measure mid-set (the elbow went out of view, so it's the hand now): a standard in elbow degrees can't
+  // judge reps measured in hand lengths.
+  for (const ev of out.events) {
+    if (ev.type !== 'restart') continue;
     barTrace = []; trace = []; pendingVel = null; liveHist = [];
     $('chips').innerHTML = ''; updateCounts();
-    setStatus(m.switched ? 'Found you — counting from your next rep' : 'Following your hand now — counting from your next rep', 'good');
-  } else if (remeasured) fresh();
+    setStatus(ev.why === 'switched' ? 'Found you — counting from your next rep' : 'Following your hand now — counting from your next rep', 'good');
+  }
   if (phase === 'finding') {
-    if (ok) {
+    // Lifting straight away: the rep is already counted (the session counts from the first frame).
+    if (out.events.some((ev) => ev.type === 'standard' || ev.type === 'rep')) { phase = 'ready'; armT = t; }
+    else if (ok) {
       steadySince = steadySince ?? t;
       const held = t - steadySince;
       setStatus(held < CALIB_SECS ? 'Got you…' : 'Ready', 'good');
       if (held >= CALIB_SECS) arm(EX.rep1);
-    } else { steadySince = null; setStatus(EX.show || EX.finding); }
-    draw({ p, ok }, vw, vh);
-    return;
+    } else { steadySince = null; setStatus(out.lm ? EX.show || EX.finding : EX.finding); }
   }
-  const a = ok ? m.value : NaN;
+  const a = out.value;
   current = a;
   trace.push({ t, a });
-  pushBar(t, ok ? m.path : NaN);
-  const ev = counter.push(t, a, ok);
-  if (ev) onEvent(ev);
-  // Two full reps fix the measure (elbow or hand) for the rest of the set: walking off at the end can't
-  // switch it and wipe the set.
-  if (ev && ev.rep && counter.reps.filter((r) => r.result === 'counted').length >= 2) liftTr.lock?.();
+  // The live speed line follows the side lifting now; a change of side starts a new line (one arm's
+  // position never joins the other's).
+  pushBar(t, out.side === barSide ? out.path : NaN);
+  barSide = out.side;
+  for (const ev of out.events) if (ev.type !== 'restart') onEvent(ev);
   if (!ok && phase === 'live') setStatus(EX.lost, 'warn');
   updateMeter();
-  draw({ p, ok, a }, vw, vh);
+  draw(out.lm ? { p: out.lm, ok, a } : null, vw, vh);
 }
 
 function heightFrame(p, t, vw, vh) {
@@ -1670,7 +1675,17 @@ function onEvent(ev) {
   if (ev && ev.rep && ev.rep.at == null) ev.rep.at = curT;
   if (ev.type === 'finish') { sfx('tick'); return; }
   // A rep given at the Finish line has now reached its real top: measure its speed over the whole lift.
-  if (ev.type === 'settled') { if (SPEED) { measureRep(ev.rep, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); } return; }
+  if (ev.type === 'settled') { if (SPEED) { measureRep(ev.rep, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); } if (ev.changed) { $('chips').innerHTML = ''; counter.reps.forEach(addChip); updateCounts(); } return; }
+  // A lift followed on each side: one side's rep 1 was the odd one out (a jump into it, a move while
+  // getting set), so its standard was learnt again from the reps after it and the short ones judged again
+  // (restandard); or its standard was just set, and reps before it that the camera partly lost turned
+  // out to reach both of its ends (rejudged). Redraw them all.
+  if (ev.type === 'restandard' || ev.type === 'rejudged') {
+    $('chips').innerHTML = ''; counter.reps.forEach(addChip); updateCounts();
+    const k = ev.counted.length;
+    if (k) setStatus(ev.type === 'restandard' ? `Rep 1 was the odd one out — standard reset from your next reps (${k} now count)` : `${k} earlier rep${k > 1 ? 's' : ''} reached your standard — counted`, 'good');
+    return;
+  }
   if (ev.type === 'standard') {
     phase = 'live'; $('legend').hidden = !!EX.pullup;
     if (EX.pullup) { sfx('locked'); buzz(35); flash('good'); }
@@ -1686,10 +1701,12 @@ function onEvent(ev) {
     counter.discard(r.n); updateCounts(); setStatus('Not a rep — the bar didn’t move', 'warn');
     return;
   }
-  if (chainDet) chainRep();
+  if (chainDet && ev.type !== 'update' && !ev.merged) chainRep();
   $('relock-btn').disabled = true; // one ROM/velocity reference per set
   if (SPEED) { measureRep(r, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); }
-  addChip(r);
+  // update: a rep both sides did, judged again now the other side has seen it (it saw more of it). A merged
+  // standard is the same: the rep was already shown, by the other side.
+  if (ev.type === 'update' || ev.merged) { $('chips').innerHTML = ''; counter.reps.forEach(addChip); } else addChip(r);
   // Rep 1 turned out to be the odd one (a jump into it, a move while getting set): the standard was learnt
   // again from the reps after it, and the short ones judged again. Redraw them all.
   if (ev.restandard) {
@@ -1700,7 +1717,7 @@ function onEvent(ev) {
     if (r.result === 'counted') { sfx('counted'); buzz(35); flash('good'); setStatus(`Rep ${counter.summary().counted}`, 'good'); }
     else if (r.result === 'short') { const why = shortReasons(r); sfx('short'); buzz([200, 100, 200]); flash('bad', why); setStatus(`Short — ${why}`, 'warn'); }
     else { sfx('unclear'); setStatus(`Unclear rep — the camera lost your ${EX.part}`, 'warn'); }
-  } else if (ev.type === 'rep') {
+  } else if (ev.type === 'rep' || ev.type === 'update') {
     if (r.result === 'counted') { beep(988); haptic('counted'); setStatus(`Rep ${counter.summary().counted}`, 'good'); }
     else if (r.result === 'short') { beep(330, 0.14); haptic('short'); setStatus(r.shortFinish && r.shortStart ? `Short — missed the ${EX.start} and the ${EX.finish}` : r.shortFinish ? `Short — missed the ${EX.finish}` : `Short — missed the ${EX.start}`, 'warn'); }
     else setStatus(`Unclear rep — the camera lost your ${EX.part}`, 'warn');

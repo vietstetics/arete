@@ -142,8 +142,9 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
   out.y2d = -mid(Q(11), Q(12))[1] / torso2d;
   out.hipY2d = -mid(Q(23), Q(24))[1] / torso2d;
   out.hipYpx = -mid(Q(23), Q(24))[1]; // pixels, up = bigger (for a scale fixed over the set)
-  const toeY = (Q(31)[1] + Q(32)[1]) / 2;
-  out.rise2d = Math.min(v(31), v(32)) >= minVis ? (toeY - (Q(11)[1] + Q(12)[1] + Q(23)[1] + Q(24)[1]) / 4) / torso2d : NaN;
+  // The toes seen (side-on, the far foot is behind the near one: the near one alone is enough).
+  const toes = [31, 32].filter((i) => v(i) >= minVis), toeY = toes.reduce((a, i) => a + Q(i)[1], 0) / toes.length;
+  out.rise2d = toes.length ? (toeY - (Q(11)[1] + Q(12)[1] + Q(23)[1] + Q(24)[1]) / 4) / torso2d : NaN;
   out.torso2d = torso2d;
   return out;
 }

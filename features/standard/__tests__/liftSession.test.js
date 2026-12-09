@@ -1,0 +1,304 @@
+// The lift session (what the camera page runs for every lift but squat, bench and deadlift): each side
+// followed on its own, every frame from the first, every body in the picture handed over.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createLiftSession, sameRep } from '../services/liftSession.js';
+import { createLiftTracker, LIFTS, unswap } from '../services/liftTrackers.js';
+import { demoLiftPose, DEMO_RANGE } from '../services/liftDemo.js';
+import { concentricVelocity } from '../services/velocity.js';
+
+const FPS = 30;
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
+const RIGHT = new Set([12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32]);
+const ease = (a, b, k) => a + ((b - a) * (1 - Math.cos(Math.PI * k))) / 2;
+
+/**
+ * A set as per-frame values for the left and right limbs. who per rep: 'L', 'R' or 'B' (both).
+ * The limb not lifting stays at the start. Returns frames { t, vL, vR, ph, i } (ph: 'up' | 'top' | 'down' | 'rest').
+ */
+function setFrames(lift, who, { reps = 6, lead = 1.5, up = 1, top = 0.25, down = 1.3, rest = 0.6, depth = () => 1 } = {}) {
+  const [start, finish] = DEMO_RANGE[lift];
+  const segs = []; let t = 0;
+  const add = (dur, ph, i, f) => { segs.push({ t0: t, t1: t + dur, ph, i, f }); t += dur; };
+  add(lead, 'rest', -1, () => start);
+  for (let i = 0; i < reps; i++) {
+    const fin = start + (finish - start) * depth(i);
+    add(up, 'up', i, (k) => ease(start, fin, k)); add(top, 'top', i, () => fin); add(down, 'down', i, (k) => ease(fin, start, k)); add(rest, 'rest', i, () => start);
+  }
+  add(1.2, 'rest', reps, () => start);
+  const whoOf = typeof who === 'function' ? who : () => who;
+  const frames = [];
+  for (let n = 0; n / FPS < t; n++) {
+    const tt = n / FPS, s = segs.find((g) => tt >= g.t0 && tt < g.t1), v = s.f((tt - s.t0) / (s.t1 - s.t0));
+    const w = s.i >= 0 && s.i < reps ? whoOf(s.i) : null;
+    frames.push({ t: tt, vL: w === 'L' || w === 'B' ? v : start, vR: w === 'R' || w === 'B' ? v : start, ph: s.ph, i: s.i });
+  }
+  return frames;
+}
+
+/** One frame's pose: the left limb at vL, the right at vR, with a little camera noise. */
+function poseAt(lift, vL, vR, r, noise = 0.004) {
+  const a = demoLiftPose(lift, vL), b = vL === vR ? a : demoLiftPose(lift, vR);
+  const pose = a.pose.map((q, i) => ({ ...(RIGHT.has(i) ? b.pose[i] : q) }));
+  const world = a.world.map((q, i) => ({ ...(RIGHT.has(i) ? b.world[i] : q) }));
+  for (const q of pose) { q.x += (r() - 0.5) * noise; q.y += (r() - 0.5) * noise; }
+  for (const q of world) { q.x += (r() - 0.5) * noise; q.y += (r() - 0.5) * noise; q.z += (r() - 0.5) * noise; }
+  return { pose, world };
+}
+const swapLR = (p) => p.map((q, i) => (i >= 11 && i <= 32 ? p[i % 2 ? i + 1 : i - 1] : q));
+
+/** Runs frames through a session; edit(frame, pose, world) may change a frame (or return null: nobody seen). */
+function run(lift, frames, { seed = 1, edit = null, extra = null } = {}) {
+  const s = createLiftSession(lift), r = rng(seed), events = [];
+  for (const f of frames) {
+    let { pose, world } = poseAt(lift, f.vL, f.vR, r);
+    let poses = [pose], worlds = [world];
+    if (edit) { const e = edit(f, pose, world); if (e === null) { poses = []; worlds = []; } else if (e) { poses = [e.pose]; worlds = [e.world]; } }
+    if (extra) { const x = extra(f); if (x) { poses.push(x.pose); worlds.push(x.world); } }
+    const out = s.push(f.t, poses, worlds, 1280, 720, null);
+    for (const ev of out.events) events.push({ t: f.t, ...ev });
+  }
+  return { s, events, ...s.summary() };
+}
+
+test('alternating curls: every rep of both arms counts, each on its own arm', () => {
+  const frames = setFrames('curl', (i) => (i % 2 ? 'R' : 'L'));
+  const { s, counted, short, unclear } = run('curl', frames);
+  assert.equal(counted, 6, JSON.stringify(s.reps.map((x) => [x.side, x.result])));
+  assert.equal(short + unclear, 0);
+  assert.deepEqual(s.reps.map((x) => x.side), ['L', 'R', 'L', 'R', 'L', 'R']);
+  // Each arm has its own standard (its own rep 1).
+  assert.ok(s.standards.L && s.standards.R);
+});
+
+test('one-arm curls: the resting arm never counts, whichever arm works', () => {
+  for (const arm of ['L', 'R']) {
+    const { s, counted, short, unclear } = run('curl', setFrames('curl', arm), { seed: arm === 'L' ? 3 : 4 });
+    assert.equal(counted, 6, `${arm}: ${JSON.stringify(s.reps.map((x) => [x.side, x.result]))}`);
+    assert.equal(short + unclear, 0);
+    assert.ok(s.reps.every((x) => x.side === arm), `${arm}: a rep on the resting arm`);
+  }
+});
+
+test('both arms together: one rep each time, not two', () => {
+  const { s, counted, short, unclear } = run('curl', setFrames('curl', 'B'));
+  assert.equal(counted, 6);
+  assert.equal(s.reps.length, 6);
+  assert.equal(short + unclear, 0);
+  assert.ok(s.reps.every((x) => x.both), 'a rep seen by only one arm');
+});
+
+test('left and right swapped by the model while lowering add no reps (the curl-lowering bug)', () => {
+  for (const who of ['L', 'B', 'alt']) {
+    const frames = setFrames('curl', who === 'alt' ? (i) => (i % 2 ? 'R' : 'L') : who);
+    // 6 frames swapped in the middle of every lowering, and 3 more near its end.
+    const swapped = (f) => f.ph === 'down' && (() => { const seg = frames.filter((g) => g.ph === 'down' && g.i === f.i); const k = seg.indexOf(f); return (k >= 12 && k < 18) || (k >= 30 && k < 33); })();
+    const { s, counted, events } = run('curl', frames, { seed: 7, edit: (f, pose, world) => (swapped(f) ? { pose: swapLR(pose), world: swapLR(world) } : undefined) });
+    const added = events.filter((e) => (e.type === 'rep' || e.type === 'standard') && !e.merged);
+    assert.equal(added.length, 6, `${who}: ${added.length} reps added (${JSON.stringify(s.reps.map((x) => [x.side, x.result, +x.topT.toFixed(2)]))})`);
+    assert.equal(counted, 6, who);
+  }
+});
+
+test('counts from the first frame: lifting the moment the camera finds you still gives rep 1', () => {
+  const frames = setFrames('curl', 'L', { lead: 0.1 });
+  const { s, counted } = run('curl', frames);
+  assert.equal(counted, 6, JSON.stringify(s.reps.map((x) => [x.result, +x.topT.toFixed(2)])));
+  assert.ok(s.reps[0].isStandard && s.reps[0].topT < 1.5);
+});
+
+test('someone else in the picture never stops the count (every body goes in, the lifter is kept)', () => {
+  const frames = setFrames('curl', 'L');
+  // A bystander standing nearer the middle of the picture, listed first, the whole set.
+  const r2 = rng(9);
+  const bystander = () => {
+    const b = demoLiftPose('curl', DEMO_RANGE.curl[0] + 8 * r2(), {});
+    return { pose: b.pose.map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) * 0.5, y: 0.45 + (q.y - 0.5) * 0.5 })), world: b.world };
+  };
+  const s = createLiftSession('curl'), r = rng(2);
+  for (const f of frames) {
+    const me = poseAt('curl', f.vL, f.vR, r), other = bystander();
+    s.push(f.t, [other.pose, me.pose], [other.world, me.world], 1280, 720, null);
+  }
+  assert.equal(s.summary().counted, 6, JSON.stringify(s.reps.map((x) => [x.side, x.result])));
+});
+
+test('the camera losing the arm for a moment mid-lift still counts the rep (seen at both ends)', () => {
+  const frames = setFrames('curl', 'L');
+  const { s, counted } = run('curl', frames, { edit: (f) => (f.ph === 'up' && f.i === 3 && f.t % 1 > 0.2 && f.t % 1 < 0.45 ? null : undefined) });
+  assert.equal(counted, 6, JSON.stringify(s.reps.map((x) => [x.result, +x.topT.toFixed(2)])));
+});
+
+test('lifts on both sides at once (one bar, one machine): one rep each time', () => {
+  for (const lift of ['shoulderPress', 'pulldown', 'legExtension', 'dip']) {
+    const { s, counted, short, unclear } = run(lift, setFrames(lift, 'B'), { seed: 5 });
+    assert.equal(counted, 6, `${lift}: ${JSON.stringify(s.reps.map((x) => [x.side, x.result]))}`);
+    assert.equal(s.reps.length, 6, lift);
+    assert.equal(short + unclear, 0, lift);
+  }
+});
+
+test('lifts measured on both limbs together or the whole body (one tracker): fly, hip abduction, pull-up', () => {
+  for (const lift of ['fly', 'hipAbduction', 'pullUp']) {
+    const { s, counted } = run(lift, setFrames(lift, 'B'), { seed: 6 });
+    assert.deepEqual(s.sides, [null]);
+    assert.equal(counted, 6, `${lift}: ${JSON.stringify(s.reps.map((x) => x.result))}`);
+  }
+});
+
+test("each rep's speed comes from its own arm's path", () => {
+  const frames = setFrames('curl', (i) => (i % 2 ? 'R' : 'L'));
+  const { s } = run('curl', frames);
+  for (const rep of s.reps) {
+    const v = concentricVelocity(s.traceOf(rep), rep.startT - 0.15, rep.topT + 0.15);
+    assert.ok(v && v.mv > 0, `rep ${rep.n} (${rep.side}) has no speed`);
+    // The resting arm's path over the same moment barely moves: had it been used, there'd be no speed.
+    const other = s.traceOf({ side: rep.side === 'L' ? 'R' : 'L' });
+    const still = concentricVelocity(other, rep.startT - 0.15, rep.topT + 0.15);
+    assert.ok(!still || still.mv < 0.2 * v.mv, `rep ${rep.n}: the other arm's path moves as much`);
+  }
+});
+
+test('the meter shows one side: its reading and its standard together', () => {
+  const frames = setFrames('curl', (i) => (i % 2 ? 'R' : 'L'));
+  const s = createLiftSession('curl'), r = rng(1);
+  for (const f of frames) {
+    const { pose, world } = poseAt('curl', f.vL, f.vR, r);
+    const out = s.push(f.t, [pose], [world], 1280, 720, null);
+    if (!out.standard || !Number.isFinite(out.value)) continue;
+    // The reading is always on the scale of the standard shown with it (never one arm against the other's).
+    const p = (out.standard.start - out.value) / (out.standard.start - out.standard.finish);
+    assert.ok(p > -0.5 && p < 1.5, `at ${f.t.toFixed(2)}: ${out.value} against ${JSON.stringify(out.standard)}`);
+    assert.equal(s.standard.start, out.standard.start);
+  }
+});
+
+test('a rep 1 the camera partly lost counts once rep 2 shows it reached both ends, and the page is told', () => {
+  // Rep 1's lift runs 1.5–2.5 s; the arm is unseen for its last 0.6 s, then seen at the top.
+  const frames = setFrames('curl', 'L');
+  const { s, events, counted } = run('curl', frames, { edit: (f) => (f.i === 0 && f.ph === 'up' && f.t > 1.9 ? null : undefined) });
+  const first = events.find((e) => e.type === 'rep' || e.type === 'standard');
+  assert.equal(first.type, 'rep', 'rep 1 should arrive first, unclear (it cannot set the standard)');
+  const rj = events.find((e) => e.type === 'rejudged');
+  assert.ok(rj, JSON.stringify(events.map((e) => [e.type, e.rep && e.rep.n, e.rep && e.rep.result])));
+  assert.deepEqual(rj.counted, [1]);
+  assert.equal(counted, 6, JSON.stringify(s.reps.map((x) => [x.result, +x.topT.toFixed(2)])));
+});
+
+test('both arms, rep 1 seen whole by one arm only: the page is told the standard is set, once, on rep 1', () => {
+  // The left arm is hidden for the end of rep 1's lift (its rep 1 is unclear); the right arm sees it whole.
+  const frames = setFrames('curl', 'B');
+  const hideL = (f, pose, world) => (f.i === 0 && f.ph === 'up' && f.t > 1.9 ? { pose: pose.map((q, i) => ([13, 15, 17, 19, 21].includes(i) ? { ...q, visibility: 0.05 } : q)), world } : undefined);
+  const { s, events, counted } = run('curl', frames, { edit: hideL });
+  const stds = events.filter((e) => e.type === 'standard');
+  assert.equal(stds.length, 1, JSON.stringify(events.map((e) => [e.type, e.rep && e.rep.n, e.rep && e.rep.result, e.merged])));
+  assert.equal(stds[0].rep.n, 1);
+  assert.equal(counted, 6);
+  assert.equal(s.reps.length, 6);
+  assert.equal(stds[0].merged, true, 'rep 1 was first given by the arm that saw it in part');
+});
+
+test('nobody in the picture for half a second, early in the set, does not change the measure and wipe the reps', () => {
+  // Triceps can be measured by the elbow or, filmed close, by the hand. Frames with nobody in them say
+  // nothing about which: counted as the elbow unreadable, they switched the measure and restarted the count.
+  for (const way of ['L', 'B']) {
+    const frames = setFrames('triceps', way);
+    const k = new Map(); let prev = null, n = 0;
+    for (const f of frames) { n = prev && prev.ph === f.ph && prev.i === f.i ? n + 1 : 0; k.set(f, n); prev = f; }
+    const { s, events, counted } = run('triceps', frames, { seed: 4, edit: (f) => (f.ph === 'up' && f.i === 1 && k.get(f) >= 10 && k.get(f) < 26 ? null : undefined) });
+    assert.ok(!events.some((e) => e.type === 'restart'), `${way}: the count restarted`);
+    assert.equal(counted, 6, `${way}: ${JSON.stringify(s.reps.map((x) => [x.result, +x.topT.toFixed(2)]))}`);
+  }
+});
+
+test('the model putting the body somewhere else, a frame at a time, during rep 1 does not wipe it', () => {
+  // The whole skeleton thrown a third of the picture sideways on every other frame of rep 1's lift, before
+  // the lifter has shown who they are (so the frame before the one they're found on is always elsewhere).
+  // Followed for a moment at a time, that 'someone else' made no rep.
+  const frames = setFrames('fly', 'B');
+  const k = new Map(); let prev = null, n = 0;
+  for (const f of frames) { n = prev && prev.ph === f.ph && prev.i === f.i ? n + 1 : 0; k.set(f, n); prev = f; }
+  const jump = (f, pose, world) => (f.ph === 'up' && f.i === 0 && k.get(f) % 2 === 1 ? { pose: pose.map((q) => ({ ...q, x: q.x + 0.3 })), world } : undefined);
+  for (const seed of [1, 2, 3]) {
+    const { s, events, counted } = run('fly', frames, { seed, edit: jump });
+    assert.ok(!events.some((e) => e.type === 'restart'), `seed ${seed}: the count restarted`);
+    assert.equal(counted, 6, `seed ${seed}: ${JSON.stringify(s.reps.map((x) => [x.result, +x.topT.toFixed(2)]))}`);
+    assert.ok(s.reps[0].topT < 3, `seed ${seed}: rep 1 lost`);
+  }
+});
+
+test('a body seen for one frame after a third of a second hidden, far off, is not taken as the lifter moving', () => {
+  // A fly: the lifter's hands wide apart; someone walking in front hides them, and one frame shows the
+  // walker's hands nearly together (as on a real clip: an extra rep). It must not be read.
+  const tr = createLiftTracker('fly'), r = rng(3);
+  let t = 0, before = null;
+  for (; t < 2; t += 1 / FPS) { const { pose, world } = poseAt('fly', 360, 360, r); before = tr.push(t, [pose], [world], 1280, 720, null); }
+  assert.ok(before.ok);
+  for (let k = 0; k < 11; k++) { t += 1 / FPS; tr.push(t, [], [], 1280, 720, null); }
+  t += 1 / FPS;
+  const odd = poseAt('fly', 60, 60, r), m = tr.push(t, [odd.pose], [odd.world], 1280, 720, null);
+  assert.ok(!m.ok, `a jump from ${Math.round(before.value)} after ${Math.round((12 / FPS) * 1000)} ms hidden was read: ${m.value}`);
+});
+
+test('every lift in the app: clean, with left and right swapped while lowering, and with the limb lost mid-lift, exactly 6 reps', () => {
+  const bad = [];
+  for (const lift of Object.keys(LIFTS)) {
+    const ways = LIFTS[lift].both === false ? ['L', 'alt'] : ['B'];
+    for (const way of ways) {
+      const frames = setFrames(lift, way === 'alt' ? (i) => (i % 2 ? 'R' : 'L') : way);
+      // Each frame's place in its phase (k-th frame of rep i's lowering, …).
+      const k = new Map(); let prev = null, n = 0;
+      for (const f of frames) { n = prev && prev.ph === f.ph && prev.i === f.i ? n + 1 : 0; k.set(f, n); prev = f; }
+      const edits = {
+        clean: null,
+        // 6 frames swapped in the middle of every lowering, and 3 more near its end.
+        swapped: (f, pose, world) => (f.ph === 'down' && ((k.get(f) >= 12 && k.get(f) < 18) || (k.get(f) >= 30 && k.get(f) < 33)) ? { pose: swapLR(pose), world: swapLR(world) } : undefined),
+        // A quarter of a second unseen in the middle of rep 4's lift.
+        dropout: (f) => (f.ph === 'up' && f.i === 3 && k.get(f) >= 9 && k.get(f) < 17 ? null : undefined),
+      };
+      for (const [name, edit] of Object.entries(edits)) {
+        const { s, events, counted } = run(lift, frames, { seed: 11, edit });
+        const added = events.filter((e) => (e.type === 'rep' || e.type === 'standard') && !e.merged).length;
+        if (added !== 6 || counted !== 6) bad.push(`${lift} ${way} ${name}: ${added} added, ${counted} counted ${JSON.stringify(s.reps.map((x) => [x.result, +x.topT.toFixed(2)]))}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('a wrist snapped to the wrong place for a few frames while lowering adds no rep (the glitch guard)', () => {
+  // Mid-lowering, the model puts the lifting arm's wrist on its shoulder for 4 frames: read as is, the
+  // elbow would shut and open again, a rep while going down. (A side swap repair can't fix one joint.)
+  for (const arm of ['L', 'R']) {
+    const frames = setFrames('curl', arm), [w, sh] = arm === 'L' ? [15, 11] : [16, 12];
+    const k = new Map(); let prev = null, n = 0;
+    for (const f of frames) { n = prev && prev.ph === f.ph && prev.i === f.i ? n + 1 : 0; k.set(f, n); prev = f; }
+    const snap = (f, pose, world) => {
+      if (!(f.ph === 'down' && k.get(f) >= 14 && k.get(f) < 18)) return undefined;
+      const p = pose.map((q) => ({ ...q })), wd = world.map((q) => ({ ...q }));
+      p[w] = { ...p[sh] }; wd[w] = { ...wd[sh] };
+      return { pose: p, world: wd };
+    };
+    const { s, events, counted } = run('curl', frames, { seed: 12, edit: snap });
+    const added = events.filter((e) => (e.type === 'rep' || e.type === 'standard') && !e.merged).length;
+    assert.equal(added, 6, `${arm}: ${JSON.stringify(s.reps.map((x) => [x.side, x.result, +x.topT.toFixed(2)]))}`);
+    assert.equal(counted, 6, arm);
+  }
+});
+
+test('a side swap repair: left and right put back where they were a moment ago', () => {
+  const r = rng(5), a = poseAt('curl', 165, 60, r), b = poseAt('curl', 165, 60, r);
+  const swapped = { lm: swapLR(b.pose), w: swapLR(b.world) };
+  const fixed = unswap(swapped, a.pose, 1280, 720, 300);
+  for (const i of [11, 12, 13, 14, 15, 16]) assert.ok(Math.abs(fixed.lm[i].x - b.pose[i].x) < 1e-9 && Math.abs(fixed.lm[i].y - b.pose[i].y) < 1e-9, `landmark ${i} not put back`);
+  // Not swapped: left as it is.
+  const same = { lm: b.pose, w: b.world };
+  assert.equal(unswap(same, a.pose, 1280, 720, 300), same);
+});
+
+test('sameRep: the two sides of one rep (overlapping in time), not two reps one after the other', () => {
+  assert.ok(sameRep({ liftT: 1, startT: 0.9, topT: 2 }, { liftT: 1.1, startT: 1, topT: 2.1 }));
+  assert.ok(!sameRep({ liftT: 1, startT: 0.9, topT: 2 }, { liftT: 3, startT: 2.9, topT: 4 }));
+  // Tied sides (a bar): within half a second is the same rep, even if one side placed it early.
+  assert.ok(sameRep({ liftT: 1, startT: 0.9, topT: 1.6 }, { liftT: 2, startT: 1.9, topT: 2.6 }, 0.5));
+});

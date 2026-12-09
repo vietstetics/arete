@@ -46,6 +46,8 @@ export const DEFAULTS = {
   tolPct: 0.15,        // tolerance as a share of the locked range (≈19° on a full curl)
   unclearShare: 0.3,   // > this share of low-confidence frames → unclear
   maxGap: 0.5,         // seconds without a confident frame → unclear
+  twitchPct: 0.35,     // once the standard exists: a movement under this share of its range isn't a rep at all
+  restartGap: 1.0,     // seconds unseen at rest before the next reading starts afresh (longer: they may have moved off)
 };
 
 // Squat and bench measure height in body-length percent (§ height measures
@@ -67,6 +69,16 @@ export const HEIGHT_DEFAULTS = { minRange: 20, hysteresis: 10, tolFloor: 4 };
  *   that way, the standard is learnt again from those two and the short reps are judged again (never
  *   a counted rep made short). Once per set. The rep event that does it carries
  *   restandard: { standard, changed: [rep numbers now counted] }.
+ *   Also once per set: rep 1 much smaller than the two reps after it (a movement while getting set,
+ *   taken as rep 1, so every rep since easily passed it): the standard is learnt from those two and
+ *   every rep judged again (rep 1 is then usually short). `changed` lists the reps whose result changed.
+ * Judged only by what was seen: a rep the camera lost near its top (or whose start it never saw) is
+ *   unclear only if what was seen falls short of the standard; one seen reaching both ends counts.
+ *   That goes for reps before the standard too (a rep the camera partly lost can't set it): once rep 1
+ *   sets it, each earlier unclear rep whose seen part already reached both of its ends counts (what was
+ *   hidden could only have made it bigger; one over twice rep 1's size stays unclear). The standard
+ *   event then carries rejudged: [rep numbers].
+ * Every rep carries liftT: when it left the start (the value passed the turn threshold).
  */
 export function createRepCounter(opts = {}) {
   const o = { ...DEFAULTS, ...opts };
@@ -77,12 +89,34 @@ export function createRepCounter(opts = {}) {
   let repFrames = 0, repLow = 0, lastConfT = null, gap = 0, started = false, lastT = -Infinity;
   let given = null; // early: this lift's rep, already given at the Finish line
   let restandardised = false;
+  // liftT: when this lift left the start. startHidden: the start was found again after the camera lost
+  // the limb (it may have been further out than seen); repStartHidden: that, for the lift under way.
+  let liftT = 0, startHidden = false, repStartHidden = false;
+  // Stretches of this lift the camera lost the limb for (over 0.12 s): [value before, value after].
+  let gaps = [], lastConfV = NaN;
   // After a judged rep: was rep 1 the odd one out? (see `restandard` above)
   function review(ev) {
     if (restandardised || o.restandard === false || !standard || !ev || !ev.rep) return ev;
     const after = reps.filter((r) => !r.isStandard && r.result !== 'unclear');
     if (after.length < 2) return ev;
     const [a, b] = after.slice(-2);
+    // Rep 1 under half the size of both reps since, which agree with each other: it was a movement
+    // while getting set. Learn the standard from those two; rep 1 is judged against it (short reps since
+    // are judged again too, but a counted rep is never made short).
+    const first = [...reps].reverse().find((r) => r.isStandard), range = (r) => r.bottom - r.top;
+    if (first && range(a) >= 2 * range(first) && range(b) >= 2 * range(first)) {
+      const cand = { start: Math.min(a.bottom, b.bottom), finish: Math.max(a.top, b.top) };
+      const ct = Math.max(o.tolFloor, o.tolPct * (cand.start - cand.finish));
+      if (Math.abs(a.bottom - b.bottom) <= ct && Math.abs(a.top - b.top) <= ct) {
+        standard = cand; restandardised = true; first.isStandard = false;
+        const changed = [];
+        for (const r of reps) {
+          if (r.result === 'unclear' || (r.result === 'counted' && r !== first)) continue;
+          const was = r.result; Object.assign(r, judge(r.bottom, r.top)); if (r.result !== was) changed.push(r.n);
+        }
+        return { ...ev, restandard: { standard: { ...standard, tol: tol() }, changed } };
+      }
+    }
     for (const flag of ['shortStart', 'shortFinish']) {
       if (!(a.result === 'short' && b.result === 'short' && a[flag] && b[flag])) continue;
       if (after.filter((r) => r.result === 'short' && r[flag]).length * 2 <= after.length) continue;
@@ -93,16 +127,39 @@ export function createRepCounter(opts = {}) {
       for (const r of after) if (r.result === 'short') { Object.assign(r, judge(r.bottom, r.top, false)); if (r.result === 'counted') changed.push(r.n); }
       return { ...ev, restandard: { standard: { ...standard, tol: tol() }, changed } };
     }
+    // Rep 1 went further at one end than every rep since (two or more, agreeing with each other within
+    // the tolerance, one or more of them short of it there): rep 1 was the odd one out at that end (a
+    // deeper first curl than the camera will see again). That end of the standard moves to the middle of
+    // the reps since, and the short reps are judged again (a counted rep is never made short).
+    // Every rep since, unclear ones too: what the camera saw of one is how far it went at least, so one
+    // seen getting as far as rep 1 shows rep 1's reach wasn't odd (else a part-rep and one other rep,
+    // with the deep rep between them unclear, would pull the standard to the part-rep).
+    if (first) {
+      const later = reps.slice(reps.indexOf(first) + 1), since = later.filter((r) => r.result !== 'unclear');
+      for (const [flag, key, further] of [['shortFinish', 'top', (r) => r.top > first.top + tol() / 2], ['shortStart', 'bottom', (r) => r.bottom < first.bottom - tol() / 2]]) {
+        if (since.length < 2 || !since.some((r) => r[flag]) || !later.every(further)) continue;
+        const xs = since.map((r) => r[key]).sort((p, q) => p - q);
+        if (xs[xs.length - 1] - xs[0] > tol()) continue;
+        const mid = xs.length % 2 ? xs[xs.length >> 1] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2;
+        standard = key === 'top' ? { ...standard, finish: mid } : { ...standard, start: mid };
+        restandardised = true;
+        const changed = [];
+        for (const r of since) if (r.result === 'short') { Object.assign(r, judge(r.bottom, r.top, false)); if (r.result === 'counted') changed.push(r.n); }
+        return { ...ev, restandard: { standard: { ...standard, tol: tol() }, changed } };
+      }
+    }
     return ev;
   }
 
   const H = () => (standard ? Math.max(o.hysteresis * 0.75, o.hysteresisPct * (standard.start - standard.finish)) : o.hysteresis);
   const tol = () => (standard ? Math.max(o.tolFloor, o.tolPct * (standard.start - standard.finish)) : o.tolFloor);
 
-  function judge(bottom, top, unclear) {
-    if (unclear) return { result: 'unclear', shortStart: false, shortFinish: false };
+  // hiddenTop: the camera lost the limb for a while during the lift (its real top may not have been
+  // seen); hiddenStart: the start was found again after a gap. Short only by what was seen.
+  function judge(bottom, top, hiddenTop = false, hiddenStart = false) {
     const shortStart = bottom < standard.start - tol();
     const shortFinish = top > standard.finish + tol();
+    if ((shortFinish && hiddenTop) || (shortStart && hiddenStart)) return { result: 'unclear', shortStart: false, shortFinish: false };
     return { result: shortStart || shortFinish ? 'short' : 'counted', shortStart, shortFinish };
   }
 
@@ -112,18 +169,23 @@ export function createRepCounter(opts = {}) {
     if (!started) { lastConfT = t; started = true; }
     if (dir === 'flex') { repFrames++; if (!confident || !Number.isFinite(angle)) repLow++; }
     if (!confident || !Number.isFinite(angle)) { gap = Math.max(gap, t - (lastConfT ?? t)); return null; }
-    if (dir === 'flex') gap = Math.max(gap, t - lastConfT);
-    // Reacquiring at rest must not turn an unseen movement into a new rep.
-    if (dir === 'extend' && lastConfT !== null && t - lastConfT > o.maxGap) { peak = angle; peakT = t; }
-    lastConfT = t;
+    if (dir === 'flex') { gap = Math.max(gap, t - lastConfT); if (t - lastConfT > 0.12) gaps.push([lastConfV, angle]); }
+    // Reacquiring after a long while unseen must not turn whatever happened meanwhile into a rep. (A
+    // shorter loss is the same lift going on: seen at the start, then seen at the finish, it's a rep.)
+    // Either way, the next rep's start wasn't seen (see startHidden).
+    const found = lastConfT !== null && t - lastConfT > o.restartGap;
+    if (found && dir === 'extend') { peak = angle; peakT = t; startHidden = true; }
+    lastConfT = t; lastConfV = angle;
 
     if (peak === null) { peak = angle; peakT = t; return null; }
 
     if (dir === 'extend') {
-      if (angle > peak) { peak = angle; peakT = t; }
+      // Seen at (or past) the start: not hidden. (Not on the frame it was found again: that reading is
+      // where the start was put, so it can't show the limb got there.)
+      if (angle >= peak) { if (angle > peak) { peak = angle; peakT = t; } if (!found) startHidden = false; }
       else if (angle < peak - H()) {
         // Left the stretch: a lift has begun. The rep's Start is `peak`.
-        dir = 'flex'; trough = angle; troughT = t; repFrames = 1; repLow = 0; gap = 0;
+        dir = 'flex'; trough = angle; troughT = t; repFrames = 1; repLow = 0; gap = 0; liftT = t; repStartHidden = startHidden; gaps = [];
       }
       return null;
     }
@@ -135,7 +197,7 @@ export function createRepCounter(opts = {}) {
       if (given) { given.top = trough; given.topT = troughT; return null; }
       // Reached the standard's Finish: the rep is done as far as judging goes. Give it now.
       if (o.early && standard && trough <= standard.finish + tol() && peak - trough >= o.minRange) {
-        given = { n: reps.length + 1, bottom: peak, top: trough, startT: peakT, topT: troughT, ...judge(peak, trough, unclearNow()), isStandard: false };
+        given = { n: reps.length + 1, bottom: peak, top: trough, startT: peakT, liftT, topT: troughT, ...judge(peak, trough, false, repStartHidden), isStandard: false };
         reps.push(given);
         return review({ type: 'rep', rep: given });
       }
@@ -143,25 +205,37 @@ export function createRepCounter(opts = {}) {
     }
     if (angle <= trough + H()) return null;
 
-    // Turned back down: the rep's top was `trough`. Judge it now.
+    // Turned back down: the rep's top was `trough`. Judge it now. Its real top may have been missed if
+    // much of the lift went unseen, or the deepest point seen sits at the edge of a stretch the camera
+    // lost the limb for (it may have gone further in there).
     const bottom = peak, top = trough, startT = peakT;
     const unclear = unclearNow();
-    dir = 'extend'; peak = angle; peakT = t;
+    const topHidden = unclear || gaps.some(([a, b]) => Math.min(a, b) <= top + H() / 2);
+    dir = 'extend'; peak = angle; peakT = t; startHidden = found; // found again only now: the next start was out of sight
     if (given) { const rep = given; given = null; return { type: 'settled', rep }; }
     if (bottom - top < o.minRange) return null; // a twitch, not a rep
+    if (standard && bottom - top < o.twitchPct * (standard.start - standard.finish)) return null; // a fraction of a rep: a twitch too
 
     if (!standard) {
-      if (unclear) {
-        const rep = { n: reps.length + 1, bottom, top, startT, topT: troughT, result: 'unclear', shortStart: false, shortFinish: false, isStandard: false };
+      // Rep 1 sets the standard: only from a rep seen whole.
+      if (unclear || repStartHidden) {
+        const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, result: 'unclear', shortStart: false, shortFinish: false, isStandard: false };
         reps.push(rep);
         return { type: 'rep', rep };
       }
       standard = { start: bottom, finish: top };
-      const rep = { n: reps.length + 1, bottom, top, startT, topT: troughT, result: 'counted', shortStart: false, shortFinish: false, isStandard: true };
+      const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, result: 'counted', shortStart: false, shortFinish: false, isStandard: true };
+      // Reps before it the camera partly lost: judged now by what was seen of them. (Not one over twice
+      // its size: next to a rep 1 that small, it says more about rep 1 than about itself, as in review().)
+      const rejudged = [], span = standard.start - standard.finish;
+      for (const r of reps) {
+        const size = r.bottom - r.top;
+        if (r.result === 'unclear' && size >= o.twitchPct * span && size < 2 * span && judge(r.bottom, r.top).result === 'counted') { r.result = 'counted'; rejudged.push(r.n); }
+      }
       reps.push(rep);
-      return { type: 'standard', standard: { ...standard, tol: tol() }, rep };
+      return { type: 'standard', standard: { ...standard, tol: tol() }, rep, ...(rejudged.length ? { rejudged } : {}) };
     }
-    const rep = { n: reps.length + 1, bottom, top, startT, topT: troughT, ...judge(bottom, top, unclear), isStandard: false };
+    const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, ...judge(bottom, top, topHidden, repStartHidden), isStandard: false };
     reps.push(rep);
     return review({ type: 'rep', rep });
   }

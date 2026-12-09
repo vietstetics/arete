@@ -1,0 +1,224 @@
+// One set of one lift, frame by frame, exactly as the camera page runs it (and as
+// scripts/evaluate-trackers.mjs replays recorded clips through it, so what is measured on clips is
+// what happens live).
+//
+// Lifts done with arms or legs are followed one side at a time: a tracker and a rep counter for the
+// left side and another for the right, each with its own standard (its own rep 1). That counts every
+// way people do them: one arm (the resting arm never moves through a rep), alternating arms (each
+// arm's reps on its own), and both together (the two sides' reps happen at the same moment and are
+// merged into one). Following one side at a time, never switching between them, is what keeps the
+// resting arm's reading from ever being mistaken for a rep, and the moving arm's reps from being lost
+// when the tracker had picked the other one. Lifts measured on the whole body (pull-up, calf raise)
+// or both limbs at once (fly, hip abduction / adduction) have a single tracker.
+//
+// Counting starts with the first frame: someone who starts lifting the moment the camera finds them
+// still gets rep 1.
+//
+//   const s = createLiftSession('curl');
+//   const out = s.push(t, poses, worlds, vw, vh, hands);
+//   out.events: { type: 'standard' | 'rep' | 'update' | 'settled' | 'restandard' | 'rejudged' | 'restart', rep?, ... }
+//     standard: the set's first standard (merged: true when its rep was already shown, given by the other side);
+//     update: a rep both sides did, judged again with the other side's view of it;
+//     restandard / rejudged: reps judged again ({ changed, counted }: their numbers);
+//     restart: the count started again ({ why: 'switched' | 'remeasured' }).
+//   s.reps / s.summary() / s.standard / s.relock() / s.override(n, result), like a rep counter.
+
+import { LIFTS, createLiftTracker } from './liftTrackers.js';
+import { createRepCounter } from './repEngine.js';
+
+const RANK = { counted: 2, short: 1, unclear: 0 };
+const KEYS = ['result', 'isStandard', 'bottom', 'top', 'startT', 'liftT', 'topT', 'shortStart', 'shortFinish'];
+
+/**
+ * Two sides' reps are one rep done with both: their lifts overlap in time (or peak together). slack (s):
+ * for lifts where both sides are tied together (one bar, one machine), any two sides' reps within this
+ * of each other are the same rep (a side tracked badly can split a rep, or place it a little early).
+ */
+export function sameRep(a, b, slack = 0) {
+  const a0 = a.liftT ?? a.startT, b0 = b.liftT ?? b.startT;
+  if (Math.abs(a.topT - b.topT) <= 0.35) return true;
+  if (slack > 0 && Math.min(a.topT, b.topT) + slack >= Math.max(a0, b0)) return true;
+  const len = Math.min(a.topT - a0, b.topT - b0), ov = Math.min(a.topT, b.topT) - Math.max(a0, b0);
+  return len > 0 && ov / len >= 0.4;
+}
+
+export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter = 2, traceSecs = 120 } = {}) {
+  const def = LIFTS[lift];
+  if (!def) throw new Error(`Unknown lift: ${lift}`);
+  const sides = def.both === 'pair' ? [null] : ['L', 'R'];
+  // One-arm lifts done alternately, filmed side-on: the far arm is often scored as hidden. Its reading
+  // is still taken while the near arm rests (a copy of the near arm can't rest while it moves).
+  const make = (side) => createLiftTracker(lift, side ? { side, otherRest: def.both ? 0 : 25 } : {});
+  let chans, merged, std, lastSide, locked, act;
+  function reset() {
+    chans = sides.map((side) => ({ side, tr: make(side), rc: null, minRange: null, trace: [], m: null }));
+    merged = []; std = null; lastSide = null; locked = false; act = null;
+  }
+  reset();
+  const counterFor = (c) => {
+    const w = c.tr.counter;
+    c.rc = createRepCounter({ minRange: w.minRange, hysteresis: w.hysteresis, tolFloor: w.hysteresis / 2, tolPct, early });
+    c.minRange = w.minRange;
+  };
+  for (const c of chans) counterFor(c);
+
+  // A merged rep: what the page shows. It mirrors the side's rep that judged it best (a rep seen by
+  // both sides counts if either side saw it whole).
+  function sync(view) {
+    const best = view.parts.slice().sort((a, b) => RANK[b.rep.result] - RANK[a.rep.result])[0];
+    view.src = best.rep;
+    for (const k of KEYS) view[k] = best.rep[k];
+    view.side = best.side;
+    view.both = new Set(view.parts.map((p) => p.side)).size > 1;
+    return view;
+  }
+  const viewOf = (rep) => merged.find((v) => v.parts.some((p) => p.rep === rep));
+  // Both sides tied together (a bar, a machine): a side's reps within half a second of the other side's
+  // are the same rep. Sides that move on their own (one arm, alternate arms): only reps that overlap.
+  const slack = def.both === true ? 0.5 : 0;
+
+  function onEvent(c, ev, events) {
+    if (ev.type === 'finish') return;
+    if (ev.type === 'settled') {
+      const v = viewOf(ev.rep);
+      if (v) { const before = v.result; sync(v); events.push({ type: 'settled', rep: v, ...(v.result !== before ? { changed: true } : {}) }); }
+      return;
+    }
+    const rep = ev.rep;
+    if (!rep) return;
+    // The other side's rep at the same time: one rep, done with both.
+    const twin = sides.length > 1 ? merged.slice(-3).reverse().find((v) => v.parts.some((p) => p.side !== c.side && sameRep(p.rep, rep, slack)) && (slack > 0 || !v.parts.some((p) => p.side === c.side))) : null;
+    if (twin) {
+      twin.parts.push({ side: c.side, rep });
+      const before = twin.result; sync(twin);
+      // The set's first standard, set by a rep the other side had already given (it saw it only in part):
+      // the page is still told, on that rep.
+      if (ev.type === 'standard' && !std) { std = { side: c.side }; events.push({ type: 'standard', standard: ev.standard, rep: twin, merged: true }); }
+      else if (twin.result !== before) events.push({ type: 'update', rep: twin });
+    } else {
+      const v = sync({ n: merged.length + 1, parts: [{ side: c.side, rep }] });
+      merged.push(v);
+      lastSide = c.side;
+      if (ev.type === 'standard' && !std) { std = { side: c.side }; events.push({ type: 'standard', standard: ev.standard, rep: v }); }
+      else events.push({ type: 'rep', rep: v });
+    }
+    // The side learnt its standard again (rep 1 was the odd one out), or set it and judged the reps
+    // before it the camera had partly lost (rejudged): its reps were judged again.
+    if (ev.restandard || ev.rejudged) {
+      const changed = [];
+      for (const v of merged) { const before = v.result; sync(v); if (v.result !== before) changed.push(v.n); }
+      const counted = changed.filter((n) => merged[n - 1].result === 'counted');
+      if (ev.restandard) events.push({ type: 'restandard', standard: ev.restandard.standard, side: c.side, changed, counted });
+      else if (changed.length) events.push({ type: 'rejudged', side: c.side, changed, counted });
+    }
+  }
+
+  function push(t, poses, worlds, vw, vh, hands = null) {
+    const events = [];
+    let restart = null;
+    for (const c of chans) {
+      c.m = c.tr.push(t, poses, worlds, vw, vh, hands);
+      if (c.m.switched) restart = 'switched';
+      else if (c.tr.counter.minRange !== c.minRange) restart = restart || 'remeasured';
+    }
+    if (restart) {
+      // Someone else turned out to be the lifter, or the measure changed (the elbow went out of view,
+      // so it's the hand now): what was counted can't be judged on the new reading. Start again.
+      const had = merged.length > 0;
+      for (const c of chans) { counterFor(c); c.trace = []; }
+      merged = []; std = null; lastSide = null;
+      if (had) events.push({ type: 'restart', why: restart });
+    }
+    for (const c of chans) {
+      const m = c.m;
+      c.trace.push({ t, y: m.ok ? m.path : NaN });
+      while (c.trace.length > 2 && t - c.trace[0].t > traceSecs) c.trace.shift();
+      const ev = c.rc.push(t, m.ok ? m.value : NaN, m.ok);
+      if (ev) onEvent(c, ev, events);
+    }
+    // Two full reps fix the measure (elbow or hand) for the rest of the set: walking off at the end
+    // can't switch it and wipe the set. (Not after one: a movement while getting set can pass for rep 1.)
+    if (!locked && merged.filter((v) => v.result === 'counted').length >= lockAfter) { locked = true; for (const c of chans) c.tr.lock(); }
+    act = active();
+    const sc = shownChan(), lmc = chans.find((c) => c.m.lm);
+    return {
+      events, ok: chans.some((c) => c.m.ok),
+      // The reading and the standard to show (always the same side's), and the side lifting now with its
+      // moving point (for the live speed line: a change of side is a new line, never a jump).
+      value: sc && sc.m && sc.m.ok ? sc.m.value : NaN, standard: sc ? sc.rc.standard : null,
+      side: act ? act.side : null, path: act && act.m.ok ? act.m.path : NaN,
+      // The lifter's landmarks, to draw. Measured by the hand (filmed close), no body is followed: the
+      // biggest one in the picture is drawn.
+      lm: lmc ? lmc.m.lm : chans.some((c) => c.tr.mode === 'hand') ? biggest(poses) : null,
+      blocked: chans.some((c) => c.m.blocked), chans,
+    };
+  }
+  function biggest(poses) {
+    let best = null, bs = -1;
+    for (const p of poses || []) {
+      if (!p || p.length < 25) continue;
+      const s = Math.hypot(p[11].x - p[23].x, p[11].y - p[23].y) + Math.hypot(p[12].x - p[24].x, p[12].y - p[24].y);
+      if (s > bs) { bs = s; best = p; }
+    }
+    return best;
+  }
+
+  // The side doing the lifting now: the one furthest from its start along its own standard; before any
+  // standard, the side of the last rep, else whichever side is seen. Sides moving together (both arms on
+  // one bar) swap the lead back and forth by a hair: the side followed so far is kept unless another is
+  // clearly (15% of a rep) further along.
+  function active() {
+    let best = null, bp = -Infinity, keep = -Infinity;
+    for (const c of chans) {
+      const st = c.rc.standard;
+      if (!c.m || !c.m.ok || !st || !(st.start - st.finish > 0)) continue;
+      const p = (st.start - c.m.value) / (st.start - st.finish);
+      if (c === act) keep = p;
+      if (p > bp) { bp = p; best = c; }
+    }
+    if (best && act && best !== act && bp - keep < 0.15) best = act;
+    return best || chans.find((c) => c.side === lastSide && c.m && c.m.ok) || chans.find((c) => c.m && c.m.ok) || null;
+  }
+  // The side whose reading and standard are shown: the side lifting now if it has a standard, else the
+  // side that set the first standard (a side lifting its own first rep has nothing to be measured against).
+  function shownChan() {
+    if (act && act.rc.standard) return act;
+    return chans.find((c) => std && c.side === std.side && c.rc.standard) || chans.find((c) => c.rc.standard) || act;
+  }
+
+  return {
+    def,
+    push,
+    /** The first side's tracker: the lift's unit, measure (joints / palm / hand) and formatting. */
+    get tracker() { return chans[0].tr; },
+    /** Does any side need the hand model's landmarks (measured by the hand, or might be)? */
+    get needsHands() { return !!def.handPath || chans.some((c) => c.tr.mode !== 'joints'); },
+    get sides() { return sides; },
+    get reps() { return merged.slice(); },
+    summary() {
+      return {
+        counted: merged.filter((r) => r.result === 'counted').length,
+        short: merged.filter((r) => r.result === 'short').length,
+        unclear: merged.filter((r) => r.result === 'unclear').length,
+      };
+    },
+    /** The standard of the side lifting now (for the meter and the range shown), with its tolerance. */
+    get standard() { const c = shownChan(); return c ? c.rc.standard : null; },
+    /** Each side's standard: { L, R } (or { null } for one tracker). */
+    get standards() { return Object.fromEntries(chans.map((c) => [c.side, c.rc.standard])); },
+    /** The moving point's path of a rep's side, for its speed: [{ t, y }]. */
+    traceOf(rep) { const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0]; return c.trace; },
+    /** The reading now on the side shown (for the meter), on the same side as `standard`. */
+    get current() { const c = shownChan(); return c && c.m && c.m.ok ? c.m.value : NaN; },
+    relock() { for (const c of chans) c.rc.relock(); std = null; },
+    override(n, result) {
+      const v = merged.find((x) => x.n === n);
+      if (!v) return null;
+      for (const p of v.parts) p.rep.result = result;
+      v.result = result;
+      return v;
+    },
+    /** Start the set again (new trackers too). */
+    reset() { reset(); for (const c of chans) counterFor(c); },
+  };
+}
