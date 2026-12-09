@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F2F2F7">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="js/auth.js"></script>
+<title>Arete — Validation Lab</title>
+<!--
+  ARETE Validation Lab (developers only): the 30-day calibration project with the Vitruve. Plans and tracks
+  the protocol, starts lab recordings on the camera page (curl-lab.html?lab=…), takes the reference readings,
+  matches them to ARETE's reps, sends everything (rows and pose files to Supabase, videos to the laptop),
+  and shows the statistics. The data is read by Claude Code through the CLI (scripts/validation/cli.mjs,
+  VALIDATION_README.md). Access: a signed-in account listed in val_developers (supabase/validation.sql).
+-->
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--t1:#1C1C1E;--t2:#6E6E73;--t3:#8E8E93;--bd:rgba(60,60,67,.12);--wash:#F2F2F7;--gr:#248A3D;--gr-s:rgba(36,138,61,.12);--am:#9A6700;--am-s:rgba(176,125,40,.14);--re:#C4271D;--re-s:rgba(196,39,29,.10);--ac:#1F4FA6;--ac-s:#E8EEF9}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg)}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;color:var(--t1);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.shell{display:grid;grid-template-columns:1fr;max-width:1440px;margin:0 auto}
+nav{display:flex;gap:6px;overflow-x:auto;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 8px;position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--bd)}
+nav a{flex:none;height:32px;padding:0 12px;border-radius:16px;display:flex;align-items:center;font-size:13px;font-weight:500;color:var(--t2);text-decoration:none;border:1px solid var(--bd);background:var(--card)}
+nav a[aria-current="page"]{background:var(--t1);color:#fff;border-color:var(--t1)}
+nav .brand{border:0;background:none;color:var(--t1);font-weight:700;padding-left:0}
+main{padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 48px);min-width:0}
+@media (min-width:960px){.shell{grid-template-columns:240px minmax(0,1fr)}nav{flex-direction:column;height:100vh;padding:20px 12px;border-bottom:0;border-right:1px solid var(--bd);gap:2px}nav a{height:34px;border:0;background:none;border-radius:8px}nav a[aria-current="page"]{background:var(--card);color:var(--t1);border:1px solid var(--bd)}main{padding:24px 32px 64px}}
+h1{font-size:22px;font-weight:700;letter-spacing:-.02em;margin-bottom:4px}
+h2{font-size:16px;font-weight:600;margin:20px 0 8px}
+h3{font-size:14px;font-weight:600;margin:12px 0 6px}
+.sub{color:var(--t2);font-size:13px;margin-bottom:16px;max-width:70ch}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.kpi{background:var(--wash);border-radius:12px;padding:10px 12px}
+.kpi b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--t2)}
+.bar{height:8px;border-radius:8px;background:var(--wash);overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--ac)}
+.bar i.ok{background:var(--gr)}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--bd);vertical-align:top}
+th{font-weight:600;color:var(--t2);font-size:12px;border-top:0}
+td.n,th.n{text-align:right}
+.scroll{overflow-x:auto}
+.btn{height:38px;padding:0 14px;border-radius:10px;background:var(--wash);border:1px solid var(--bd);font-weight:500;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--t1)}
+.btn.p{background:var(--t1);color:#fff;border-color:var(--t1)}
+.btn.d{color:var(--re)}
+.btn:disabled{opacity:.45}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t2);font-weight:500}
+label.f input,label.f select,label.f textarea{height:40px;border-radius:10px;border:1px solid var(--bd);background:var(--card);padding:0 10px;font-size:15px;color:var(--t1)}
+label.f textarea{height:110px;padding:8px 10px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+label.c{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.form{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--wash);color:var(--t2)}
+.tag.gr{background:var(--gr-s);color:var(--gr)}.tag.am{background:var(--am-s);color:var(--am)}.tag.re{background:var(--re-s);color:var(--re)}.tag.ac{background:var(--ac-s);color:var(--ac)}
+.note{font-size:12.5px;color:var(--t2)}
+.msg{padding:10px 12px;border-radius:10px;background:var(--ac-s);color:var(--ac);font-size:13px;margin:10px 0}
+.msg.warn{background:var(--am-s);color:var(--am)}.msg.err{background:var(--re-s);color:var(--re)}.msg.ok{background:var(--gr-s);color:var(--gr)}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+svg.chart{width:100%;height:auto;display:block}
+svg.chart text{font-size:10px;fill:var(--t3);font-family:ui-monospace,Menlo,monospace}
+.vwrap{position:relative;background:#000;border-radius:12px;overflow:hidden}
+.vwrap video,.vwrap canvas{display:block;width:100%}
+.vwrap canvas{position:absolute;inset:0;height:100%;pointer-events:none}
+.tl{position:relative;height:28px;background:var(--wash);border-radius:8px;margin:8px 0;cursor:pointer}
+.tl i{position:absolute;top:4px;bottom:4px;border-radius:4px;background:var(--ac);opacity:.75}
+.tl i.short{background:var(--am)}.tl i.ecc{background:var(--t3);opacity:.35}
+.tl b{position:absolute;top:0;bottom:0;width:2px;background:var(--re)}
+.ref-in{width:84px;height:32px;border-radius:8px;border:1px solid var(--bd);padding:0 8px}
+select.sm{height:32px;border-radius:8px;border:1px solid var(--bd);background:var(--card);padding:0 6px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav id="nav" aria-label="Validation Lab">
+    <a class="brand" href="index.html">Arete</a>
+  </nav>
+  <main id="main"><p class="note">Loading the lab…</p></main>
+</div>
+<script type="module">
+import { createLabClient, signInPassword } from './features/validation/rest.js';
+import { setupProject, saveProjectConfig, addParticipant, deleteParticipant, loadLab } from './features/validation/labdb.js';
+import { defaultProject, protocolItems, progress, sessionCounts, newSessionId, comparable, PROJECT_ID, CONDITIONS, ORIENTATIONS, REFERENCE_DEVICES, DEVICE_QUANTITY, ATTACHMENTS, QUANTITIES } from './features/validation/protocol.js';
+import { parseBulk, parseCsv, suggestMatches, resolveMatches } from './features/validation/matching.js';
+import { uploadPackage, pendingParts, storagePath, BUCKET } from './features/validation/upload.js';
+import { savePackage, getPackage, listPackages, getBlob, putBlob, dropBlob, deletePackage, storageEstimate } from './features/validation/labStore.js';
+import { gunzipJson } from './features/validation/landmarks.js';
+import { indexDb, buildPairs, summarise, PAIR_COLUMNS, toCsv } from './features/validation/dataset.js';
+import { devKey } from './features/velocity/services/vbtSync.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fin = Number.isFinite;
+const f2 = (v) => (fin(v) ? v.toFixed(2) : '—'), f3 = (v) => (fin(v) ? v.toFixed(3) : '—'), pc = (v) => (fin(v) ? `${(100 * v).toFixed(1)}%` : '—');
+const SECTIONS = [['overview', 'Overview'], ['roadmap', 'Calibration roadmap'], ['record', 'Record a session'], ['participants', 'Participants'], ['exercises', 'Exercise database'], ['recordings', 'Recording library'], ['references', 'Reference measurements'], ['analytics', 'Measurement analytics'], ['benchmarks', 'Algorithm benchmarks'], ['regression', 'Regression tests'], ['data', 'Data management'], ['final', 'Independent final validation']];
+const SESSION_KEY = 'arete.lab.session';
+const st = { client: null, lab: null, project: null, packages: [], user: null, filters: {}, busy: false, msg: null };
+
+// ── Sign-in: the Arete account if signed in, else the lab's own form ─────────
+async function connect() {
+  const cfg = window.Auth?.CFG || {};
+  const url = localStorage.getItem('arete.lab.url') || cfg.url, anonKey = localStorage.getItem('arete.lab.key') || cfg.anonKey;
+  if (!url || !anonKey) return null;
+  let session = null;
+  try { const s = await window.Auth?.getSession?.(); if (s?.access_token) session = { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: (s.expires_at || 0) * 1000 }; } catch {}
+  if (!session) { try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch {} }
+  if (!session) return { url, anonKey, client: null };
+  const client = createLabClient({ url, anonKey, session, onSession: (s) => localStorage.setItem(SESSION_KEY, JSON.stringify(s)) });
+  try { if (await client.rpc('val_is_developer') !== true) return { url, anonKey, client: null, denied: true }; }
+  catch (e) { return { url, anonKey, client: null, error: /val_is_developer|Could not find|404/.test(e.message) ? 'The lab tables are not in Supabase yet: run supabase/validation.sql (VALIDATION_README.md).' : e.message }; }
+  return { url, anonKey, client };
+}
+function signInView(c) {
+  $('main').innerHTML = `<h1>Validation Lab</h1><p class="sub">For Arete developers only. Sign in with the account listed as the lab’s developer.</p>
+    ${c?.denied ? '<div class="msg err">This account is not a lab developer.</div>' : ''}${c?.error ? `<div class="msg err">${esc(c.error)}</div>` : ''}
+    <form class="card" id="si" style="max-width:420px"><div class="form" style="grid-template-columns:1fr">
+      <label class="f">Email<input id="si-e" type="email" autocomplete="username" required></label>
+      <label class="f">Password<input id="si-p" type="password" autocomplete="current-password" required></label></div>
+      <div class="acts"><button class="btn p" type="submit">Sign in</button></div><div id="si-m"></div></form>`;
+  $('si').onsubmit = async (e) => {
+    e.preventDefault();
+    try { const s = await signInPassword({ url: c.url, anonKey: c.anonKey, email: $('si-e').value.trim(), password: $('si-p').value }); localStorage.setItem(SESSION_KEY, JSON.stringify(s)); boot(); }
+    catch (err) { $('si-m').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+  };
+}
+
+// ── Loading ──────────────────────────────────────────────────────────────────
+async function refresh() {
+  st.packages = await listPackages().catch(() => []);
+  if (!st.client) return;
+  try {
+    st.lab = await loadLab(st.client);
+    if (!st.lab.project) { await setupProject(st.client); st.lab = await loadLab(st.client); }
+    st.project = { ...defaultProject(), ...(st.lab.project?.config || {}) };
+    st.online = true;
+  } catch (e) { st.online = false; st.msg = { kind: 'warn', text: `Offline or the lab can’t be reached (${e.message}). Recording still works: sets wait on this phone until sent.` }; st.project ||= defaultProject(); }
+}
+function counts(sessionId) {
+  const L = st.lab; if (!L) return { attempted: 0, measured: 0, rejected: 0, withReference: 0 };
+  return sessionCounts({ reps: L.reps.filter((r) => r.session_id === sessionId), references: L.references.filter((r) => r.session_id === sessionId), matches: L.matches.filter((m) => m.session_id === sessionId), annotations: L.annotations.filter((a) => a.session_id === sessionId) });
+}
+const exName = (k) => (st.project?.exercises || []).find((x) => x.key === k)?.name || k;
+const sealedOf = (id) => st.lab?.sealed.find((x) => x.session_id === id)?.sealed || 0;
+
+// ── Router ───────────────────────────────────────────────────────────────────
+function navHtml(cur) {
+  return `<a class="brand" href="index.html">Arete · Lab</a>` + SECTIONS.map(([k, n]) => `<a href="#${k}" ${cur === k ? 'aria-current="page"' : ''}>${esc(n)}</a>`).join('');
+}
+async function route() {
+  const h = location.hash.slice(1) || 'overview';
+  const [sec, arg] = h.split('/');
+  $('nav').innerHTML = navHtml(sec === 'session' ? 'recordings' : sec);
+  const view = VIEWS[sec] || VIEWS.overview;
+  const msg = st.msg ? `<div class="msg ${st.msg.kind || ''}">${esc(st.msg.text)}</div>` : '';
+  try { $('main').innerHTML = msg + (await view(arg)); await (AFTER[sec] || (() => {}))(arg); }
+  catch (e) { console.error(e); $('main').innerHTML = `${msg}<div class="msg err">${esc(e.message)}</div>`; }
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', route);
+const say = (text, kind = '') => { st.msg = { text, kind }; };
+
+// ── Overview ─────────────────────────────────────────────────────────────────
+function sessionsWithCounts() { return (st.lab?.sessions || []).map((s) => ({ ...s, counts: counts(s.id) })); }
+const VIEWS = {}, AFTER = {};
+VIEWS.overview = () => {
+  const p = st.project, prog = progress(p, sessionsWithCounts());
+  const pending = st.packages.filter((k) => pendingParts(k).length);
+  const runs = st.lab?.runs || [], last = runs[runs.length - 1];
+  const t = prog.total;
+  return `<h1>ARETE Validation Lab</h1><p class="sub">${esc(p.name)} — ${p.targetReps} reps over four weeks across ${p.exercises.length} exercises and ${p.participants.length} participants. Statistics compare only quantities both systems measure; the Vitruve is a reference with its own error, not ground truth.</p>
+  <div class="card"><div class="grid">
+    <div class="kpi"><b>${t.attempted}</b><span>reps attempted of ${prog.target}</span></div>
+    <div class="kpi"><b>${t.measured}</b><span>measured by ARETE</span></div>
+    <div class="kpi"><b>${t.rejected}</b><span>rejected (no usable speed)</span></div>
+    <div class="kpi"><b>${t.withReference}</b><span>with a reference reading</span></div>
+    <div class="kpi"><b>${pending.length}</b><span>recordings waiting to send</span></div></div>
+    <div class="bar"><i style="width:${Math.min(100, (100 * t.attempted) / Math.max(1, prog.target))}%"></i></div></div>
+  <h2>Weeks</h2><div class="card">${p.weeks.map((w) => { const b = prog.byWeek[w.week] || { attempted: 0, withReference: 0 }; return `<div style="margin-bottom:10px"><b>Week ${w.week}</b> <span class="note">${esc(w.focus)}</span><div class="bar"><i style="width:${Math.min(100, (100 * b.attempted) / w.reps)}%"></i></div><span class="note">${b.attempted}/${w.reps} attempted · ${b.withReference} paired</span></div>`; }).join('')}</div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <div class="card"><h3>By participant</h3>${table(['Participant', 'Attempted', 'Paired'], Object.entries(prog.byParticipant).map(([k, v]) => [k, v.attempted, v.withReference]), [1, 2])}</div>
+  <div class="card"><h3>By exercise</h3>${table(['Exercise', 'Attempted', 'Paired'], Object.entries(prog.byExercise).map(([k, v]) => [exName(k), v.attempted, v.withReference]), [1, 2])}</div></div>
+  <h2>Latest benchmark</h2><div class="card">${last ? `<b>${esc(last.id)}</b> <span class="note">${esc(last.partition)} · ${esc(last.algorithm_version)} · ${new Date(last.created_at).toLocaleString()}</span>${kpiStats(last.summary)}` : '<p class="note">No benchmark yet. On the laptop: <span class="mono">npm run validation:benchmark</span></p>'}</div>
+  <div class="acts"><a class="btn p" href="#record">Record a session</a><a class="btn" href="#recordings">Recording library</a></div>`;
+};
+function kpiStats(s) {
+  const a = s?.agreement || {}, d = s?.detection || {};
+  return `<div class="grid" style="margin-top:10px"><div class="kpi"><b>${a.n ?? 0}</b><span>pairs</span></div><div class="kpi"><b>${f3(a.mae)}</b><span>MAE m/s</span></div><div class="kpi"><b>${f3(a.rmse)}</b><span>RMSE m/s</span></div><div class="kpi"><b>${f3(a.bias)}</b><span>bias m/s</span></div><div class="kpi"><b>${pc(d.precision)}</b><span>precision</span></div><div class="kpi"><b>${pc(d.recall)}</b><span>recall</span></div><div class="kpi"><b>${pc(d.coverage)}</b><span>coverage</span></div></div>`;
+}
+function table(head, rows, numCols = []) {
+  if (!rows.length) return '<p class="note">Nothing yet.</p>';
+  return `<div class="scroll"><table><thead><tr>${head.map((h, i) => `<th class="${numCols.includes(i) ? 'n' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${numCols.includes(i) ? 'n' : ''}">${c && c.html ? c.html : esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+const H = (html) => ({ html });
+
+// ── Roadmap (editable) ───────────────────────────────────────────────────────
+VIEWS.roadmap = () => {
+  const p = st.project, prog = progress(p, sessionsWithCounts());
+  const left = prog.remaining;
+  return `<h1>Calibration roadmap</h1><p class="sub">Every protocol line and what is still to record. Edit the numbers and press Save: the plan, targets and remaining reps update for everyone.</p>
+  <div class="card"><h3>Plan</h3><div class="form">
+    <label class="f">Total target reps<input id="rm-total" type="number" min="0" value="${p.targetReps}"></label>
+    <label class="f">Week 3 reps per exercise<input id="rm-w3" type="number" min="0" value="${p.week3RepsPerExercise}"></label>
+    <label class="f">Week 4 reps per exercise<input id="rm-w4" type="number" min="0" value="${p.week4RepsPerExercise}"></label>
+    <label class="f">Pairs needed for a verdict<input id="rm-min" type="number" min="1" value="${p.minPairs}"></label></div>
+    <h3>Personal calibration (weeks 1–2, per exercise)</h3><div class="form">${p.personal.map((s, i) => `<label class="f">${esc(s.condition)}<input data-pi="${i}" type="number" min="0" value="${s.reps}"></label>`).join('')}</div>
+    <h3>Targets (provisional engineering targets)</h3><div class="form">${Object.entries(p.targets.initial).map(([k, v]) => `<label class="f">${esc(k)} (initial)<input data-ti="${k}" type="number" step="any" value="${v ?? ''}"></label>`).join('')}</div>
+    <div class="acts"><button class="btn p" id="rm-save">Save the plan</button></div></div>
+  <h2>Still to record (${left.reduce((a, r) => a + r.need, 0)} reps)</h2><div class="card">${table(['Week', 'Participant', 'Exercise', 'Condition', 'Done', 'Still needed', ''], left.map((r) => [r.week, r.participant, exName(r.exercise), r.condition, r.have, r.need, H(`<a class="btn" href="#record" data-go='${esc(JSON.stringify({ participant: r.participant, exercise: r.exercise, condition: r.condition }))}'>Record</a>`)]), [0, 4, 5])}</div>`;
+};
+AFTER.roadmap = () => {
+  $('rm-save').onclick = async () => {
+    const p = structuredClone(st.project);
+    p.targetReps = +$('rm-total').value; p.week3RepsPerExercise = +$('rm-w3').value; p.week4RepsPerExercise = +$('rm-w4').value; p.minPairs = Math.max(1, +$('rm-min').value);
+    document.querySelectorAll('[data-pi]').forEach((el) => { p.personal[+el.dataset.pi].reps = Math.max(0, +el.value); });
+    document.querySelectorAll('[data-ti]').forEach((el) => { p.targets.initial[el.dataset.ti] = el.value === '' ? null : +el.value; });
+    await saveProjectConfig(st.client, p); await refresh(); say('Plan saved.', 'ok'); route();
+  };
+  document.querySelectorAll('[data-go]').forEach((a) => { a.onclick = () => { sessionStorage.setItem('arete.lab.prefill', a.dataset.go); }; });
+};
+
+// ── Record a session ─────────────────────────────────────────────────────────
+const LAST = 'arete.lab.lastForm';
+VIEWS.record = () => {
+  const p = st.project, parts = st.lab?.participants || [];
+  let pre = {}; try { pre = { ...JSON.parse(localStorage.getItem(LAST) || '{}'), ...JSON.parse(sessionStorage.getItem('arete.lab.prefill') || '{}') }; } catch {}
+  sessionStorage.removeItem('arete.lab.prefill');
+  const opt = (list, cur) => list.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(cur ?? '') ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  if (!parts.length) return `<h1>Record a session</h1><div class="msg warn">Add a participant (with their recording consent) first.</div><a class="btn p" href="#participants">Participants</a>`;
+  return `<h1>Record a session</h1><p class="sub">Fill this in, then press Start: the camera opens in lab mode. Start lifting whenever you like: no need to stand still first. Afterwards you come back here for the reference readings.</p>
+  <form class="card" id="rec"><div class="form">
+    <label class="f">Participant<select id="r-who">${opt(parts.map((x) => [x.code, `${x.code} · ${x.partition}`]), pre.participant)}</select></label>
+    <label class="f">Exercise<select id="r-ex">${opt(p.exercises.filter((x) => x.active !== false).map((x) => [x.key, x.name]), pre.exercise)}</select></label>
+    <label class="f">Variation<input id="r-var" value="${esc(pre.variation || '')}" placeholder="e.g. close grip"></label>
+    <label class="f">Set number<input id="r-set" type="number" min="1" value="${esc(pre.set || 1)}"></label>
+    <label class="f">Weight<input id="r-load" type="number" step="0.5" min="0" value="${esc(pre.load || '')}" required></label>
+    <label class="f">Unit<select id="r-unit">${opt([['kg', 'kg'], ['lb', 'lb'], ['level', 'machine level']], pre.unit || 'kg')}</select></label>
+    <label class="f">Target reps<input id="r-target" type="number" min="1" value="${esc(pre.target || 10)}"></label>
+    <label class="f">Test condition<select id="r-cond">${opt(CONDITIONS.map((c) => [c, c]), pre.condition || 'moderate')}</select></label>
+    <label class="f">Camera distance (m)<input id="r-dist" type="number" step="0.1" min="0" value="${esc(pre.dist || 2.5)}"></label>
+    <label class="f">Camera angle (° from side-on)<input id="r-angle" type="number" step="5" min="0" max="180" value="${esc(pre.angle ?? 0)}"></label>
+    <label class="f">Camera height (m)<input id="r-height" type="number" step="0.05" min="0" value="${esc(pre.camHeight || 1.0)}"></label>
+    <label class="f">Lens<select id="r-lens">${opt([['1x', '1×'], ['0.5x', '0.5× ultra-wide']], pre.lens || '1x')}</select></label>
+    <label class="f">Body orientation<select id="r-orient">${opt(ORIENTATIONS.map((o) => [o, o]), pre.orient)}</select></label>
+    <label class="f">Lighting<select id="r-light">${opt([['gym-normal', 'normal gym'], ['bright', 'bright'], ['dim', 'dim'], ['backlit', 'backlit (window behind)']], pre.light || 'gym-normal')}</select></label>
+    <label class="f">Reference device<select id="r-dev">${opt(REFERENCE_DEVICES.map((d) => [d, d]), pre.device || 'vitruve')}</select></label>
+    <label class="f">Reference model<input id="r-model" value="${esc(pre.model || 'Vitruve')}"></label>
+    <label class="f">Attached to<select id="r-att">${opt(Object.keys(ATTACHMENTS).map((a) => [a, a]), pre.attachment || 'bar')}</select></label>
+    <label class="f">Reference measures<select id="r-q">${opt(Object.entries(QUANTITIES).map(([k, v]) => [k, v]), pre.quantity || 'cable-extension-velocity')}</select></label>
+    <label class="f">Calibration method<select id="r-cal">${opt([['plate-diameter', 'plate diameter'], ['height-proportions', 'lifter height'], ['tap-distance', 'two taps + distance'], ['none', 'none']], pre.cal || 'plate-diameter')}</select></label>
+    <label class="f">Lifter height (cm)<input id="r-hcm" type="number" min="120" max="230" value="${esc(pre.hcm || '')}" placeholder="for body lifts"></label>
+  </div>
+  <label class="c" style="margin-top:10px"><input type="checkbox" id="r-aligned" ${pre.aligned !== false ? 'checked' : ''}> The reference cable runs along the movement (base right under the bar or handle; straight up for vertical lifts)</label>
+  <label class="f" style="margin-top:10px">Notes<input id="r-notes" value="" placeholder="anything unusual"></label>
+  <div class="acts"><button class="btn p" type="submit">Start recording</button></div><p class="note" style="margin-top:8px">Film 1080p at 60 fps. The video stays on this phone until it is sent to the laptop over home Wi-Fi.</p></form>`;
+};
+AFTER.record = () => {
+  const ex = () => st.project.exercises.find((x) => x.key === $('r-ex').value);
+  const syncEx = () => { const x = ex(); if (!x) return; if (x.orientation) $('r-orient').value = x.orientation; $('r-cal').value = x.method === 'plate' ? 'plate-diameter' : 'height-proportions'; $('r-att').value = x.point === 'bar' ? 'bar' : $('r-att').value === 'bar' ? 'dumbbell' : $('r-att').value; };
+  if (!$('rec')) return;
+  $('r-ex').onchange = syncEx;
+  $('r-who').onchange = () => { const p = st.lab.participants.find((x) => x.code === $('r-who').value); if (p?.height_cm) $('r-hcm').value = p.height_cm; };
+  $('r-who').onchange();
+  $('rec').onsubmit = async (e) => {
+    e.preventDefault();
+    const x = ex(), id = newSessionId();
+    const form = { participant: $('r-who').value, exercise: x.key, variation: $('r-var').value, set: +$('r-set').value, load: +$('r-load').value, unit: $('r-unit').value, target: +$('r-target').value, condition: $('r-cond').value, dist: +$('r-dist').value, angle: +$('r-angle').value, camHeight: +$('r-height').value, lens: $('r-lens').value, orient: $('r-orient').value, light: $('r-light').value, device: $('r-dev').value, model: $('r-model').value, attachment: $('r-att').value, quantity: $('r-q').value, cal: $('r-cal').value, hcm: +$('r-hcm').value || null, aligned: $('r-aligned').checked };
+    localStorage.setItem(LAST, JSON.stringify(form));
+    const item = protocolItems(st.project).find((it) => it.exercise === x.key && it.condition === form.condition && (!it.participant || it.participant === form.participant));
+    const pkg = { id, createdAt: Date.now(), sent: {}, live: [], references: [], matches: [], annotations: [], files: {},
+      session: { project_id: PROJECT_ID, participant_code: form.participant, exercise_key: x.key, variation: form.variation || null, protocol_item_id: item ? item.id.slice(0, 120) : null, condition: form.condition, set_number: form.set, load: form.load, load_unit: form.unit, target_reps: form.target,
+        camera: { distance_m: form.dist, angle_deg: form.angle, height_m: form.camHeight, lens: form.lens }, body_orientation: form.orient, lighting: form.light,
+        reference: { device: form.device, model: form.model, attachment: form.attachment, cableAligned: form.aligned, quantity: form.quantity }, quantity: x.quantity, calibration_method: form.cal,
+        calibration: { heightCm: form.hcm }, notes: $('r-notes').value || null, fps_requested: 60, status: 'draft' } };
+    await savePackage(pkg);
+    location.href = `curl-lab.html?ex=${encodeURIComponent(x.cameraEx)}&lab=${id}${form.lens === '0.5x' ? '&lens=0.5x' : ''}`;
+  };
+};
+
+// ── Participants ─────────────────────────────────────────────────────────────
+VIEWS.participants = () => {
+  const ps = st.lab?.participants || [];
+  return `<h1>Participants</h1><p class="sub">Pseudonymous codes only (P01, P02…): never names. Recording consent is required before anyone is filmed. Week 4’s two participants are the independent final test.</p>
+  <div class="card">${table(['Code', 'Partition', 'Joined', 'Height', 'Consent', 'Keep until', 'Sessions', ''], ps.map((p) => [p.code, p.partition, `week ${p.week_joined ?? '—'}`, p.height_cm ? `${p.height_cm} cm` : '—', `${new Date(p.consent_at).toLocaleDateString()} (${p.consent_version})`, p.retention_until || '—', (st.lab.sessions.filter((s) => s.participant_code === p.code)).length, H(`<button class="btn d" data-del="${esc(p.code)}">Delete data</button>`)]), [6])}</div>
+  <form class="card" id="pf"><h3>Add a participant</h3><div class="form">
+    <label class="f">Code<input id="p-code" placeholder="P02" pattern="P[0-9]{2,3}" required></label>
+    <label class="f">Partition<select id="p-part"><option value="development">development (tuning)</option><option value="validation">validation (model selection)</option><option value="final">final test (unseen)</option><option value="mixed">mixed (sessions split by hash)</option></select></label>
+    <label class="f">Week joined<input id="p-week" type="number" min="1" max="8" value="3"></label>
+    <label class="f">Height (cm)<input id="p-h" type="number" min="100" max="250"></label>
+    <label class="f">Keep recordings until<input id="p-ret" type="date"></label></div>
+    <label class="c" style="margin-top:10px"><input type="checkbox" id="p-consent" required> They agreed to be filmed and for the recordings to be used to develop ARETE (consent form v1).</label>
+    <div class="acts"><button class="btn p" type="submit">Add</button></div></form>`;
+};
+AFTER.participants = () => {
+  $('pf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await addParticipant(st.client, { code: $('p-code').value.trim().toUpperCase(), partition: $('p-part').value, weekJoined: +$('p-week').value, heightCm: +$('p-h').value || null, retentionUntil: $('p-ret').value || null, consent: $('p-consent').checked ? { at: new Date().toISOString(), version: 'lab-consent-v1' } : null }); await refresh(); say('Participant added.', 'ok'); }
+    catch (err) { say(err.message, 'err'); }
+    route();
+  };
+  document.querySelectorAll('[data-del]').forEach((b) => { b.onclick = async () => {
+    const code = b.dataset.del;
+    if (prompt(`Delete every recording, reading and result of ${code}? Type ${code} to confirm.`) !== code) return;
+    const r = await deleteParticipant(st.client, code); await refresh();
+    say(`Deleted ${r.sessions} sessions of ${code}.${r.laptopVideos.length ? ` On the laptop, also delete: ${r.laptopVideos.join(', ')}` : ''}`, 'ok'); route();
+  }; });
+};
+
+// ── Exercise database ────────────────────────────────────────────────────────
+VIEWS.exercises = () => `<h1>Exercise database</h1><p class="sub">What ARETE follows for each exercise and which physical quantity it is compared on. Agreement is only calculated when the reference measures a comparable quantity.</p>
+  <div class="card">${table(['Exercise', 'Week', 'Camera page', 'Method', 'ARETE follows', 'Compared on', 'Active'], st.project.exercises.map((x, i) => [x.name, x.week, `${x.cameraPage} ?ex=${x.cameraEx}`, x.method, x.point, QUANTITIES[x.quantity] || x.quantity, H(`<input type="checkbox" data-act="${i}" ${x.active !== false ? 'checked' : ''}>`)]), [1])}</div>`;
+AFTER.exercises = () => { document.querySelectorAll('[data-act]').forEach((c) => { c.onchange = async () => { const p = structuredClone(st.project); p.exercises[+c.dataset.act].active = c.checked; await saveProjectConfig(st.client, p); await refresh(); }; }); };
+
+// ── Recording library ────────────────────────────────────────────────────────
+VIEWS.recordings = async () => {
+  const local = st.packages, remote = st.lab?.sessions || [];
+  const ids = [...new Set([...local.map((p) => p.id), ...remote.map((s) => s.id)])];
+  const rows = ids.map((id) => {
+    const pk = local.find((p) => p.id === id), rs = remote.find((s) => s.id === id), s = rs || pk?.session || {};
+    const pend = pk ? pendingParts(pk) : [];
+    const c = rs ? counts(id) : null, part = st.lab?.partitions?.[id];
+    const state = !rs ? H('<span class="tag am">on this phone only</span>') : pend.length ? H(`<span class="tag am">waiting: ${esc(pend.join(', '))}</span>`) : H('<span class="tag gr">sent</span>');
+    return [H(`<a href="#session/${esc(id)}">${esc(id)}</a>`), s.participant_code || '—', exName(s.exercise_key), s.condition || '—', part || '—', c ? `${c.measured}/${c.attempted}` : `${(pk?.live || []).filter((r) => r.classification === 'counted').length}`, c ? c.withReference : (pk?.references || []).length, state];
+  });
+  const est = await storageEstimate();
+  return `<h1>Recording library</h1><p class="sub">Every lab recording, on this phone and in the lab. A recording is sent in parts: the session and ARETE’s reps, the pose points, the readings, and the video (home Wi-Fi only).</p>
+  <div class="acts" style="margin:0 0 12px"><button class="btn p" id="send-all">Send everything waiting</button>${est ? `<span class="note" style="align-self:center">Phone storage used: ${(est.usage / 1e9).toFixed(2)} of ${(est.quota / 1e9).toFixed(1)} GB</span>` : ''}</div><div id="send-msg"></div>
+  <div class="card">${table(['Session', 'Who', 'Exercise', 'Condition', 'Partition', 'Measured / attempted', 'Paired', 'State'], rows, [5, 6])}</div>`;
+};
+AFTER.recordings = () => { $('send-all').onclick = () => sendAll(); };
+async function sendVideo(blob, meta) {
+  const key = await devKey(); if (!key) return null;
+  return new Promise((ok) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `/__dev/lab-video?session=${encodeURIComponent(meta.session)}&sha=${meta.sha256}&ext=${meta.ext}`);
+    x.setRequestHeader('X-Dev-Key', key);
+    x.upload.onprogress = (e) => { const m = $('send-msg'); if (m && e.lengthComputable) m.innerHTML = `<div class="msg">Sending the video of ${esc(meta.session)} to the laptop: ${Math.round((100 * e.loaded) / e.total)}%</div>`; };
+    x.onload = () => { try { ok(x.status === 200 ? JSON.parse(x.responseText) : { ok: false }); } catch { ok({ ok: false }); } };
+    x.onerror = () => ok(null);
+    x.send(blob);
+  });
+}
+async function sendOne(pkg, onStep = () => {}) {
+  const blobs = {};
+  for (const k of ['landmarks', 'trace', 'video']) { const b = await getBlob(pkg.id, k).catch(() => null); if (b) blobs[k] = b; }
+  try { pkg.sent = await uploadPackage(st.client, pkg, { blobs, sendVideo, onStep }); }
+  catch (e) { if (e.pending) { pkg.sent = { ...(pkg.sent || {}), ...(e.sent || {}) }; } throw e; }
+  finally { await savePackage(pkg); }
+  if (pkg.sent.video && blobs.video) await dropBlob(pkg.id, 'video');   // the laptop checked its checksum: free the phone
+  return pkg.sent;
+}
+async function sendAll() {
+  const m = $('send-msg'); let ok = 0, wait = 0, bad = [];
+  for (const pkg of await listPackages()) {
+    if (!pendingParts(pkg).length || pkg.session?.status === 'draft') continue;
+    try { await sendOne(pkg, (step) => { if (m) m.innerHTML = `<div class="msg">${esc(pkg.id)}: sending ${esc(step)}…</div>`; }); ok++; }
+    catch (e) { if (/laptop/.test(e.message)) wait++; else bad.push(`${pkg.id}: ${e.message}`); }
+  }
+  await refresh();
+  say(`${ok} recordings sent completely.${wait ? ` ${wait} videos wait for the laptop (home Wi-Fi, npm run dev).` : ''}${bad.length ? ` Failed: ${bad.join('; ')}` : ''}`, bad.length ? 'err' : 'ok');
+  route();
+}
+
+// ── One recording: review, reference entry, matching, annotations ────────────
+async function sessionData(id) {
+  const pkg = await getPackage(id).catch(() => null);
+  const rs = st.lab?.sessions.find((s) => s.id === id) || null;
+  const remoteReps = (st.lab?.reps || []).filter((r) => r.session_id === id);
+  const live = pkg?.live?.length ? pkg.live : remoteReps;
+  const references = pkg?.references?.length ? pkg.references : (st.lab?.references || []).filter((r) => r.session_id === id);
+  const matches = pkg?.matches?.length ? pkg.matches : (st.lab?.matches || []).filter((m) => m.session_id === id);
+  const annotations = pkg?.annotations?.length ? pkg.annotations : (st.lab?.annotations || []).filter((a) => a.session_id === id);
+  return { pkg, session: rs || pkg?.session || null, live, references, matches, annotations, sealed: sealedOf(id), partition: st.lab?.partitions?.[id] || null };
+}
+VIEWS.session = async (id) => {
+  const d = await sessionData(id);
+  if (!d.session) return `<div class="msg err">Recording ${esc(id)} isn’t on this phone or in the lab.</div>`;
+  const s = d.session, counted = d.live.filter((r) => r.classification === 'counted');
+  const final = d.partition === 'final' || st.lab?.participants.find((p) => p.code === s.participant_code)?.partition === 'final';
+  const cmp = comparable({ areteQuantity: st.project.exercises.find((x) => x.key === s.exercise_key)?.method === 'plate' ? 'vertical-resistance-velocity' : 'landmark-velocity', areteP: st.project.exercises.find((x) => x.key === s.exercise_key)?.point, reference: s.reference || {} });
+  const refRows = d.references.slice().sort((a, b) => a.ref_index - b.ref_index);
+  const matchOf = (ref) => d.matches.find((m) => m.reference_id === ref.id);
+  const repOpts = (cur) => `<option value="">missed by ARETE</option>` + d.live.map((r) => `<option value="${esc(r.id)}" ${cur === r.id ? 'selected' : ''}>ARETE rep ${r.rep_index + 1} (${r.classification}${fin(r.mcv) ? `, ${r.mcv.toFixed(2)}` : ''})</option>`).join('');
+  const matchedIds = new Set(d.matches.map((m) => m.rep_id).filter(Boolean));
+  const falseReps = d.annotations.filter((a) => a.kind === 'false-rep').map((a) => a.rep_id);
+  return `<h1>${esc(exName(s.exercise_key))} · ${esc(s.participant_code)} · ${esc(s.condition)}</h1>
+  <p class="sub mono">${esc(id)} · ${esc(d.partition || 'partition set by the lab')} · ${esc(s.load ?? '')} ${esc(s.load_unit || '')} · camera ${esc(s.camera?.distance_m ?? '—')} m, ${esc(s.camera?.angle_deg ?? '—')}°, ${esc(s.camera?.height_m ?? '—')} m high · ${esc(s.body_orientation || '')} · fps ${esc(s.fps_effective ?? '—')} (asked ${esc(s.fps_requested ?? '—')}) · ${esc(s.frames ?? '—')} frames, ${esc(s.dropped_frames ?? 0)} dropped · algorithm ${esc(s.algorithm_version || '—')}</p>
+  ${d.pkg?.viewNote ? `<div class="msg warn">${esc(d.pkg.viewNote)}</div>` : ''}
+  ${!cmp.ok ? `<div class="msg warn">ARETE’s live speed for this exercise isn’t the same quantity as the reference (${esc(cmp.why)}). The readings are still kept: replays on the laptop compare a matching quantity.</div>` : ''}
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start">
+  <div class="card"><h3>Video and tracking</h3><div class="vwrap" id="vw"><video id="vid" controls playsinline muted></video><canvas id="ov"></canvas></div><p class="note" id="vnote"></p>
+    <div class="tl" id="tl" title="Concentric phases (blue: counted, amber: short), lowering in grey. Click to seek."></div>
+    <svg class="chart" id="traj" viewBox="0 0 600 160"></svg><p class="note">Hand or bar height (raw, from the pose points), with each rep’s concentric phase shaded.</svg></p></div>
+  <div class="card"><h3>ARETE’s reps (original, never overwritten)</h3>${table(['#', 'Result', 'Speed', 'ROM', 'Concentric', 'View', 'Window (s)', ''], d.live.map((r) => [r.rep_index + 1, r.classification + (r.rejection_reason ? ` (${r.rejection_reason})` : ''), r.units === 'm/s' ? f2(r.mcv) : `${f2(r.mcv)} rel.`, fin(r.rom_m) ? `${(100 * r.rom_m).toFixed(0)} cm` : '—', fin(r.con_dur) ? `${Math.round(r.con_dur * 1000)} ms` : '—', fin(r.view_score) ? r.view_score.toFixed(2) : '—', `${f2(r.con_start)}–${f2(r.con_end)}`, H(`<button class="btn" data-seek="${r.con_start ?? 0}">▶</button>${!matchedIds.has(r.id) && refRows.length ? ` <label class="c"><input type="checkbox" data-false="${esc(r.id)}" ${falseReps.includes(r.id) ? 'checked' : ''}> not a real rep</label>` : ''}`)]), [0, 2])}</div></div>
+  <div class="card"><h3>Reference readings${final ? ' <span class="tag re">final test: sealed once sent</span>' : ''}</h3>
+    ${d.sealed ? `<div class="msg">${d.sealed} reference readings are sealed for the final test: they can’t be shown or changed.</div>` : ''}
+    <p class="note">${esc(s.reference?.model || s.reference?.device || 'Reference')} on the ${esc(s.reference?.attachment || '—')}, measuring ${esc(QUANTITIES[s.reference?.quantity] || s.reference?.quantity || '—')}. The reference’s rep numbers don’t have to match ARETE’s: pick the ARETE rep each reading belongs to.</p>
+    <label class="f">Type or paste readings (one rep per line: speed m/s, optional ROM cm; "x" for a rep the device missed)<textarea id="bulk" placeholder="0.62, 48&#10;0.60, 47&#10;0.57">${esc(refRows.map((r) => `${r.mcv ?? 'x'}${fin(r.rom_m) ? `, ${Math.round(r.rom_m * 100)}` : ''}`).join('\n'))}</textarea></label>
+    <div class="acts"><button class="btn" id="apply-bulk">Read these and suggest matches</button><label class="btn" style="position:relative">Import CSV<input type="file" id="csv" accept=".csv,text/csv" style="position:absolute;inset:0;opacity:0"></label></div>
+    <div id="ref-table" style="margin-top:12px">${refRows.length ? table(['Ref #', 'Speed', 'Peak', 'ROM', 'ARETE rep', 'Difference'], refRows.map((r) => { const m = matchOf(r), rep = d.live.find((x) => x.id === m?.rep_id); return [r.ref_index + 1, f2(r.mcv), f2(r.pcv), fin(r.rom_m) ? `${(100 * r.rom_m).toFixed(0)} cm` : '—', H(`<select class="sm" data-ref="${esc(r.id)}">${repOpts(m?.rep_id)}</select>`), rep && fin(rep.mcv) && fin(r.mcv) && rep.units === 'm/s' ? `${(rep.mcv - r.mcv >= 0 ? '+' : '')}${(rep.mcv - r.mcv).toFixed(3)}` : '—']; }), [0, 1, 2, 5]) : '<p class="note">No readings yet.</p>'}</div>
+  </div>
+  <div class="card"><h3>Corrections and notes <span class="note">(kept apart from ARETE’s results)</span></h3>
+    ${table(['Kind', 'Time (s)', 'Note', ''], d.annotations.filter((a) => a.kind !== 'false-rep').map((a, i) => [a.kind, fin(a.t_start) ? `${a.t_start.toFixed(2)}${fin(a.t_end) ? `–${a.t_end.toFixed(2)}` : ''}` : '—', a.note || '', H(`<button class="btn d" data-delann="${esc(a.id)}">Remove</button>`)]))}
+    <div class="form" style="margin-top:10px"><label class="f">Kind<select id="an-kind"><option value="missed-rep">missed rep</option><option value="partial-rep">partial rep</option><option value="boundary">wrong start/end</option><option value="landmark">wrong landmark</option><option value="tracking-failure">tracking failure</option><option value="note">note</option></select></label>
+      <label class="f">From (s)<input id="an-t0" type="number" step="0.01"></label><label class="f">To (s)<input id="an-t1" type="number" step="0.01"></label><label class="f">Note<input id="an-note"></label></div>
+    <div class="acts"><button class="btn" id="an-now">Use the video’s time</button><button class="btn" id="an-add">Add</button></div></div>
+  <div class="acts"><button class="btn p" id="save-send">Save and send</button>${d.pkg ? '<button class="btn d" id="discard">Discard this recording</button>' : ''}<a class="btn" href="#recordings">Back</a></div><div id="sess-msg"></div>`;
+};
+AFTER.session = async (id) => {
+  const d = await sessionData(id); if (!d.session) return;
+  // Work on a package (the phone's own, or one rebuilt from the lab's rows for a set recorded elsewhere).
+  const pkg = d.pkg || { id, session: d.session, live: d.live, references: d.references, matches: d.matches, annotations: d.annotations, files: {}, sent: { session: Date.now(), reps: Date.now() } };
+  const save = async () => { pkg.sent = { ...(pkg.sent || {}) }; delete pkg.sent.references; await savePackage(pkg); };
+  document.querySelectorAll('[data-seek]').forEach((b) => { b.onclick = () => { const v = $('vid'); v.currentTime = +b.dataset.seek; v.play().catch(() => {}); }; });
+  document.querySelectorAll('[data-ref]').forEach((sel) => { sel.onchange = async () => {
+    const ref = sel.dataset.ref; pkg.matches = (pkg.matches || []).filter((m) => m.reference_id !== ref && (!sel.value || m.rep_id !== sel.value));
+    pkg.matches.push({ id: crypto.randomUUID(), reference_id: ref, rep_id: sel.value || null, method: 'manual' }); await save(); route();
+  }; });
+  document.querySelectorAll('[data-false]').forEach((c) => { c.onchange = async () => {
+    pkg.annotations = (pkg.annotations || []).filter((a) => !(a.kind === 'false-rep' && a.rep_id === c.dataset.false));
+    if (c.checked) pkg.annotations.push({ id: crypto.randomUUID(), kind: 'false-rep', rep_id: c.dataset.false, note: 'marked in the lab: not a real rep' });
+    await save();
+  }; });
+  const apply = async (readings) => {
+    const s = d.session, dev = s.reference?.device || 'vitruve', q = s.reference?.quantity || DEVICE_QUANTITY[dev];
+    const old = pkg.references || [];
+    pkg.references = readings.map((r, i) => ({ id: old[i]?.id || crypto.randomUUID(), device: dev, quantity: q, ref_index: r.index ?? i, mcv: r.mcv, pcv: r.pcv ?? null, rom_m: r.romM ?? (fin(r.romCm) ? r.romCm / 100 : null), con_dur: null, note: null }));
+    const counted = (pkg.live || []).filter((r) => r.classification === 'counted');
+    const sug = suggestMatches(counted, pkg.references);
+    pkg.matches = resolveMatches(sug).map((m) => ({ id: crypto.randomUUID(), reference_id: pkg.references[m.refIndex].id, rep_id: m.repIndex == null ? null : counted[m.repIndex].id, method: 'auto' }));
+    // ARETE's counted reps with no reading: suggested as not real (the lab can untick).
+    pkg.annotations = (pkg.annotations || []).filter((a) => !(a.kind === 'false-rep' && a.note?.startsWith('suggested')));
+    for (const i of sug.falseReps) pkg.annotations.push({ id: crypto.randomUUID(), kind: 'false-rep', rep_id: counted[i].id, note: 'suggested: no reference reading matches this rep' });
+    await save(); say(`${pkg.references.length} readings read; matches suggested — check them, then Save and send.`, 'ok'); route();
+  };
+  $('apply-bulk').onclick = () => apply(parseBulk($('bulk').value));
+  $('csv').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = parseCsv(await f.text()); if (r.error) { say(r.error, 'err'); route(); return; } apply(r.rows); };
+  $('an-now').onclick = () => { const t = $('vid').currentTime; if ($('an-t0').value === '') $('an-t0').value = t.toFixed(2); else $('an-t1').value = t.toFixed(2); };
+  $('an-add').onclick = async () => { pkg.annotations = [...(pkg.annotations || []), { id: crypto.randomUUID(), kind: $('an-kind').value, t_start: $('an-t0').value === '' ? null : +$('an-t0').value, t_end: $('an-t1').value === '' ? null : +$('an-t1').value, note: $('an-note').value || null }]; await save(); route(); };
+  document.querySelectorAll('[data-delann]').forEach((b) => { b.onclick = async () => { pkg.annotations = pkg.annotations.filter((a) => a.id !== b.dataset.delann); await save(); route(); }; });
+  $('save-send').onclick = async () => {
+    const m = $('sess-msg');
+    if (!st.client) { await save(); m.innerHTML = '<div class="msg warn">Saved on this phone. Sign in to the lab to send it.</div>'; return; }
+    if (pkg.session.status === 'draft') pkg.session.status = 'recorded';
+    if ((pkg.references || []).length) pkg.session.status = 'complete';
+    pkg.sent = { ...(pkg.sent || {}) }; delete pkg.sent.session; delete pkg.sent.references;
+    try { await sendOne(pkg, (step) => { m.innerHTML = `<div class="msg">Sending ${esc(step)}…</div>`; }); await refresh(); say('Sent.', 'ok'); route(); }
+    catch (e) { await refresh(); say(e.pending || /laptop/.test(e.message) ? 'Sent to the lab. The video waits for the laptop (home Wi-Fi with npm run dev).' : `Not sent: ${e.message}. It stays on this phone; try again.`, e.pending || /laptop/.test(e.message) ? 'warn' : 'err'); route(); }
+  };
+  if ($('discard')) $('discard').onclick = async () => { if (!confirm('Discard this recording from the phone? Anything already sent stays in the lab (mark it discarded there).')) return; await deletePackage(id); if (st.client && d.session) await st.client.update('val_sessions', { id: `eq.${id}` }, { status: 'discarded' }).catch(() => {}); location.hash = '#recordings'; };
+  await reviewMedia(id, pkg, d);
+};
+/** Video (phone copy, else the laptop over Wi-Fi), pose overlay, rep timeline and height trajectory. */
+async function reviewMedia(id, pkg, d) {
+  const v = $('vid'), cv = $('ov'), note = $('vnote');
+  const local = await getBlob(id, 'video').catch(() => null);
+  if (local) v.src = URL.createObjectURL(local);
+  else { const key = await devKey(); if (key) v.src = `/__dev/lab-video?session=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`; else note.textContent = 'The video is on the laptop: open the lab from the dev server (home Wi-Fi) to play it.'; }
+  let lm = null;
+  try { const b = await getBlob(id, 'landmarks'); if (b) lm = await gunzipJson(b instanceof Blob ? new Uint8Array(await b.arrayBuffer()) : b); } catch {}
+  if (!lm && st.client) { const a = (st.lab?.assets || []).find((x) => x.session_id === id && x.kind === 'landmarks'); if (a) { try { lm = await gunzipJson(await st.client.download(BUCKET, a.path)); } catch {} } }
+  const dur = lm?.frames?.length ? lm.frames[lm.frames.length - 1].t : Math.max(1, ...d.live.map((r) => r.con_end || 0)) + 1;
+  $('tl').innerHTML = d.live.map((r) => (fin(r.con_start) ? `<i class="${r.classification === 'counted' ? '' : 'short'}" style="left:${(100 * r.con_start) / dur}%;width:${Math.max(0.4, (100 * (r.con_end - r.con_start)) / dur)}%"></i>` : '') + (fin(r.ecc_start) && fin(r.ecc_end) ? `<i class="ecc" style="left:${(100 * r.ecc_start) / dur}%;width:${(100 * (r.ecc_end - r.ecc_start)) / dur}%"></i>` : '')).join('') + '<b id="tl-head" style="left:0"></b>';
+  $('tl').onclick = (e) => { const r = $('tl').getBoundingClientRect(); v.currentTime = ((e.clientX - r.left) / r.width) * dur; };
+  if (!lm) { if (!note.textContent) note.textContent = 'No pose points for this recording on this device.'; return; }
+  // Height trajectory: the wrists (body lifts) from the image, raw.
+  const ex = st.project.exercises.find((x) => x.key === d.session.exercise_key);
+  const pts = lm.frames.map((f) => { const p = f.poses[0]; if (!p) return null; const w = [p.lm[15], p.lm[16]].filter((q) => q && q[3] > 0.3); return w.length ? [f.t, 1 - w.reduce((a, q) => a + q[1], 0) / w.length] : null; }).filter(Boolean);
+  if (pts.length > 2) {
+    const W = 600, Hh = 160, ys = pts.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), X = (t) => (t / dur) * W, Y = (y) => Hh - 10 - ((y - lo) / Math.max(1e-6, hi - lo)) * (Hh - 20);
+    $('traj').innerHTML = d.live.filter((r) => fin(r.con_start)).map((r) => `<rect x="${X(r.con_start)}" y="0" width="${Math.max(1, X(r.con_end) - X(r.con_start))}" height="${Hh}" fill="${r.classification === 'counted' ? '#1F4FA622' : '#9A670022'}"></rect>`).join('') + `<polyline fill="none" stroke="#1C1C1E" stroke-width="1.2" points="${pts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}"></polyline><text x="4" y="12">${ex?.method === 'plate' ? 'wrists (bar trace on the laptop)' : 'wrists'}</text>`;
+  }
+  const ctx = cv.getContext('2d');
+  const EDGES = [[11, 13], [13, 15], [12, 14], [14, 16], [11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+  const draw = () => {
+    const t = v.currentTime; $('tl-head').style.left = `${(100 * t) / dur}%`;
+    cv.width = v.clientWidth * devicePixelRatio; cv.height = v.clientHeight * devicePixelRatio;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    let lo = 0, hi = lm.frames.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (lm.frames[mid].t < t) lo = mid + 1; else hi = mid; }
+    const f = lm.frames[lo]; if (!f || Math.abs(f.t - t) > 0.1) return;
+    for (const p of f.poses) {
+      ctx.strokeStyle = '#4ADE80'; ctx.lineWidth = 2 * devicePixelRatio;
+      for (const [a, b] of EDGES) { const A = p.lm[a], B = p.lm[b]; if (!A || !B || A[3] < 0.3 || B[3] < 0.3) continue; ctx.beginPath(); ctx.moveTo(A[0] * cv.width, A[1] * cv.height); ctx.lineTo(B[0] * cv.width, B[1] * cv.height); ctx.stroke(); }
+    }
+  };
+  v.addEventListener('timeupdate', draw); v.addEventListener('seeked', draw);
+  const loop = () => { if (!document.body.contains(v)) return; if (!v.paused) draw(); requestAnimationFrame(loop); }; loop();
+}
+
+// ── Reference measurements (all sessions) ────────────────────────────────────
+VIEWS.references = () => {
+  const L = st.lab; if (!L) return '<div class="msg warn">Sign in to see the readings.</div>';
+  const rows = L.sessions.map((s) => { const refs = L.references.filter((r) => r.session_id === s.id); const c = counts(s.id); return [H(`<a href="#session/${esc(s.id)}">${esc(s.id)}</a>`), exName(s.exercise_key), s.participant_code, (s.reference || {}).device || '—', (s.reference || {}).attachment || '—', refs.length + (sealedOf(s.id) ? ` (+${sealedOf(s.id)} sealed)` : ''), c.withReference, refs.length ? '' : H('<span class="tag am">readings needed</span>')]; });
+  return `<h1>Reference measurements</h1><p class="sub">Readings per recording, with what was attached where. Open a recording to type, paste or import readings and match them to ARETE’s reps.</p><div class="card">${table(['Session', 'Exercise', 'Who', 'Device', 'Attached to', 'Readings', 'Paired', ''], rows, [5, 6])}</div>`;
+};
+
+// ── Analytics ────────────────────────────────────────────────────────────────
+const DIMS = [['exercise', 'Exercise'], ['condition', 'Condition'], ['participant', 'Participant'], ['angle', 'Camera angle'], ['distance', 'Camera distance'], ['orientation', 'Body orientation'], ['device', 'Phone'], ['speedBand', 'Lifting speed'], ['partition', 'Partition'], ['algorithm', 'Algorithm version']];
+VIEWS.analytics = () => {
+  const L = st.lab; if (!L) return '<div class="msg warn">Sign in to see the statistics.</div>';
+  const idx = indexDb(L);
+  const fl = st.filters;
+  const sessions = L.sessions.filter((s) => s.status !== 'discarded' && L.partitions[s.id] !== 'final' && (!fl.exercise || s.exercise_key === fl.exercise) && (!fl.participant || s.participant_code === fl.participant) && (!fl.condition || s.condition === fl.condition) && (!fl.partition || L.partitions[s.id] === fl.partition));
+  const built = buildPairs(idx, { sessions });
+  const sum = summarise(built, { targets: st.project.targets, minPairs: st.project.minPairs });
+  st.lastPairs = built.pairs;
+  const sel = (k, list) => `<label class="f">${k}<select data-f="${k}"><option value="">all</option>${list.map((v) => `<option ${fl[k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+  const valid = built.pairs.filter((p) => fin(p.arete) && fin(p.ref));
+  const tgt = (sum.targets?.initial || []).map((t) => [t.label, t.value == null ? '—' : t.value.toFixed(3), t.target, H(t.met == null ? '<span class="tag">not enough data</span>' : t.met ? '<span class="tag gr">met</span>' : '<span class="tag re">not met</span>')]);
+  return `<h1>Measurement analytics</h1><p class="sub">ARETE’s live results against the reference readings, development and validation partitions (the final test stays sealed). Only comparable quantities are paired: body lifts’ live speed is along the arc, so they appear here only after a replay on the laptop (Algorithm benchmarks). Sample sizes are shown everywhere; nothing is dropped silently.</p>
+  <div class="card"><div class="form">${sel('exercise', [...new Set(L.sessions.map((s) => s.exercise_key))])}${sel('participant', L.participants.map((p) => p.code))}${sel('condition', CONDITIONS)}${sel('partition', ['development', 'validation'])}</div></div>
+  <div class="card">${kpiStats(sum)}<div class="grid" style="margin-top:8px"><div class="kpi"><b>${f3(sum.agreement.medianAE)}</b><span>median abs. error m/s</span></div><div class="kpi"><b>${f3(sum.agreement.proportional?.slope)}</b><span>proportional bias (slope)</span></div><div class="kpi"><b>${sum.agreement.loa ? `${f3(sum.agreement.loa[0])}…${f3(sum.agreement.loa[1])}` : '—'}</b><span>95% limits m/s</span></div><div class="kpi"><b>${sum.agreement.repeated ? `${f3(sum.agreement.repeated.loa[0])}…${f3(sum.agreement.repeated.loa[1])}` : '—'}</b><span>limits, repeated measures</span></div><div class="kpi"><b>${fin(sum.romMaeCm) ? sum.romMaeCm.toFixed(1) : '—'}</b><span>ROM MAE cm (n ${sum.romN})</span></div><div class="kpi"><b>${fin(sum.timingMaeMs) ? Math.round(sum.timingMaeMs) : '—'}</b><span>timing MAE ms (n ${sum.timingN})</span></div><div class="kpi"><b>${f3(sum.peakMae)}</b><span>peak MAE m/s (n ${sum.peakN})</span></div><div class="kpi"><b>${fin(sum.velocityLossMaePts) ? sum.velocityLossMaePts.toFixed(1) : '—'}</b><span>velocity loss MAE pts (${sum.velocityLossSets} sets)</span></div></div></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div class="card"><h3>ARETE vs reference (m/s)</h3>${scatter(valid.map((p) => [p.ref, p.arete, p]), { diag: true, xl: 'reference', yl: 'ARETE' })}</div>
+    <div class="card"><h3>Bland–Altman</h3>${scatter(valid.map((p) => [(p.ref + p.arete) / 2, p.arete - p.ref, p]), { bias: sum.agreement.bias, loa: sum.agreement.loa, xl: 'mean of both', yl: 'ARETE − reference' })}</div>
+    <div class="card"><h3>Per-rep comparison</h3>${perRep(valid)}</div>
+    <div class="card"><h3>Displacement vs timing error</h3>${scatter(valid.filter((p) => fin(p.areteRom) && fin(p.refRom) && fin(p.areteDur) && fin(p.refDur)).map((p) => [(p.areteRom - p.refRom) * 100, (p.areteDur - p.refDur) * 1000, p]), { xl: 'ROM error cm', yl: 'timing error ms', zero: true })}</div>
+  </div>
+  <div class="card"><h3>Error by</h3><div class="acts" style="margin:0 0 8px">${DIMS.map(([k, n]) => `<button class="btn ${(st.dim || 'exercise') === k ? 'p' : ''}" data-dim="${k}">${esc(n)}</button>`).join('')}<button class="btn ${(st.dim) === 'view' ? 'p' : ''}" data-dim="view">Tracking confidence (view)</button></div>
+    ${table(['Group', 'n', 'Bias', 'MAE', 'RMSE', ''], (sum.groups[st.dim || 'exercise'] || []).map((g) => [g.group, g.n, f3(g.bias), f3(g.mae), f3(g.rmse), H(`<div class="bar" style="width:120px"><i style="width:${Math.min(100, (fin(g.mae) ? g.mae : 0) * 1000)}%"></i></div>`)]), [1, 2, 3, 4])}</div>
+  <div class="card"><h3>Rep detection</h3>${table(['Counted', 'Matched', 'Real reps', 'False reps', 'Missed reps', 'Precision', 'Recall', 'Coverage'], [[sum.detection.counted, sum.detection.matched, sum.detection.references, sum.detection.falseReps, sum.detection.missedReps, pc(sum.detection.precision), pc(sum.detection.recall), pc(sum.detection.coverage)]], [0, 1, 2, 3, 4])}</div>
+  <div class="card"><h3>Provisional targets</h3><p class="note">Engineering targets, not validation thresholds. A verdict needs ${st.project.minPairs}+ pairs.</p>${table(['Target', 'Value', 'Target', 'Verdict'], tgt)}</div>
+  <div class="card"><h3>Not paired (${built.excluded.length} sets)</h3>${table(['Session', 'Why'], built.excluded.map((e) => [H(`<a href="#session/${esc(e.session)}">${esc(e.session)}</a>`), e.why]))}</div>
+  <div class="acts"><button class="btn" id="csv-out">Download pairs (CSV)</button><button class="btn" id="json-out">Download summary (JSON)</button></div>`;
+};
+AFTER.analytics = () => {
+  document.querySelectorAll('[data-f]').forEach((s) => { s.onchange = () => { st.filters[s.dataset.f] = s.value || null; route(); }; });
+  document.querySelectorAll('[data-dim]').forEach((b) => { b.onclick = () => { st.dim = b.dataset.dim; route(); }; });
+  $('csv-out').onclick = () => download('arete-lab-pairs.csv', toCsv(st.lastPairs || [], PAIR_COLUMNS), 'text/csv');
+  $('json-out').onclick = () => { const L = st.lab; download('arete-lab-summary.json', JSON.stringify(summarise(buildPairs(indexDb(L), { sessions: L.sessions.filter((s) => L.partitions[s.id] !== 'final') }), { targets: st.project.targets }), null, 2), 'application/json'); };
+};
+function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+function scatter(points, { diag, bias, loa, xl = '', yl = '', zero } = {}) {
+  if (!points.length) return '<p class="note">No pairs yet.</p>';
+  const W = 360, Hh = 240, P = 34, xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys, ...(loa || []), zero ? 0 : Infinity), y1 = Math.max(...ys, ...(loa || []), zero ? 0 : -Infinity);
+  if (diag) { x0 = y0 = Math.min(x0, y0); x1 = y1 = Math.max(x1, y1); }
+  const pad = (a, b) => { const d = (b - a) * 0.08 || 0.05; return [a - d, b + d]; }; [x0, x1] = pad(x0, x1); [y0, y1] = pad(y0, y1);
+  const X = (v) => P + ((v - x0) / (x1 - x0)) * (W - P - 8), Y = (v) => Hh - P + 8 - ((v - y0) / (y1 - y0)) * (Hh - P);
+  const hl = (v, c, dash) => `<line x1="${P}" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" ${dash ? 'stroke-dasharray="4 3"' : ''}/>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${Hh}"><line x1="${P}" y1="${Hh - P + 8}" x2="${W - 8}" y2="${Hh - P + 8}" stroke="#ccc"/><line x1="${P}" y1="8" x2="${P}" y2="${Hh - P + 8}" stroke="#ccc"/>
+    ${diag ? `<line x1="${X(x0)}" y1="${Y(x0)}" x2="${X(x1)}" y2="${Y(x1)}" stroke="#bbb" stroke-dasharray="4 3"/>` : ''}${fin(bias) ? hl(bias, '#1F4FA6') : ''}${loa ? hl(loa[0], '#C4271D', 1) + hl(loa[1], '#C4271D', 1) : ''}${zero ? hl(0, '#bbb', 1) : ''}
+    ${points.map(([x, y, p]) => `<circle cx="${X(x).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="3" fill="#1C1C1E" fill-opacity=".55"><title>${esc(`${p.session} rep ${(p.refIndex ?? 0) + 1} · ${p.exercise} · ${p.participant} · ref ${f3(p.ref)} · ARETE ${f3(p.arete)}`)}</title></circle>`).join('')}
+    <text x="${P}" y="${Hh - 6}">${esc(xl)} ${x0.toFixed(2)}…${x1.toFixed(2)}</text><text x="2" y="12">${esc(yl)} ${y0.toFixed(2)}…${y1.toFixed(2)}</text></svg><p class="note">n = ${points.length}</p>`;
+}
+function perRep(pairs) {
+  const ps = pairs.slice(-60); if (!ps.length) return '<p class="note">No pairs yet.</p>';
+  const W = 360, Hh = 200, mx = Math.max(...ps.flatMap((p) => [p.ref, p.arete])) * 1.1, bw = (W - 20) / ps.length;
+  return `<svg class="chart" viewBox="0 0 ${W} ${Hh}">${ps.map((p, i) => `<rect x="${10 + i * bw}" y="${Hh - 14 - (p.ref / mx) * (Hh - 24)}" width="${bw * 0.42}" height="${(p.ref / mx) * (Hh - 24)}" fill="#8E8E93"><title>reference ${f3(p.ref)}</title></rect><rect x="${10 + i * bw + bw * 0.45}" y="${Hh - 14 - (p.arete / mx) * (Hh - 24)}" width="${bw * 0.42}" height="${(p.arete / mx) * (Hh - 24)}" fill="#1F4FA6"><title>ARETE ${f3(p.arete)}</title></rect>`).join('')}<text x="10" y="${Hh - 2}">last ${ps.length} pairs · grey reference, blue ARETE</text></svg>`;
+}
+
+// ── Benchmarks ───────────────────────────────────────────────────────────────
+VIEWS.benchmarks = () => {
+  const runs = st.lab?.runs || [];
+  const [a, b] = [st.cmpA, st.cmpB].map((id) => runs.find((r) => r.id === id));
+  const rowsOf = (r) => ({ mae: r.summary?.agreement?.mae, rmse: r.summary?.agreement?.rmse, bias: r.summary?.agreement?.bias, precision: r.summary?.detection?.precision, recall: r.summary?.detection?.recall, coverage: r.summary?.detection?.coverage });
+  return `<h1>Algorithm benchmarks</h1><p class="sub">Every replay benchmark run on the laptop (<span class="mono">npm run validation:benchmark</span>), newest last: algorithm version, git commit, dataset version, partition and results. Replay accuracy is offline accuracy, not real-time phone performance.</p>
+  <div class="card">${table(['Run', 'Partition', 'Mode', 'Algorithm', 'Commit', 'Dataset', 'Pairs', 'MAE', 'RMSE', 'Precision', 'Recall', 'Coverage', 'Compare'], runs.map((r) => [r.id, r.partition, r.mode, r.algorithm_version, (r.git_commit || '').slice(0, 7), r.dataset_version, r.summary?.agreement?.n ?? 0, f3(r.summary?.agreement?.mae), f3(r.summary?.agreement?.rmse), pc(r.summary?.detection?.precision), pc(r.summary?.detection?.recall), pc(r.summary?.detection?.coverage), H(`<button class="btn" data-a="${esc(r.id)}">A</button> <button class="btn" data-b="${esc(r.id)}">B</button>`)]), [6, 7, 8, 9, 10, 11])}</div>
+  ${a && b ? `<div class="card"><h3>${esc(a.id)} → ${esc(b.id)}</h3>${a.dataset_version !== b.dataset_version ? '<div class="msg warn">Different datasets: new recordings may explain part of the change.</div>' : ''}${table(['Measure', 'A', 'B', 'Change', ''], Object.entries(rowsOf(a)).map(([k, va]) => { const vb = rowsOf(b)[k]; const better = ['precision', 'recall', 'coverage'].includes(k) ? vb > va : Math.abs(vb) < Math.abs(va); return [k, f3(va), f3(vb), fin(va) && fin(vb) ? (vb - va >= 0 ? '+' : '') + (vb - va).toFixed(3) : '—', fin(va) && fin(vb) && va !== vb ? H(better ? '<span class="tag gr">better</span>' : '<span class="tag re">worse</span>') : '']; }))}
+    <h3>By exercise (MAE m/s)</h3>${table(['Exercise', 'A', 'B'], [...new Set([...Object.keys(a.by_exercise || {}), ...Object.keys(b.by_exercise || {})])].map((k) => [exName(k), f3(a.by_exercise?.[k]?.mae), f3(b.by_exercise?.[k]?.mae)]))}</div>` : '<p class="note">Pick A and B to compare two runs.</p>'}
+  <div class="acts"><button class="btn" id="runs-json">Download runs (JSON)</button><button class="btn" id="runs-csv">Download runs (CSV)</button></div>`;
+};
+AFTER.benchmarks = () => {
+  document.querySelectorAll('[data-a]').forEach((x) => { x.onclick = () => { st.cmpA = x.dataset.a; route(); }; });
+  document.querySelectorAll('[data-b]').forEach((x) => { x.onclick = () => { st.cmpB = x.dataset.b; route(); }; });
+  $('runs-json').onclick = () => download('arete-benchmarks.json', JSON.stringify(st.lab?.runs || [], null, 2), 'application/json');
+  $('runs-csv').onclick = () => download('arete-benchmarks.csv', toCsv((st.lab?.runs || []).map((r) => ({ id: r.id, partition: r.partition, mode: r.mode, algorithm: r.algorithm_version, commit: r.git_commit, dataset: r.dataset_version, n: r.summary?.agreement?.n, mae: r.summary?.agreement?.mae, rmse: r.summary?.agreement?.rmse, bias: r.summary?.agreement?.bias, precision: r.summary?.detection?.precision, recall: r.summary?.detection?.recall, coverage: r.summary?.detection?.coverage, created: r.created_at })), ['id', 'partition', 'mode', 'algorithm', 'commit', 'dataset', 'n', 'mae', 'rmse', 'bias', 'precision', 'recall', 'coverage', 'created']), 'text/csv');
+};
+
+// ── Regression tests ─────────────────────────────────────────────────────────
+const KNOWN = ['Missing the first repetition', 'Requiring a still start', 'Velocity at different camera distances', 'Velocity at different camera angles', 'Fast lowering counted as a rep', 'Reps counted during set-up or re-racking', 'Standing, seated, incline and lying variations', 'Landmark occlusion', 'Frame timing errors', 'Partial repetitions', 'Tracking jitter', 'Calibration instability'];
+VIEWS.regression = () => {
+  const cases = st.lab ? (st.lab.regression || []) : [];
+  return `<h1>Regression tests</h1><p class="sub">Two layers. Code tests (<span class="mono">features/standard/__tests__/regressions.test.js</span>) replay made-up sets for each known issue. Recorded sets: every development and validation set with readings must count exactly its real reps after any change (<span class="mono">npm run validation:regression</span> reports what got fixed and what broke, separately). Add a recorded set as a named case below to pin an expectation.</p>
+  <div class="card"><h3>Known issues covered</h3><ul style="padding-left:18px">${KNOWN.map((k) => `<li>${esc(k)}</li>`).join('')}</ul></div>
+  <form class="card" id="rg"><h3>Pin a recorded set</h3><div class="form"><label class="f">Session<select id="rg-s">${(st.lab?.sessions || []).map((s) => `<option>${esc(s.id)}</option>`).join('')}</select></label><label class="f">Issue<select id="rg-i">${KNOWN.map((k) => `<option>${esc(k)}</option>`).join('')}</select></label><label class="f">Reps it must count<input id="rg-n" type="number" min="0" required></label></div><div class="acts"><button class="btn p">Add case</button></div></form>`;
+};
+AFTER.regression = async () => {
+  const L = st.lab; if (!L) return;
+  const cases = await st.client.select('val_regression_cases').catch(() => []);
+  $('main').insertAdjacentHTML('beforeend', `<div class="card"><h3>Pinned cases (${cases.length})</h3>${table(['Case', 'Session', 'Issue', 'Expect'], cases.map((c) => [c.id, c.session_id, c.issue, JSON.stringify(c.expect)]))}</div>`);
+  $('rg').onsubmit = async (e) => { e.preventDefault(); await st.client.insert('val_regression_cases', { id: `rc-${$('rg-s').value}-${Date.now().toString(36)}`.slice(0, 80), session_id: $('rg-s').value, issue: $('rg-i').value, expect: { counted: +$('rg-n').value } }); say('Case added.', 'ok'); route(); };
+};
+
+// ── Data management ──────────────────────────────────────────────────────────
+VIEWS.data = async () => {
+  const pk = st.packages, est = await storageEstimate();
+  const today = new Date().toISOString().slice(0, 10);
+  const expired = (st.lab?.participants || []).filter((p) => p.retention_until && p.retention_until < today);
+  return `<h1>Data management</h1><p class="sub">Where everything is. Rows and pose points: Supabase (private, developers only). Videos: the laptop’s validation-data/videos (never the cloud, never Git). Claude reads it all with <span class="mono">npm run validation:sync</span>.</p>
+  <div class="card"><h3>This phone</h3><p>${pk.length} recordings kept, ${pk.filter((p) => pendingParts(p).length).length} with parts still to send.${est ? ` Storage: ${(est.usage / 1e9).toFixed(2)} GB used of ${(est.quota / 1e9).toFixed(1)} GB.` : ''}</p>
+    <div class="acts"><button class="btn p" id="dm-send">Send everything waiting</button><button class="btn" id="dm-clean">Remove sent recordings from this phone</button></div></div>
+  <div class="card"><h3>Export</h3><div class="acts"><button class="btn" id="dm-json">Everything readable (JSON)</button></div><p class="note">Final-test readings are sealed and never exported.</p></div>
+  <div class="card"><h3>Retention</h3>${expired.length ? `<div class="msg warn">Past their keep-until date: ${expired.map((p) => esc(p.code)).join(', ')}. Delete their data in Participants.</div>` : '<p class="note">No participant is past their keep-until date.</p>'}</div>`;
+};
+AFTER.data = () => {
+  $('dm-send').onclick = () => sendAll();
+  $('dm-clean').onclick = async () => { let n = 0; for (const p of await listPackages()) if (!pendingParts(p).length && p.session?.status !== 'draft') { await deletePackage(p.id); n++; } await refresh(); say(`Removed ${n} fully sent recordings from this phone (they stay in the lab).`, 'ok'); route(); };
+  $('dm-json').onclick = () => download('arete-lab-export.json', JSON.stringify(st.lab, null, 2), 'application/json');
+};
+
+// ── Independent final validation ─────────────────────────────────────────────
+VIEWS.final = async () => {
+  const L = st.lab; if (!L) return '<div class="msg warn">Sign in first.</div>';
+  const [versions, evals] = await Promise.all([st.client.select('val_algorithm_versions', { order: 'created_at.asc' }).catch(() => []), st.client.select('val_final_evaluations', { order: 'evaluated_at.asc' }).catch(() => [])]);
+  const finals = L.participants.filter((p) => p.partition === 'final');
+  const fs = L.sessions.filter((s) => L.partitions[s.id] === 'final');
+  return `<h1>Independent final validation</h1><p class="sub">Week 4’s unseen participants. Their reference readings are sealed in the database: no one (and no script) can read them. The final test runs once, on a frozen algorithm, and returns totals only. If a second algorithm version is evaluated on it, it stops being independent and new final participants are needed.</p>
+  ${L.project && L.project.final_independent === false ? `<div class="msg err">${esc(L.project.final_note || 'The final test is no longer independent.')}</div>` : '<div class="msg ok">The final test is still independent.</div>'}
+  <div class="card"><div class="grid"><div class="kpi"><b>${finals.length}</b><span>final participants (${finals.map((p) => esc(p.code)).join(', ') || 'none'})</span></div><div class="kpi"><b>${fs.length}</b><span>final sessions</span></div><div class="kpi"><b>${fs.reduce((a, s) => a + sealedOf(s.id), 0)}</b><span>sealed readings</span></div></div></div>
+  <div class="card"><h3>Frozen algorithm versions</h3>${table(['Version', 'Commit', 'Frozen', 'When'], versions.map((v) => [v.version, (v.git_commit || '').slice(0, 10), v.frozen ? 'yes' : 'no', v.frozen_at ? new Date(v.frozen_at).toLocaleString() : '—']))}</div>
+  <div class="card"><h3>Evaluations</h3>${table(['When', 'Version', 'Pairs', 'Bias', 'MAE', 'RMSE', 'Unmatched'], evals.map((e) => [new Date(e.evaluated_at).toLocaleString(), e.algorithm_version, e.result.pairs, f3(e.result.bias), f3(e.result.mae), f3(e.result.rmse), e.result.unmatched_references]), [2, 3, 4, 5, 6])}
+    <p class="note">On the laptop: <span class="mono">npm run validation:freeze</span>, then <span class="mono">npm run validation:final -- --confirm</span>.</p></div>`;
+};
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+async function boot() {
+  const c = await connect();
+  if (!c) { $('main').innerHTML = '<div class="msg err">Accounts aren’t configured for this build.</div>'; return; }
+  if (!c.client) { st.packages = await listPackages().catch(() => []); if (location.hash.startsWith('#session/') && st.packages.length) { st.project = defaultProject(); return route(); } signInView(c); return; }
+  st.client = c.client;
+  await refresh();
+  route();
+  window.__labPage = { st, refresh, route, sendAll };
+}
+boot();
+</script>
+</body>
+</html>

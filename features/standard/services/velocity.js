@@ -67,7 +67,8 @@ export function metresPerUnit(lift, { heightM, scale, standShoulderPx, armPx } =
  * scripts/velocity-consistency.mjs replays real clips at other frame rates,
  * distances and noise levels to check this; synthetic tests cover known
  * displacement and timing. Neither establishes absolute camera accuracy.
- * Returns { mv, pv, range, dur } in native units per second, or null.
+ * Returns { mv, pv, range, dur, start, end } in native units per second (start and end: the
+ * concentric phase's times, s), or null.
  */
 export function concentricVelocity(samples, t0, t1, { threshold = 0.1, smooth = 0.05, bridge = 0.2, grid = 0.01 } = {}) {
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || !(t1 > t0) || !(threshold > 0 && threshold < 1)) return null;
@@ -142,7 +143,7 @@ export function concentricVelocity(samples, t0, t1, { threshold = 0.1, smooth = 
   for (let i = 1; i < n; i++) if (pts[i].t > A.t && pts[i - 1].t < B.t && pts[i].t - pts[i - 1].t > 0.5 + 1e-6) return null;
   const dur = B.t - A.t, mv = (B.y - A.y) / dur, range = ys[iMax] - ys[iMin];
   if (!(dur > 0) || !Number.isFinite(mv) || !(mv > 0) || !Number.isFinite(pv) || !Number.isFinite(range)) return null;
-  return { mv, pv, range, dur };
+  return { mv, pv, range, dur, start: A.t, end: B.t };
 }
 
 /** Least-squares slope of ys against 0, 1, 2… */

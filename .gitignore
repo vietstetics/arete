@@ -20,3 +20,8 @@ test-videos/
 
 # Third-party agent skills library (reference only, never part of the app)
 skills/
+
+# Validation Lab: synced calibration data, participant videos and replays (never committed)
+validation-data/
+# Lab developer sign-in for the CLI (never committed)
+.env.validation

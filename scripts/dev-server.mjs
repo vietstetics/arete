@@ -15,12 +15,15 @@ import { networkInterfaces, hostname } from 'node:os';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { validateAreas, bodyMapModule, recoveryBlock, homeBlock, replaceBlock } from '../features/muscles/services/bodyMap.js';
+import { labVideoRoutes } from './validation/lab-videos.mjs';
 
 const root = resolve('.'), videosDir = resolve(process.env.DEV_VIDEOS_DIR || 'test-videos'), posesDir = join(videosDir, '.poses');
 const PORT = +process.env.PORT || 8787;
 const VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm']);
 const MAX_UPLOAD = 4 * 1024 ** 3; // 4 GB: a long 4K clip
 const GUIDE = 'WHAT TO RECORD.txt';
+// Validation Lab videos (validation-data/videos, gitignored): sent by the lab page, checksum-checked.
+const labVideos = labVideoRoutes({ dir: resolve(process.env.VALIDATION_DIR || 'validation-data'), root });
 
 // One key per computer, kept with the videos, so the phone stays paired across restarts.
 await mkdir(videosDir, { recursive: true });
@@ -44,7 +47,7 @@ const onHomeNetwork = (addr) => {
 // ---- Static app files (never the videos, sources of the server functions, or anything private) ----
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2', '.task': 'application/octet-stream', '.tflite': 'application/octet-stream', '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream', '.wasm': 'application/wasm' };
 const BLOCKED_FILES = new Set(['package.json', 'package-lock.json', 'vercel.json', 'tsconfig.json', 'tsconfig.health.json']);
-const BLOCKED_DIRS =new Set(['test-videos', 'node_modules', 'api', 'scripts', 'docs', 'backups', 'native', 'ios', 'android', 'www']);
+const BLOCKED_DIRS =new Set(['test-videos', 'validation-data', 'node_modules', 'api', 'scripts', 'docs', 'backups', 'native', 'ios', 'android', 'www']);
 
 async function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname).replace(/^\/+/, '') || 'index.html';
@@ -247,6 +250,7 @@ async function api(req, res, url) {
   // What this computer has for Claude (Speed accuracy's "What Claude can see"): exported records, the
   // pulled tracker, every clip with whether its frames were read, the sandbox and the last report.
   if (route === 'vbt-status' && req.method === 'GET') return send(res, 200, await vbtStatus());
+  if (route.startsWith('lab-') && await labVideos(route, req, res, url, send)) return;
 
   if (route === 'files' && req.method === 'GET') return send(res, 200, { folders: await listFiles(), jobs: jobs.map(publicJob) });
 
@@ -399,7 +403,7 @@ server.requestTimeout = 0; // big uploads over Wi-Fi take minutes
 server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   const q = OPEN ? '' : `?devkey=${KEY}`;
-  const pages = [['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Machine camera', 'machine-cam.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
+  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Machine camera', 'machine-cam.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
   const now = ips.map((ip) => `http://${ip}:${PORT}/${q}`);
   const text = [
     `Arete dev links. Bookmark these on the phone (same Wi-Fi as this computer). They don't change${OPEN ? ' and need no code' : ''}:`,

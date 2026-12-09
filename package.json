@@ -28,7 +28,19 @@
     "test:machine-browser": "node scripts/test-machine-browser.mjs",
     "test:sandbox-browser": "node scripts/test-sandbox-browser.mjs",
     "test:isometric": "node --test \"features/isometric/__tests__/*.test.js\"",
-    "test:nutrition": "node --test \"features/nutrition/__tests__/*.test.js\""
+    "test:nutrition": "node --test \"features/nutrition/__tests__/*.test.js\"",
+    "validation:sync": "node scripts/validation/cli.mjs sync",
+    "validation:status": "node scripts/validation/cli.mjs status",
+    "validation:analyse": "node scripts/validation/cli.mjs analyse",
+    "validation:replay": "node scripts/validation/cli.mjs replay",
+    "validation:benchmark": "node scripts/validation/cli.mjs benchmark",
+    "validation:compare": "node scripts/validation/cli.mjs compare",
+    "validation:regression": "node scripts/validation/cli.mjs regression",
+    "validation:tune": "node scripts/validation/cli.mjs tune",
+    "validation:freeze": "node scripts/validation/cli.mjs freeze",
+    "validation:final": "node scripts/validation/cli.mjs final",
+    "test:validation": "node scripts/test-validation-sql.mjs && node scripts/test-validation-lab.mjs",
+    "test:validation-browser": "node scripts/test-validation-browser.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.69.0",
@@ -40,6 +52,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.0",
+    "@electric-sql/pglite": "^0.2.17",
     "puppeteer-core": "^25.3.0",
     "typescript": "^5.5.0"
   }

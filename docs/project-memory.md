@@ -65,6 +65,22 @@ Arete is a personal fitness app built around training plans, workout logging, ca
 - Workout readiness in `features/velocity/services/readiness.js` compares today's first tracked set with the same exercise and load from earlier sessions, matching equipment where known. It requires clean m/s values and at least two comparable sessions. The coaching prototype keeps captured metrics, estimates, and entered effort distinct.
 - The lab and automated tests cover synthetic motion and software behavior. Claims about agreement with a transducer require real paired measurements and device testing. See [tracking plan](velocity-tracking-plan.md), [implementation status](velocity-implementation-status.md), [accuracy protocol](velocity-accuracy.md), [prediction methods](velocity-prediction-methods.md), and [coach prototype testing](coach-prototype-testing.md). [Coach plan](coach-plan.md) describes a wider product roadmap, including a real multi-account backend and coach/client review workflow.
 
+## Validation Lab (9 December 2026)
+
+- **What it is.** A developer-only 30-day calibration against the Vitruve: 1,200 reps, 8 exercises, 6 participants, with week 4 as an unseen final test. Setup, rules and CLI are in [VALIDATION_README.md](../VALIDATION_README.md).
+- **Pages.**
+  - `validation-lab.html` has 12 hash-routed sections, plus `#session/<id>` for one recording (video, pose overlay, readings, matches, notes, send).
+  - `curl-lab.html?lab=<id>` is lab mode: 1080p60, pose points every frame, video at 16 Mbps. At the end of the set it saves a package to IndexedDB `arete-lab`.
+- **Code.**
+  - `features/validation/`: protocol, stats, matching, landmarks, replay, rest, upload, dataset, labdb, labStore, version.
+  - `scripts/validation/`: `cli.mjs` (`npm run validation:*`), `lab-videos.mjs` (dev server `/__dev/lab-video`, `/__dev/lab-info`), and `fake-supabase.mjs` (a PGlite stand-in used by the tests).
+- **Data.**
+  - The `val_*` tables and the private `validation` bucket are defined in `supabase/validation.sql`. Developers are listed in `val_developers`.
+  - Final-partition references are sealed, and live reps are insert-only.
+  - Videos stay on the laptop in `validation-data/` (gitignored); the CLI's local copy lives there too.
+  - The CLI signs in as the developer's account from `.env.validation`. There is no service-role key.
+- **Tests.** `npm run test:validation` and `npm run test:validation-browser` check the plumbing on synthetic sets, not accuracy.
+
 ## Interruptions (app lifecycle)
 
 - Camera pages handle the phone locking, calls and app switching: the machine camera ends and saves a live set when hidden (`visibilitychange`/`pagehide`), and every camera page restarts a camera iOS cut off (track ended or muted) on return. The machine and barbell cameras warn when the camera runs under 50 fps (Low Power Mode, heat); the machine camera warns under 2 GB free for set videos. On the barbell page the Vitruve check is a draft (`arete.vbt.draft`) saved on every keystroke, the set's video is kept the moment typing starts (`setClipCode` gives it the code later), and a draft left by a closed app is offered back on reopening. Rep cues flash the screen edge where the phone can't vibrate (iPhone browsers; beeps are muted on silent).

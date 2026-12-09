@@ -12,3 +12,5 @@
 /AGENTS.md
 /tsconfig.health.json
 **/__tests__
+/validation-data
+/.env.validation

@@ -373,6 +373,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       <div class="acts">
         <label class="field" id="kg-next-f">Next set (kg)<input id="kg-next" type="number" inputmode="decimal" min="0" step="0.5" placeholder="Optional"></label>
         <button class="btn" id="diag-btn" hidden>Export diagnostics</button>
+        <a class="btn p" id="lab-next" hidden>Enter the reference readings</a>
         <button class="btn p" id="again-btn">New set</button>
       </div>
     </div>
@@ -445,6 +446,9 @@ import { LIFTS } from './features/standard/services/liftTrackers.js';
 import { createLiftSession } from './features/standard/services/liftSession.js';
 import { createLiftDiag, diagRep } from './features/standard/services/liftDiag.js';
 import { demoLiftPose, demoPlan, DEMO_RANGE } from './features/standard/services/liftDemo.js';
+import { createLandmarkRecorder, frameTiming, gzipJson, sha256Hex } from './features/validation/landmarks.js';
+import { getPackage, savePackage, putBlob } from './features/validation/labStore.js';
+import { browserAlgorithmVersion } from './features/validation/version.js';
 
 // Exercise setups. Curl: elbow angle, judged at the top of each rep.
 // Squat and bench: height (hips above the feet, bar above the shoulders),
@@ -1343,7 +1347,8 @@ async function startCamera() {
     if (generation !== startGeneration) return;
     // Squat and bench measure the bar from the plate: 60 fps where the phone can (bar speed is more
     // accurate — about 2.5% vs 4% mean error in the accuracy sweep); frames are timed as captured either way.
-    const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: PLATE_ON ? 60 : 30 } };
+    // Validation Lab recordings: 1080p at 60 fps, so the saved video is good enough to replay the tracking.
+    const base = LAB ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } } : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: PLATE_ON ? 60 : 30 } };
     // 0.5×: the ultra-wide back camera if the phone lists it, otherwise zoom below 1 if the camera offers it.
     const back = facing === 'environment', wantWide = back && lens === '0.5x';
     let ultra = null;
@@ -1405,6 +1410,7 @@ async function startFile(file) {
 function begin() {
   if (!EX.pullup) beep(660, 0.04);
   startRecording();
+  if (LAB) { LAB.rec.reset(); LAB.rec.setOffset(recT0); LAB.camera = stream?.getVideoTracks?.()[0]?.getSettings?.() || null; }
   resetSet(); phase = 'finding'; show('live'); showPanel(SPEED); plateStart(); if (SPEED) renderPanel();
   setStatus(EX.finding);
   cancelAnimationFrame(raf); if (!RVFC) raf = requestAnimationFrame(loop);
@@ -1430,7 +1436,8 @@ function processFrame(tMs) {
   if (tMs + tsShift <= lastTs) tsShift = lastTs + 1 - tMs;
   lastTs = tMs + tsShift;
   let res;
-  try { res = landmarker.detectForVideo(video, lastTs); }
+  const inferT0 = performance.now();
+  try { res = landmarker.detectForVideo(video, lastTs); if (LAB) LAB.inferMs = performance.now() - inferT0; }
   catch (e) { endSet(); setStatus('Tracking stopped. Your completed reps were kept. Try again with better light or another video.', 'warn'); return; }
   lastHands = null;
   if (handLandmarker && liftSess && liftSess.needsHands) {
@@ -1469,6 +1476,7 @@ let curT = 0; // time of the frame being processed (rep timing for the coach vie
 function frame(poses, t, vw, vh, worlds = []) {
   curT = t;
   if (phase === 'idle' || phase === 'done') return;
+  if (LAB) LAB.rec.record(t, poses, worlds, lastHands, { inferMs: LAB.inferMs, vw, vh });
   // Lifts: every frame, with every body in it, goes to the lift session, which keeps to the lifter by
   // itself. (Choosing one body here first dropped the lifter's frames whenever they moved more than a
   // quarter of the picture between frames, or someone else stood nearer the middle: reps were lost.)
@@ -1580,6 +1588,64 @@ function exportDiag() {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 if (DIAG) { window.__liftDiag = { diag: DIAG, export: exportDiag }; $('diag-btn').hidden = false; $('diag-btn').onclick = exportDiag; }
+
+// ── Validation Lab recording (?lab=<session id>, opened from validation-lab.html) ──
+// Keeps every pose frame on the video's clock, the original video and (plate lifts) the full bar trace, and
+// ARETE's reps exactly as shown, as one package on the phone. The lab then takes the reference readings
+// and sends it all. Nothing is kept unless the page was opened from the lab.
+const LAB_ID = (() => { const v = new URLSearchParams(location.search).get('lab'); return v && /^S-\d{8}-[a-z0-9]{4,12}$/.test(v) ? v : null; })();
+const LAB = LAB_ID ? { rec: createLandmarkRecorder(), pkg: null, inferMs: null, version: null, camera: null } : null;
+if (LAB) {
+  getPackage(LAB_ID).then((p) => { LAB.pkg = p || null; const h = p?.session?.calibration?.heightCm; if (h >= 120 && h <= 230) heightCm = h; }).catch(() => {});
+  browserAlgorithmVersion().then((v) => { LAB.version = v; });
+  window.__lab = LAB;
+}
+async function labFinish() {
+  const pkg = LAB.pkg || (await getPackage(LAB_ID));
+  if (!pkg) throw new Error('the lab session was not found on this phone');
+  // The recorder's last chunk arrives after stop: wait for it (up to 8 s).
+  if (source === 'camera') for (let i = 0; i < 80 && !recBlob; i++) await new Promise((r) => setTimeout(r, 100));
+  const off = LAB.rec.offset, k = mpu(), metres = Number.isFinite(k);
+  const reps = counter ? counter.reps.slice().sort((a, b) => a.topT - b.topT) : [];
+  const vt = (t) => (Number.isFinite(t) ? Math.round((t - off) * 1e4) / 1e4 : null);
+  const live = reps.map((r, i) => {
+    const v = r.vel || null, next = reps[i + 1];
+    const cs = v ? v.start ?? v.tStart : null, ce = v ? v.end ?? v.tEnd : null;
+    const before = Number.isFinite(r.liftT) && r.liftT - r.startT > 0.1;   // lowered first (squat, bench)
+    const es = before ? r.startT : r.topT, ee = before ? r.liftT : next ? next.startT : null;
+    return { id: crypto.randomUUID(), rep_index: i, side: r.both ? 'both' : r.side === 'L' ? 'left' : r.side === 'R' ? 'right' : null,
+      classification: r.result === 'counted' ? 'counted' : r.result === 'unclear' ? 'unclear' : 'short', rejection_reason: v ? null : 'no speed measured',
+      con_start: vt(cs ?? r.liftT ?? r.startT), con_end: vt(ce ?? r.topT), ecc_start: vt(es), ecc_end: vt(ee),
+      mcv: v && metres ? v.mv * k : v ? v.mv : null, pcv: v && Number.isFinite(v.pv) ? v.pv * (metres ? k : 1) : null,
+      rom_m: v && metres ? (v.range ?? v.dist) * k : null, con_dur: v ? v.dur ?? v.T ?? null : null, ecc_dur: Number.isFinite(es) && Number.isFinite(ee) ? ee - es : null,
+      confidence: null, view_score: v && Number.isFinite(v.view) ? v.view : null, units: metres ? 'm/s' : 'relative', algorithm_version: LAB.version };
+  });
+  const data = LAB.rec.data({ session: LAB_ID, exercise: EXK, lift: EX.lift || null });
+  const timing = frameTiming(data.frames);
+  const files = {}, blobs = {};
+  const gz = await gzipJson(data); files.landmarks = { sha256: await sha256Hex(gz), bytes: gz.length, format: data.format }; blobs.landmarks = gz;
+  if (barSource === 'plate' && barTrace.length) {
+    const tr = await gzipJson({ format: 'arete-trace/1', units: 'metres', clock: 'video-seconds', heights: barTrace.filter((q) => Number.isFinite(q.y)).map((q) => [vt(q.t), Math.round(q.y * 1e5) / 1e5]) });
+    files.trace = { sha256: await sha256Hex(tr), bytes: tr.length, format: 'arete-trace/1' }; blobs.trace = tr;
+  }
+  let vid = recBlob;
+  if (!vid && source === 'file' && video.src) { try { vid = await (await fetch(video.src)).blob(); } catch {} }
+  if (vid) { const type = vid.type || 'video/mp4'; files.video = { sha256: await sha256Hex(vid), bytes: vid.size, type: type.split(';')[0], ext: /webm/.test(type) ? 'webm' : /quicktime/.test(type) ? 'mov' : 'mp4' }; blobs.video = vid; }
+  let commit = null; try { commit = (await (await fetch('/__dev/lab-info', { cache: 'no-store' })).json()).commit || null; } catch {}
+  const s = pkg.session || {};
+  pkg.session = { ...s, fps_effective: timing.fps ? Math.round(timing.fps * 100) / 100 : null, frames: timing.frames, dropped_frames: timing.dropped, duplicate_frames: timing.duplicates,
+    camera: { ...(s.camera || {}), lens: source === 'camera' ? lensUsed : s.camera?.lens ?? null, source, settings: LAB.camera },
+    calibration: { ...(s.calibration || {}), method: barSource === 'plate' ? 'plate-diameter' : 'height-proportions', heightCm: heightCm || null, metresPerUnit: metres ? k : null, plateDiameterCm: barSource === 'plate' ? diameterCm || 45 : null, trackerMode: liftTr?.mode || null, inferMs: timing.inferMs },
+    device: { userAgent: navigator.userAgent, platform: navigator.userAgentData?.platform || navigator.platform || null, screen: [screen.width, screen.height], dpr: devicePixelRatio },
+    algorithm_version: LAB.version, git_commit: commit, app_version: `${window.Capacitor?.isNativePlatform?.() ? 'app' : 'web'}@${commit ? commit.slice(0, 7) : 'unknown'}`,
+    recorded_at: new Date(liveRecordAt || Date.now()).toISOString(), status: 'recorded', failure_reason: reps.length ? null : 'ARETE found no reps' };
+  Object.assign(pkg, { live, files, sent: {}, recordedAt: Date.now(), viewNote: viewNote || null });
+  for (const [kind, b] of Object.entries(blobs)) await putBlob(LAB_ID, kind, b);
+  await savePackage(pkg);
+  const a = $('lab-next'); a.href = `validation-lab.html#session/${LAB_ID}`; a.hidden = false;
+  setStatus(`Saved to the lab: ${live.filter((r) => r.classification === 'counted').length} reps, ${timing.frames} frames${files.video ? ', video kept' : ''}. Enter the Vitruve readings next.`, 'good');
+  window.__labSaved = { id: LAB_ID, reps: live.length, frames: timing.frames };
+}
 function liftFrame(poses, t, vw, vh, worlds) {
   if (chainDet && chainEnding) return;
   const out = liftSess.push(t, poses, worlds, vw, vh, lastHands);
@@ -1795,6 +1861,7 @@ function endSet() {
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   if (chainCtx) { chainEndedAt = Date.now(); $('rest').hidden = true; $('chain-done').hidden = true; }
   persistTrackedSet();
+  if (LAB) labFinish().catch((e) => { console.error('lab save failed:', e); setStatus(`Couldn’t save this recording to the lab: ${e.message}`, 'warn'); });
   if (EX.pullup) sfx('end');
   $('legend').hidden = true; // the verdict takes that corner
   renderSummary(); show('done'); setStatus('Set complete', 'good');
@@ -2258,13 +2325,14 @@ function startRecording() {
   if (source === 'file') { recT0 = 0; recURL = video.src; return; } // file frames are timed by video.currentTime
   if (!stream || !window.MediaRecorder) return;
   const type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
-  try { rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined); } catch { rec = null; return; }
+  // Lab recordings: a high bitrate, so compression doesn't change what a later replay of the video sees.
+  try { rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), ...(LAB ? { videoBitsPerSecond: 16_000_000 } : {}) }); } catch { rec = null; return; }
   const recorder = rec, chunks = recChunks;
   let bytes = 0;
   recorder.ondataavailable = (e) => {
     if (e.data?.size) { chunks.push(e.data); bytes += e.data.size; }
     // Keep a long recording from consuming unbounded phone memory.
-    if (bytes > 96 * 1024 * 1024 && recorder.state !== 'inactive') recorder.stop();
+    if (bytes > (LAB ? 1536 : 96) * 1024 * 1024 && recorder.state !== 'inactive') recorder.stop();
   };
   recorder.onstop = () => {
     if (rec !== recorder) return;

@@ -7,6 +7,7 @@
 //   node scripts/extract-poses.mjs curl fly         just these folders
 //   node scripts/extract-poses.mjs --force curl     redo even if cached
 //   node scripts/extract-poses.mjs --fps 30         samples per second (default 30)
+//   node scripts/extract-poses.mjs --out f.json v.mp4  one video anywhere, landmarks to f.json (Validation Lab replays)
 //
 // Output: test-videos/.poses/<folder>/<clip>.json and test-videos/.poses/sheets/<folder> - <clip>.jpg
 // test-videos is private and gitignored: these files never leave the computer.
@@ -22,7 +23,11 @@ const VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm']);
 const args = process.argv.slice(2);
 const flag = (f) => { const i = args.indexOf(f); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v; };
 const FPS = Math.max(10, Math.min(60, +(flag('--fps') ?? 30) || 30));
-const force = args.includes('--force'); if (force) args.splice(args.indexOf('--force'), 1);
+const OUT = flag('--out');
+const force = args.includes('--force') || !!OUT; if (args.includes('--force')) args.splice(args.indexOf('--force'), 1);
+// --times a.json: seek to exactly these video times (s) instead of every 1/fps s: a full video replay of a
+// lab recording samples the same instants the phone did.
+const TIMES = flag('--times');
 
 async function findClips(list) {
   const out = [];
@@ -36,7 +41,7 @@ async function findClips(list) {
   for (const a of list) await walk(a.includes('/') || a.includes('\\') ? resolve(a) : join(videosDir, a));
   return out;
 }
-export const cachePath = (clip) => { const rel = relative(videosDir, clip); return join(outDir, dirname(rel), basename(rel, extname(rel)) + '.json'); };
+export const cachePath = (clip) => { if (OUT) return resolve(OUT); const rel = relative(videosDir, clip); return join(outDir, dirname(rel), basename(rel, extname(rel)) + '.json'); };
 
 const clips = [];
 for (const c of await findClips(args)) {
@@ -78,7 +83,7 @@ try {
     const t0 = Date.now();
     console.log(`${rel} …`);
     await (await page.$('#f')).uploadFile(clip);
-    const r = await page.evaluate(async (fps) => {
+    const r = await page.evaluate(async (fps, times) => {
       const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
       v.src = URL.createObjectURL(document.getElementById('f').files[0]);
       await new Promise((ok, bad) => { v.onloadeddata = ok; v.onerror = () => bad(new Error('this browser can’t decode the video')); });
@@ -121,9 +126,11 @@ try {
       };
       window.base = (window.base || 0) + 10_000_000; // models need rising timestamps across clips
       const t0 = performance.now();
-      for (let t = 0.02; t < v.duration - 0.01; t += 1 / fps) {
+      const list = times || []; if (!times) for (let t = 0.02; t < v.duration - 0.01; t += 1 / fps) list.push(t);
+      for (const t of list) {
+        if (t < 0 || t > v.duration) continue;
         await new Promise((ok) => { v.onseeked = ok; v.currentTime = t; });
-        grab(v.currentTime);
+        grab(times ? t : v.currentTime);
       }
       URL.revokeObjectURL(v.src);
       // Contact sheet: 4 columns.
@@ -136,12 +143,12 @@ try {
       }
       const gaps = frames.slice(1).map((f, i) => f.t - frames[i].t);
       return { vw, vh, duration: v.duration, fps, frames, jpg, wall: (performance.now() - t0) / 1000, maxGap: Math.max(0, ...gaps) };
-    }, FPS).catch((err) => ({ error: err.message }));
+    }, FPS, TIMES ? JSON.parse(await readFile(TIMES, 'utf8')) : null).catch((err) => ({ error: err.message }));
     if (r.error) { console.log(`  error: ${r.error}`); continue; }
     const out = cachePath(clip); await mkdir(dirname(out), { recursive: true });
     const { jpg, ...data } = r;
     await writeFile(out, JSON.stringify({ clip: rel.split(sep).join('/'), ...data }));
-    if (jpg) { const sd = join(outDir, 'sheets'); await mkdir(sd, { recursive: true }); await writeFile(join(sd, rel.split(sep).join(' - ').replace(extname(rel), '.jpg')), Buffer.from(jpg.split(',')[1], 'base64')); }
+    if (jpg) { const sd = OUT ? dirname(out) : join(outDir, 'sheets'); await mkdir(sd, { recursive: true }); await writeFile(join(sd, rel.split(sep).join(' - ').replace(extname(rel), '.jpg')), Buffer.from(jpg.split(',')[1], 'base64')); }
     const seen = r.frames.filter((f) => f.poses.length).length;
     console.log(`  ${r.frames.length} frames (${(r.frames.length / r.duration).toFixed(1)}/s, biggest gap ${(r.maxGap * 1000).toFixed(0)} ms), body seen in ${Math.round((100 * seen) / Math.max(1, r.frames.length))}% · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   }

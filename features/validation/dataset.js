@@ -1,0 +1,115 @@
+// Turns the lab's tables (as synced by the CLI or read by the lab page) into comparison pairs and the
+// statistics the lab and the reports show. Pure. Only comparable quantities are paired; every set that
+// can't be paired is listed with the reason, never silently dropped.
+
+import { comparable, sessionCounts, LAB_EXERCISES } from './protocol.js';
+import { agreement, detection, pairedMae, velocityLossError, byGroup, judgeTargets, speedBand } from './stats.js';
+import { suggestMatches } from './matching.js';
+
+const fin = Number.isFinite;
+const exerciseOf = (key, list = LAB_EXERCISES) => list.find((x) => x.key === key) || null;
+
+/** Indexes the synced tables by session. db: { sessions, reps, references, matches, annotations, assets, participants, exercises }. */
+export function indexDb(db) {
+  const by = (rows, k = 'session_id') => { const m = new Map(); for (const r of rows || []) { if (!m.has(r[k])) m.set(r[k], []); m.get(r[k]).push(r); } return m; };
+  return {
+    sessions: db.sessions || [], reps: by(db.reps), references: by(db.references), matches: by(db.matches), annotations: by(db.annotations), assets: by(db.assets),
+    participants: new Map((db.participants || []).map((p) => [p.code, p])), exercises: db.exercises && db.exercises.length ? db.exercises.map(normExercise) : LAB_EXERCISES,
+    partitions: db.partitions || {}, sealed: new Map((db.sealed || []).map((x) => [x.session_id, x.sealed])),
+  };
+}
+const normExercise = (x) => ({ key: x.key, name: x.name, cameraPage: x.camera_page || x.cameraPage, cameraEx: x.camera_ex || x.cameraEx, method: x.method, point: x.point || (x.method === 'plate' ? 'bar' : 'hand'), quantity: x.quantity, week: x.week });
+
+/**
+ * Prediction reps for a session: the live rows (source live), or a replay's rows for that session.
+ * Matches each reference to a prediction rep: through the live match (time overlap with the live rep it
+ * was matched to), then the rest by order and speed. Returns [{ ref, rep|null }] plus unmatched reps.
+ */
+export function pairSession({ references, matches, live, predicted }) {
+  const refs = [...references].sort((a, b) => a.ref_index - b.ref_index);
+  const preds = [...predicted].filter((r) => r.classification === 'counted').sort((a, b) => (a.con_start ?? 0) - (b.con_start ?? 0));
+  const liveById = new Map(live.map((r) => [r.id, r]));
+  const matchOf = new Map(matches.map((m) => [m.reference_id, m]));
+  const used = new Set(), out = new Map();
+  const isLive = predicted === live;
+  for (const ref of refs) {
+    const m = matchOf.get(ref.id);
+    if (!m || !m.rep_id) continue;
+    const anchor = liveById.get(m.rep_id); if (!anchor) continue;
+    if (isLive) { out.set(ref.id, anchor); used.add(anchor); continue; }
+    let best = null, bo = 0;
+    for (const p of preds) { if (used.has(p) || !fin(p.con_start) || !fin(anchor.con_start)) continue; const ov = Math.min(p.con_end, anchor.con_end) - Math.max(p.con_start, anchor.con_start); if (ov > bo) { bo = ov; best = p; } }
+    if (best) { out.set(ref.id, best); used.add(best); }
+  }
+  // References the live match didn't place (a rep ARETE missed live, or no anchor): by order and speed among what's left.
+  const restRefs = refs.filter((r) => !out.has(r.id) && !(isLive && matchOf.has(r.id)));
+  const restPreds = preds.filter((p) => !used.has(p));
+  if (restRefs.length && restPreds.length && !isLive) {
+    const s = suggestMatches(restPreds, restRefs);
+    for (const p of s.pairs) if (p.repIndex != null) { out.set(restRefs[p.refIndex].id, restPreds[p.repIndex]); used.add(restPreds[p.repIndex]); }
+  }
+  return { pairs: refs.map((ref) => ({ ref, rep: out.get(ref.id) || null })), extra: preds.filter((p) => !used.has(p)) };
+}
+
+/**
+ * Pairs and per-set detection for a set of sessions. predictionsFor(session) → rows like val_reps (live or a replay).
+ * quantityFor(session) → what the predictions measure (live body lifts: landmark-velocity).
+ */
+export function buildPairs(idx, { sessions = idx.sessions, predictionsFor = (s) => (idx.reps.get(s.id) || []).filter((r) => r.source === 'live'), quantityFor = null, partitionOf = (s) => idx.partitions[s.id] || null } = {}) {
+  const pairs = [], sets = [], excluded = [], perSession = [];
+  for (const s of sessions) {
+    const ex = idx.exercises.find((x) => x.key === s.exercise_key) || exerciseOf(s.exercise_key);
+    const refs = (idx.references.get(s.id) || []);
+    const live = (idx.reps.get(s.id) || []).filter((r) => r.source === 'live');
+    const preds = predictionsFor(s) || [];
+    const sealed = idx.sealed.get(s.id) || 0;
+    if (!refs.length) { excluded.push({ session: s.id, why: sealed ? `${sealed} final-test readings are sealed` : 'no reference readings' }); continue; }
+    const q = quantityFor ? quantityFor(s, ex) : ex ? (ex.method === 'plate' ? ex.quantity : 'landmark-velocity') : null;
+    const cmp = comparable({ areteQuantity: q, areteP: ex ? ex.point : null, reference: { ...(s.reference || {}), quantity: refs[0].quantity, device: refs[0].device } });
+    const { pairs: ps, extra } = pairSession({ references: refs, matches: idx.matches.get(s.id) || [], live, predicted: preds });
+    // A rep ARETE judged short but the lab matched to a reading still pairs for speed, but detection only
+    // credits counted reps (otherwise precision could pass 100%).
+    const real = ps.length, matched = ps.filter((p) => p.rep && p.rep.classification === 'counted').length;
+    const counted = preds.filter((r) => r.classification === 'counted').length;
+    sets.push({ session: s.id, counted, matched, references: real, measuredMatched: ps.filter((p) => p.rep && p.rep.classification === 'counted' && fin(p.rep.mcv)).length });
+    const part = partitionOf(s), p = idx.participants.get(s.participant_code);
+    const setPairs = [];
+    for (const { ref, rep } of ps) {
+      if (!rep) continue;
+      const row = {
+        session: s.id, participant: s.participant_code, exercise: s.exercise_key, condition: s.condition, partition: part,
+        angle: s.camera?.angle_deg ?? null, distance: s.camera?.distance_m ?? null, cameraHeight: s.camera?.height_m ?? null, orientation: s.body_orientation,
+        device: s.device?.model || s.device?.platform || null, lens: s.camera?.lens || null, algorithm: rep.algorithm_version || s.algorithm_version || null,
+        arete: rep.units === 'm/s' ? rep.mcv : NaN, ref: ref.mcv, aretePeak: rep.pcv, refPeak: ref.pcv, areteRom: rep.rom_m, refRom: ref.rom_m,
+        areteDur: rep.con_dur, refDur: ref.con_dur, view: rep.view_score, confidence: rep.confidence, refIndex: ref.ref_index, repIndex: rep.rep_index,
+        speedBand: fin(ref.mcv) ? speedBand(ref.mcv) : 'unknown', height: p?.height_cm ?? null,
+      };
+      setPairs.push(row);
+    }
+    if (!cmp.ok) { excluded.push({ session: s.id, why: cmp.why, pairs: setPairs.length }); perSession.push({ session: s.id, comparable: false, why: cmp.why, ...sessionCounts({ reps: live, references: refs, matches: idx.matches.get(s.id) || [], annotations: idx.annotations.get(s.id) || [] }) }); continue; }
+    pairs.push(...setPairs);
+    perSession.push({ session: s.id, comparable: true, pairs: setPairs.length, extra: extra.length, missed: real - matched, ...agreement(setPairs) });
+  }
+  return { pairs, sets, excluded, perSession };
+}
+
+/** The full summary a report or the lab shows. */
+export function summarise({ pairs, sets, excluded }, { targets, minPairs } = {}) {
+  const valid = pairs.filter((p) => fin(p.arete) && fin(p.ref));
+  const bySet = new Map(); for (const p of valid) { if (!bySet.has(p.session)) bySet.set(p.session, []); bySet.get(p.session).push(p); }
+  const rom = pairedMae(valid, 'areteRom', 'refRom', 100), timing = pairedMae(valid, 'areteDur', 'refDur', 1000), peak = pairedMae(valid, 'aretePeak', 'refPeak');
+  const vl = velocityLossError([...bySet.values()].map((ps) => ps.sort((a, b) => a.refIndex - b.refIndex)));
+  const summary = {
+    agreement: agreement(valid), detection: detection(sets),
+    romMaeCm: rom.mae, romN: rom.n, timingMaeMs: timing.mae, timingN: timing.n, peakMae: peak.mae, peakN: peak.n,
+    velocityLossMaePts: vl.mae, velocityLossSets: vl.sets, excluded, pairsWithoutSpeed: pairs.length - valid.length,
+  };
+  if (targets) summary.targets = { initial: judgeTargets(summary, targets.initial, minPairs), advanced: judgeTargets(summary, targets.advanced, minPairs) };
+  summary.groups = Object.fromEntries(['exercise', 'condition', 'participant', 'angle', 'distance', 'orientation', 'device', 'speedBand', 'algorithm', 'partition'].map((k) => [k, byGroup(valid, k)]));
+  summary.groups.view = byGroup(valid, (p) => (fin(p.view) ? (p.view >= 0.9 ? '≥ 0.90' : p.view >= 0.7 ? '0.70–0.90' : '< 0.70') : 'not recorded'));
+  return summary;
+}
+
+/** Rows for CSV export: one per pair. */
+export const PAIR_COLUMNS = ['session', 'participant', 'exercise', 'condition', 'partition', 'angle', 'distance', 'cameraHeight', 'orientation', 'device', 'lens', 'algorithm', 'refIndex', 'repIndex', 'ref', 'arete', 'refPeak', 'aretePeak', 'refRom', 'areteRom', 'refDur', 'areteDur', 'view', 'speedBand'];
+export const toCsv = (rows, cols) => [cols.join(','), ...rows.map((r) => cols.map((c) => { const v = r[c] == null || (typeof r[c] === 'number' && !fin(r[c])) ? '' : String(r[c]); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(','))].join('\n') + '\n';
