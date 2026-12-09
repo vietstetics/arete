@@ -56,12 +56,44 @@ Run `npm run validation:exercise-coverage` for the live list. On the 138 logger 
 
 Nothing in the measurement itself changed yet. Reps and speeds are exactly as before; only the labels are new.
 
-## Next stages
+## Stage 3: the camera follows the registry (branch `velocity-2-stage3`)
 
-**3. Measurement providers**
-- Route the camera through `profileFor` instead of `trackerModeFor`.
-- Ask for the variant and side before recording.
-- Move the 14 different-point exercises to their registry point: a new `end`, or a point-path tracker (`measurePoint`) for velocity.
+- **`features/velocity/services/cameraPlan.js`** decides, for each exercise and variant, which camera setup runs and which point it measures.
+  - `speed` is true only when that point is the registry's point.
+  - Otherwise the camera counts reps, gives no m/s (`speed=off`), and shows and saves the reason.
+  - Custom names outside the registry keep the old name match.
+- **Logger** (`workout.js prepareWorkoutTracking`, `workouts.html`):
+  - The camera button and its setup now come from the plan.
+  - An exercise with variants opens **`camera-setup.html`** first. It asks how you're doing it (barbell or dumbbells, pads or grips, which part moves) and remembers the answer per exercise (`arete_tracking_choices`). The camera page has a "Change how you do it" link.
+  - The working side isn't asked: the lift session already tracks each side on its own.
+- **The 14 exercises that measured another point:**
+  - **Pull-up and assisted pull-up:** the shoulders (new `pullUpShoulders`: shoulder height in torso lengths).
+  - **Hack squat, pendulum squat, shoulder-pad machine squat and Smith squat without plates:** the shoulders (new `hackSquatShoulders`). Reps still come from hip→ankle; speed comes from the shoulders' travel away from the feet.
+  - **Hand-held, cable and grip lateral raises:** the wrist (new `lateralRaiseWrist`: raise angle × shoulder→wrist distance × arm length). Elbow-pad machines stay at the elbow.
+  - **Leg press:** the same hip↔ankle reading, now labelled as the end that moves (footplate → ankle, seat → hips).
+  - **Smith squat with plates:** the plate page.
+  - **Machine dip:** handles → the triceps (wrist) setup; body moves → dip (shoulders).
+  - **No camera setup until a tracker for the right movement exists,** each with its reason saved:
+    - seated calf raise: the standing setup reads the whole body rising;
+    - cable hip abduction and adduction: the hip machine setup reads both knees;
+    - RDL and stiff-leg deadlift: the deadlift page starts from the floor.
+- **Also routed now:** incline bench (barbell → plate, dumbbells → press) and the low-incline Smith press.
+- **What each record saves:** every set saves its variant and measured point. If the plate is lost (bar speed falls back to the body) or speed is off, the set is kept but marked not accepted, so it never counts as that exercise's speed.
+- **Coverage:** `npm run validation:exercise-coverage` now lists every exercise and variant (185 setups):
+  - 104 have speed at the registry point;
+  - 5 count reps only;
+  - 67 have no camera yet;
+  - 8 are holds (6 go to the isometric page; Plank and Side Plank have no camera yet);
+  - 1 has no velocity.
+- **Algorithm version:** the registry and camera plan files are now part of it.
+- **Tests:**
+  - `cameraPlan.test.js` (7) and `registryLifts.test.js` (5). The new trackers count the same reps as their originals; the hand's arc is longer than the elbow's; pull-up shoulders and hips agree within 10%.
+  - The velocity browser test runs the three new setups, a speed-off Pec Deck, and the setup-page flow.
+  - Full suite 621/621, typecheck, validation 4/4 + 1/1, velocity, machine and startup browser tests pass.
+
+Still estimates: the new speeds use the same average body proportions as before. Nothing is checked against the Vitruve yet.
+
+## Next stages
 
 **4. Engine adapter**
 - Feed `observation()` trajectories (point path, real timestamps) into `barMetrics`.

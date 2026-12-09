@@ -58,6 +58,7 @@ export function pickLifter(poses, prev = null, { vw = 1, vh = 1 } = {}) {
  *              over time (liftTrackers `slow`): a body's width doesn't change, its reading jitters
  *   thighAngle angle between the two thighs (hip→knee), degrees: grows as the knees open (hip abduction)
  *   hipAnkleL/R hip→ankle distance ÷ leg length (thigh + shin): 1 = standing straight (squats, leg press)
+ *   shAnkleL/R shoulder→ankle distance ÷ leg length: the shoulders' travel away from fixed feet (hack squat)
  *   hipSagL/R  how far the hip sits off the shoulder→knee line, in torso lengths (0 = straight: hip thrust lockout)
  *   hipVis     { L, R } how clearly shoulder, hip and knee are seen (hip-hinge lifts)
  *   hipsVis    { L, R } how clearly each hip is seen (the body's height: pull-ups)
@@ -66,6 +67,7 @@ export function pickLifter(poses, prev = null, { vw = 1, vh = 1 } = {}) {
  *   y2d        mid-shoulder height in the picture, in torso lengths (grows upwards) — whole-body moves
  *   hipY2d     mid-hip height in the picture, in torso lengths (grows upwards)
  *   hipYpx     mid-hip height in the picture, pixels (grows upwards)
+ *   shoulderYpx mid-shoulder height in the picture, pixels (grows upwards)
  *   wristY2dL/R wrist height in the picture, in torso lengths (grows upwards)
  *   rise2d     shoulders and hips above the toes in the picture, in torso lengths: the whole body
  *              going up on the toes (calf raise), whatever the phone's distance or tilt
@@ -113,6 +115,7 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
     (out.hipsVis ||= {})[s] = v(j.H);
     const thigh = dist(H, K);
     out['hipAnkle' + s] = thigh + shinLen > 0 ? dist(H, A) / (thigh + shinLen) : NaN;
+    out['shAnkle' + s] = thigh + shinLen > 0 ? dist(S, A) / (thigh + shinLen) : NaN;
     { const sk = sub(K, S), n2 = dot(sk, sk), tor = dist(S, H); if (n2 > 1e-12 && tor > 0) { const u = Math.max(0, Math.min(1, dot(sub(H, S), sk) / n2)); out['hipSag' + s] = dist(H, add(S, mul(sk, u))) / tor; } else out['hipSag' + s] = NaN; }
     out['elbow' + s] = angleAt(S, E, W);
     out['knee' + s] = angleAt(H, K, A);
@@ -151,6 +154,7 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
   out.y2d = -mid(Q(11), Q(12))[1] / torso2d;
   out.hipY2d = -mid(Q(23), Q(24))[1] / torso2d;
   out.hipYpx = -mid(Q(23), Q(24))[1]; // pixels, up = bigger (for a scale fixed over the set)
+  out.shoulderYpx = -mid(Q(11), Q(12))[1]; // the same for the shoulders
   // The toes seen (side-on, the far foot is behind the near one: the near one alone is enough).
   const toes = [31, 32].filter((i) => v(i) >= minVis), toeY = toes.reduce((a, i) => a + Q(i)[1], 0) / toes.length;
   out.rise2d = toes.length ? (toeY - (Q(11)[1] + Q(12)[1] + Q(23)[1] + Q(24)[1]) / 4) / torso2d : NaN;

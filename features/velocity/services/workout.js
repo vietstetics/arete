@@ -2,6 +2,9 @@
 // A capture token also prevents an old camera tab overwriting a newer take.
 import { velocitySourceFor } from './sources.js';
 import { listSetRecords } from './record.js';
+import { cameraPlanFor, cameraAvailable, savedChoice, saveChoice } from './cameraPlan.js';
+
+export { cameraPlanFor, cameraAvailable, savedChoice, saveChoice };
 
 export const ACTIVE_WORKOUT_KEY = 'jarvis_active_workout';
 
@@ -96,12 +99,36 @@ export function parseWorkoutContext(search = '') {
   return Object.values(context).every((v) => typeof v === 'string' && v.length > 0 && v.length <= 200) ? context : null;
 }
 
-/** Prepare a launch; caller saves workout before navigating to the returned URL. */
-export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId = `capture-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, userId, chain = false } = {}) {
+/**
+ * Writes a camera plan (cameraPlan.js) into a camera URL's parameters: the setup to run, the registry
+ * profile and variant, the point measured, and speed=off with the reason when that point isn't the
+ * registry's. Used here and by camera-setup.html once the variant is chosen.
+ */
+export function applyPlan(params, plan) {
+  params.set('ex', plan.ex);
+  params.set('profile', plan.profile.id);
+  if (plan.profile.variant) params.set('variant', plan.profile.variant); else params.delete('variant');
+  params.set('measured', plan.measured);
+  if (plan.speed) { params.delete('speed'); params.delete('why'); } else { params.set('speed', 'off'); params.set('why', plan.why); }
+  if (plan.hand) params.set('velocitySource', 'hand');
+  return params;
+}
+
+/**
+ * Prepare a launch; caller saves workout before navigating to the returned URL.
+ * Registry exercises follow their camera plan (cameraPlan.js); choice: { variant } remembered for this
+ * exercise. Without a needed choice the URL is camera-setup.html, which asks and then opens the camera.
+ */
+export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId = `capture-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, userId, chain = false, choice = null } = {}) {
   const exercise = workout?.exercises?.find((e) => e.id === exerciseId);
   const set = exercise?.sets?.find((s) => s.id === setId);
-  const mode = trackerModeFor(exercise);
-  if (!workout?.id || !set || !mode) throw new Error('This exercise has no supported camera setup.');
+  const plan = exercise ? cameraPlanFor(exercise, { variant: choice?.variant ?? null }) : null;
+  const mode = plan ? plan.ex : trackerModeFor(exercise);
+  if (!workout?.id || !set) throw new Error('This exercise has no supported camera setup.');
+  if (plan && !cameraAvailable(exercise)) throw new Error(cameraPlanFor(exercise, { useDefault: true }).why || 'This exercise has no supported camera setup.');
+  if (plan && plan.ready && !plan.page) throw new Error(plan.why || 'This exercise has no supported camera setup.');
+  if (plan && plan.page === 'isometric.html') throw new Error('Holds open the isometric camera.');
+  if (!plan && !mode) throw new Error('This exercise has no supported camera setup.');
   set.velocityCaptureId = captureId;
   // Reaching an endpoint and succeeding at a maximum describe a completed
   // attempt; neither can be assumed for a newly recorded take.
@@ -127,6 +154,8 @@ export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId =
     if (Number.isFinite(set.reportedEffort.rpe)) params.set('reportedRpe',String(set.reportedEffort.rpe));
     if (set.reportedEffort.enteredAs) params.set('effortSource',set.reportedEffort.enteredAs);
   }
+  if (plan && !plan.ready) { params.delete('ex'); params.set('profile', plan.profile.id); return `camera-setup.html?${params}`; }
+  if (plan) applyPlan(params, plan);
   return `curl-lab.html?${params}`;
 }
 

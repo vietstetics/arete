@@ -1047,7 +1047,7 @@ function renderExercise(ex, nx){
   ].filter(Boolean).join('');
   const equip = [ex.machine ? machineLabel(ex.machine) : ex.equipmentKey, ex.unilateral ? 'Unilateral' : ''].filter(Boolean).join(' · ');
   const isoOk = !!(window.IsoTracking && window.IsoTracking.isoModeFor(ex));
-  const camOk = isoOk || (window.VelocityWorkout && window.VelocityWorkout.trackerModeFor(ex));
+  const camOk = isoOk || (window.VelocityWorkout && window.VelocityWorkout.cameraAvailable(ex));
   const camSet = nextHere || ex.sets[ex.sets.length-1];
   const open = _exOpen.has(ex.id);
   return `<section class="card ex${isCur?' is-cur':''}${ws.length&&wDone===ws.length?' is-done':''}">
@@ -1328,14 +1328,16 @@ async function trackWorkoutSet(eid,sid,chain=false){
     const previous=active.exercises.flatMap(e=>e.sets||[]).filter(s=>s.completedAt).sort((a,b)=>b.completedAt-a.completedAt)[0];
     const selected=findEx(eid).sets.find(s=>s.id===sid);
     if(previous && previous.id!==sid){ selected.restSec=Math.max(0,(Date.now()-previous.completedAt)/1000); selected.restMethod='logger-completion-to-camera-launch'; }
-    const url=tracking.prepareWorkoutTracking(active,eid,sid,{userId:trainingUserId(),chain});
+    // The exercise tracking registry decides the camera setup; a remembered variant (barbell or dumbbells,
+    // pads or grips…) skips the question on camera-setup.html.
+    const url=tracking.prepareWorkoutTracking(active,eid,sid,{userId:trainingUserId(),chain,choice:tracking.savedChoice(localStorage,findEx(eid).name)});
     saveActive();
     location.href=url;
   }catch(err){ toast(err.message || 'Camera tracking could not open'); }
 }
 function renderTrackedSet(ex,s){
   const iso=!!(window.IsoTracking && window.IsoTracking.isoModeFor(ex));
-  const supported=iso || (window.VelocityWorkout && window.VelocityWorkout.trackerModeFor(ex));
+  const supported=iso || (window.VelocityWorkout && window.VelocityWorkout.cameraAvailable(ex));
   const endpoint=s.rirEndpoint || s.failureEndpoint?.type || '';
   const again=iso ? !!s.isometric : !!s.velocity;
   return `<div class="velocity-row">${supported?`<button class="btn btn-s btn-xs" onclick="trackWorkoutSet('${ex.id}','${s.id}')">${again?'Track again':iso?'Track pushes with camera':'Track reps with camera'}</button>`:''}

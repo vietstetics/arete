@@ -102,6 +102,11 @@ function seated(P, knee) {
  * Returns { pose (33 × {x, y, z, visibility}), world (33 × {x, y, z}) } in a vw × vh picture.
  */
 export function demoLiftPose(lift, value, { vw = 1280, vh = 720, front = false } = {}) {
+  // Registry-led versions move the same body as their originals (the pull-up's shoulders sit one torso
+  // above its hips: value 100 lower).
+  if (lift === 'pullUpShoulders') { lift = 'pullUp'; value += 100; }
+  else if (lift === 'lateralRaiseWrist') lift = 'lateralRaise';
+  else if (lift === 'hackSquatShoulders') lift = 'hackSquat';
   let P = base();
   if (POSE[lift]) POSE[lift](P, value);
   hands(P);
@@ -141,4 +146,5 @@ export const DEMO_RANGE = {
   pulldown: [175, -5], fly: [360, 160], legExtension: [90, 8], legCurl: [168, 75], calfRaise: [-250, -265],
   lateralRaise: [170, 95], hipAbduction: [-110, -250], hipAdduction: [250, 110],
   pullUp: [128, 45], hackSquat: [-55, -97], backExtension: [90, 8], hipThrust: [58, 8],
+  lateralRaiseWrist: [170, 95], pullUpShoulders: [28, -55], hackSquatShoulders: [-55, -97],
 };

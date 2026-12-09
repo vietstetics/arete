@@ -10,6 +10,9 @@ export const ALGORITHM_FILES = [
   'features/standard/services/repEngine.js',
   'features/standard/services/velocity.js',
   'features/validation/replay.js',
+  // Which point each exercise is measured at (VBT 2.0): a change here is a change in what is measured.
+  'features/velocity/data/trackingRegistry.js',
+  'features/velocity/services/cameraPlan.js',
 ];
 
 /** readText(path) → file text. Line endings are normalised so Windows and phone copies hash alike. */

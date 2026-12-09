@@ -592,6 +592,20 @@ const EXERCISES = {
     intro: 'Tracked by <b>how high your body rises</b> (your hips, in your own torso lengths, so it reads the same from any distance; your hands and head can leave the top of the picture). Your <b>first rep sets the standard</b>; every rep after must reach both to count.',
     rep1: 'Rep 1 sets the standard — pull from your hang, lower back down', finding: 'Hang from the bar — finding you', still: 'Hang still — then pull', show: 'Show your hips and legs' }),
 };
+// Registry-led setups (features/velocity/services/cameraPlan.js): the same movement and reps as their
+// originals, with speed read at the point the exercise tracking registry names.
+EXERCISES.lateralWrist = { ...EXERCISES.lateral, lift: 'lateralRaiseWrist', name: 'Lateral raise · hands', demo: { plan: demoPlan(...DEMO_RANGE.lateralRaiseWrist) } };
+EXERCISES.pullUpShoulders = { ...EXERCISES.pullUp, lift: 'pullUpShoulders', demo: { plan: demoPlan(...DEMO_RANGE.pullUpShoulders) },
+  intro: 'Tracked by <b>how high your shoulders rise</b> (in your own torso lengths, so it reads the same from any distance). Your <b>first rep sets the standard</b>; every rep after must reach both to count.',
+  setup: 'Phone propped still (not held), in front or behind, 2–3 m away, your shoulders and hips in view the whole set', show: 'Show your shoulders and hips' };
+EXERCISES.hackSquatShoulders = { ...EXERCISES.hackSquat, lift: 'hackSquatShoulders', demo: { plan: demoPlan(...DEMO_RANGE.hackSquatShoulders) },
+  intro: 'Reps from the <b>distance between your hips and ankles</b>; speed is your <b>shoulders’ travel</b> away from your feet (the sled’s travel), in your own leg lengths. Your <b>first rep sets the standard</b>; every rep after must reach both to count.',
+  show: 'Show your shoulders, hips, knees and feet' };
+// The camera plan from the logger: what this set measures, and speed=off (with why) when the setup can't
+// yet measure the registry's point for this exercise: reps are still counted, no m/s is given.
+const PLANQ = new URLSearchParams(location.search);
+const SPEED_OFF = PLANQ.get('speed') === 'off', SPEED_WHY = (PLANQ.get('why') || '').slice(0, 300);
+const PLAN_PROFILE = PLANQ.get('profile'), PLAN_VARIANT = PLANQ.get('variant'), PLAN_MEASURED = PLANQ.get('measured');
 const EXQ = new URLSearchParams(location.search).get('ex');
 const AUTO = EXQ === 'auto';
 let EXK = EXERCISES[EXQ] ? EXQ : 'curl';
@@ -710,6 +724,8 @@ const LIFT_GUIDES = {
   calfRaise: [['best', 1, 'Side-on or at 45°, phone propped up', '2–3 m away, head to feet in view.'], ['avoid', 2, 'Held in your hand or by someone', 'A calf raise moves a few centimetres: a shaking phone moves more than that.'], 'Feet in frame the whole set. From behind works when the phone is still.'],
 };
 for (const [k, [best, avoid, note]] of Object.entries(LIFT_GUIDES)) GUIDES[k] = { svg: GUIDES.curl.svg, items: [best, avoid], note };
+GUIDES.pullUpShoulders = { ...GUIDES.pullUp, note: 'Speed is your shoulders’ rise; keep shoulders and hips in view the whole set.' };
+GUIDES.hackSquatShoulders = { ...GUIDES.hackSquat, note: 'Speed is your shoulders’ travel away from your feet: keep shoulders, hips, knees and feet in view.' };
 GUIDES.deadlift = {
   svg: GUIDES.squat.svg,
   items: [
@@ -736,6 +752,7 @@ GUIDES.lateral = {
   ],
   note: 'Keep your shoulders and elbows in frame the whole set, arms down to the top. Speed is your elbows’ travel; add your height for m/s.',
 };
+GUIDES.lateralWrist = { ...GUIDES.lateral, note: 'Keep your shoulders, elbows and hands in frame the whole set, arms down to the top. Speed is your hands’ travel; add your height for m/s.' };
 GUIDES.tbar = {
   svg: GUIDES.curl.svg,
   items: [
@@ -762,6 +779,13 @@ GUIDES.pullup = {
   ],
   note: '<b>Rear camera, portrait.</b> Lens at about head height when you stand, tilted up a little so the bar sits near the top of the picture with your hips still in frame. Prop the phone up rather than holding it. The view fills the screen, so a screen recording shows everything.',
 };
+// Under the intro: a set whose camera plan has speed off says why; a chosen variant can be changed.
+function planNote() {
+  if (!PLAN_PROFILE) return '';
+  const q = new URLSearchParams(location.search); q.delete('ex');
+  const change = PLAN_VARIANT ? ` <a href="camera-setup.html?${esc(q)}">Change how you do it</a>` : '';
+  return SPEED_OFF ? `<br><small><b>Speed is off for this setup.</b> ${esc(SPEED_WHY)}${change}</small>` : change ? `<br><small>${change}</small>` : '';
+}
 function renderGuide() {
   const g = GUIDES[EXK];
   $('guide').innerHTML = `<div class="guide-h" id="guide-h">Where to put your phone</div>${g.svg}
@@ -1018,6 +1042,7 @@ let heightCm = readNum(HEIGHT_KEY), kg = readNum(KG_KEY);
 const loadHistory = () => { try { const h = JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); return Array.isArray(h) ? h : []; } catch { return []; } };
 let armLens = [];
 function mpu() {
+  if (SPEED_OFF) return NaN; // the plan says this setup can't measure this exercise's point: reps only
   if (barSource === 'plate') return 1; // the plate is measured in metres
   if (EX.lift) { const u = liftTr ? liftTr.unit : NaN; return heightCm && Number.isFinite(u) ? (u * heightCm) / 100 : NaN; } // body units × your height
   if (EX.row) return heightCm ? (PROPORTIONS.arm * heightCm) / 100 : NaN; // the row is measured in arm lengths
@@ -2110,7 +2135,8 @@ function currentLiveRecord() {
   const defaults = { curl: ['Dumbbell Curl', 'Dumbbell'], squat: ['Back Squat', 'Barbell'], bench: ['Bench Press', 'Barbell'], lateral: ['Lateral Raise', 'Dumbbell'], deadlift: ['Deadlift', 'Barbell'], auto: ['Barbell lift', 'Barbell'], row: ['T-bar Row', 'T-bar'], press: ['Chest Press', 'Machine'], tbar: ['T-bar Row', 'T-bar'], pullup: ['Pull-up', 'Bodyweight'],
     triceps: ['Triceps Extension', 'Cable'], shoulderPress: ['Shoulder Press', 'Dumbbell'], pulldown: ['Lat Pulldown', 'Cable'], dip: ['Dip', 'Bodyweight'],
     fly: ['Chest Fly', 'Machine'], legExtension: ['Leg Extension', 'Machine'], legCurl: ['Leg Curl', 'Machine'], calfRaise: ['Calf Raise', 'Machine'], hipAbduction: ['Hip Abduction', 'Machine'], hipAdduction: ['Hip Adduction', 'Machine'], pullUp: ['Pull-up', 'Bodyweight'], hackSquat: ['Hack Squat', 'Machine'], backExtension: ['Back Extension', 'Bodyweight'], hipThrust: ['Hip Thrust', 'Barbell'] };
-  const [name, equipment] = defaults[EXK];
+  Object.assign(defaults, { lateralWrist: ['Dumbbell Lateral Raise', 'Dumbbell'], pullUpShoulders: ['Pull-Up', 'Bodyweight'], hackSquatShoulders: ['Hack Squat', 'Machine'] });
+  const [name, equipment] = defaults[EXK] || [EX.name || EXK, ''];
   const exerciseName = params.get('exerciseName') || name;
   let userId = params.get('userId') || null;
   try { userId ||= window.Auth?.localSession()?.email || null; } catch {}
@@ -2136,7 +2162,11 @@ function currentLiveRecord() {
   record.massContext = 'External load only; body mass is excluded from power estimates';
   // The registry's target for this exercise (docs/exercise-tracking-registry.md) vs the point this set was
   // actually measured at, so calibration pairs are only compared like with like.
-  record.trackingProfile = recordProfile(exerciseName, { measured: barSource === 'plate' ? 'plate' : EX.height ? ({ squat: 'hipMid', bench: 'wrist', deadlift: 'wrist' })[EXK] : null });
+  record.trackingProfile = recordProfile(exerciseName, { variant: PLAN_VARIANT, measured: barSource === 'plate' ? 'plate' : EX.height ? ({ squat: 'hipMid', bench: 'wrist', deadlift: 'wrist' })[EXK] : PLAN_MEASURED });
+  if (record.trackingProfile) record.trackingProfile.speedOff = SPEED_OFF;
+  // Measured somewhere other than the exercise's point (plate lost, or a setup that reads another point):
+  // kept, but never used as this exercise's speed for calibration or history.
+  if (record.trackingProfile && !record.trackingProfile.matches && record.quality) { record.quality.accepted = false; record.quality.note = SPEED_OFF ? SPEED_WHY : `Measured at ${record.trackingProfile.measured || 'another point'}, not ${record.trackingProfile.target}: not this exercise's speed`; }
   const rest = params.get('restSec');
   if (rest !== null && Number.isFinite(+rest) && +rest>=0) record.restSec=+rest;
   if (params.get('restMethod')) record.restMethod=params.get('restMethod');
@@ -2618,7 +2648,7 @@ function liftUI() {
   document.title = 'Arete — ' + EX.title;
   document.querySelector('.ttl').firstChild.textContent = (EX.short || EX.title) + ' ';
   $('pre-h').textContent = EX.name;
-  $('intro').innerHTML = EX.intro + (EX.auto ? `<br><small>Or choose it: ${['squat', 'bench', 'deadlift'].map((x) => `<a href="${liftURL(x)}">${liftName(x)}</a>`).join(' · ')}</small>` : '');
+  $('intro').innerHTML = EX.intro + planNote() + (EX.auto ? `<br><small>Or choose it: ${['squat', 'bench', 'deadlift'].map((x) => `<a href="${liftURL(x)}">${liftName(x)}</a>`).join(' · ')}</small>` : '');
   // Squat, bench and deadlift use both sides of the body, so there's no arm or leg to pick.
   $('arm-btn').hidden = !!EX.height || !!EX.pullup || !!EX.row || !!EX.auto || !!EX.lift;
   if (EX.height || EX.auto || EX.lift) {

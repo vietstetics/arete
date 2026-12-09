@@ -20,7 +20,7 @@ let browser;
 try {
   browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const mode of ['curl', 'squat', 'bench', 'deadlift', 'auto&lift=squat', 'auto&lift=bench', 'auto&lift=deadlift', 'squat&quick=1', 'bench&quick=1', 'deadlift&quick=1', 'auto&lift=squat&quick=1', 'auto&lift=deadlift&quick=1', 'row', 'press', 'lateral', 'tbar', 'pullup', 'triceps', 'shoulderPress', 'pulldown', 'dip', 'fly', 'legExtension', 'legCurl', 'calfRaise', 'hipAbduction', 'hipAdduction', 'pullUp', 'hackSquat', 'backExtension', 'hipThrust']) {
+  for (const mode of ['curl', 'squat', 'bench', 'deadlift', 'auto&lift=squat', 'auto&lift=bench', 'auto&lift=deadlift', 'squat&quick=1', 'bench&quick=1', 'deadlift&quick=1', 'auto&lift=squat&quick=1', 'auto&lift=deadlift&quick=1', 'row', 'press', 'lateral', 'tbar', 'pullup', 'triceps', 'shoulderPress', 'pulldown', 'dip', 'fly', 'legExtension', 'legCurl', 'calfRaise', 'hipAbduction', 'hipAdduction', 'pullUp', 'hackSquat', 'backExtension', 'hipThrust', 'lateralWrist', 'pullUpShoulders', 'hackSquatShoulders', 'fly&profile=pec-deck&variant=pads&measured=wrist&speed=off&why=Pads+are+measured+at+the+forearm&exerciseName=Pec+Deck']) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -38,12 +38,19 @@ try {
     assert.ok(page.url().includes('curl-lab.html'), page.url());
     await page.$eval('#kg-in', (el) => { el.value='80'; el.dispatchEvent(new Event('input')); });
     await page.click('#start-btn');
-    await page.waitForFunction(() => !document.getElementById('done').hidden, { timeout: 25000 });
+    await page.waitForFunction(() => !document.getElementById('done').hidden, { timeout: 25000 })
+      .catch(async (e) => { throw new Error(`${mode}: set never finished (${e.message}); page errors: ${errors.join('; ') || 'none'}; status: ${await page.$eval('#status', (el) => el.textContent).catch(() => '?')}`); });
     const result = await page.evaluate(() => ({ counted: +document.getElementById('d-count').textContent,
       short: document.getElementById('d-short').textContent, reps: window.__plateDebug().poseReps,
       summary: document.getElementById('verdict').textContent }));
     assert.equal(errors.length, 0, `${mode}: ${errors.join('; ')}`);
     assert.equal(result.counted, 5, `${mode}: ${JSON.stringify(result)}`);
+    if (mode.includes('speed=off')) {
+      // Camera plan with speed off: reps counted, the reason shown, a way to change the variant.
+      const intro = await page.$eval('#intro', (el) => el.innerHTML);
+      assert.match(intro, /Speed is off for this setup/, intro);
+      assert.match(intro, /camera-setup\.html\?/, intro);
+    }
     assert.equal(await page.$eval('#diag-btn', (el) => el.hidden), true, `${mode}: diagnostics shown outside ?diag=1`);
     assert.ok(result.reps.filter((r) => r.result === 'unclear').every((r) => !r.vel), `${mode}: unclear rep has speed`);
     {
@@ -73,6 +80,32 @@ try {
       assert.match(note, /Recognised from your set-up/, `${mode}: no recognition note`);
     }
     console.log(`${mode}: ${result.counted} counted, ${result.short}; no UI errors`);
+    await page.close();
+  }
+  {
+    // camera-setup.html: an exercise with variants asks how it's done, remembers it, and opens the camera
+    // with the registry's plan (Incline Bench with a barbell: the plate).
+    const page = await browser.newPage(), errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+    await page.setRequestInterception(true);
+    page.on('request', (r) => r.url().startsWith(base) ? r.continue() : r.abort());
+    await page.evaluateOnNewDocument(() => {
+      let auth; Object.defineProperty(window, 'Auth', { configurable: true, get: () => auth, set: (v) => { auth = v; if (v?.CFG) { v.CFG.url = ''; v.CFG.anonKey = ''; } } });
+      localStorage.setItem('arete_session', JSON.stringify({ email: 'velocity-test@example.test' }));
+    });
+    await page.goto(`${base}/camera-setup.html?workout=w1&exercise=e1&set=s1&capture=c1&exerciseName=Incline+Bench&profile=incline-bench&demo=1`);
+    await page.waitForSelector('.opt[data-v="barbell"]');
+    const labels = await page.$$eval('.opt b', (els) => els.map((e) => e.textContent));
+    assert.deepEqual(labels, ['Barbell', 'Dumbbells']);
+    await Promise.all([page.waitForNavigation(), page.click('.opt[data-v="barbell"]')]);
+    const u = new URL(page.url());
+    assert.equal(u.pathname, '/curl-lab.html');
+    assert.equal(u.searchParams.get('ex'), 'bench'); assert.equal(u.searchParams.get('variant'), 'barbell'); assert.equal(u.searchParams.get('measured'), 'plate');
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('arete_tracking_choices') || '{}'));
+    assert.equal(saved['incline-bench']?.variant, 'barbell');
+    assert.equal(errs.length, 0, errs.join('; '));
+    console.log('camera-setup: Incline Bench → barbell → bench page at the plate; choice remembered');
     await page.close();
   }
   {

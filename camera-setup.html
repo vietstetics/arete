@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F2F2F7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/touch.css">
+<script src="js/auth.js"></script>
+<script src="js/authguard.js"></script>
+<title>Arete — Camera setup</title>
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--t1:#111114;--t2:#5E5E66;--t3:#A1A1A9;--bd:rgba(17,17,20,.07)}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.5}
+button,a{font:inherit;color:inherit}
+.pg{max-width:560px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top,0px)) 16px 64px}
+h1{font-size:24px;font-weight:600;letter-spacing:-.02em}
+.sub{color:var(--t2);margin-top:4px}
+.opts{display:grid;gap:8px;margin-top:20px}
+.opt{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px 16px;cursor:pointer}
+.opt:hover{border-color:rgba(17,17,20,.2)}
+.opt:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+.opt b{display:block;font-weight:500}
+.opt span{display:block;font-size:12.5px;color:var(--t2);margin-top:2px}
+.opt[aria-disabled="true"]{opacity:.55;cursor:default}
+.back{display:inline-block;margin-top:20px;color:var(--t2);text-decoration:none}
+.note{margin-top:16px;font-size:12.5px;color:var(--t3)}
+</style>
+</head>
+<body>
+<main class="pg">
+  <h1 id="title">Camera setup</h1>
+  <p class="sub" id="sub"></p>
+  <div class="opts" id="opts"></div>
+  <p class="note">Asked once per exercise on this phone. The camera measures the point that matches how you do it, and never switches to another point mid-set.</p>
+  <a class="back" href="workouts.html">Back to the workout</a>
+</main>
+<script type="module">
+// Asks how an exercise is done when its tracking profile has variants (docs/exercise-tracking-registry.md),
+// remembers the answer for this exercise, and opens the camera with the matching plan.
+import { cameraPlanFor, saveChoice } from './features/velocity/services/cameraPlan.js';
+import { applyPlan } from './features/velocity/services/workout.js';
+
+const params = new URLSearchParams(location.search);
+const name = params.get('exerciseName') || params.get('profile') || '';
+const base = cameraPlanFor(name);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+if (!base || !base.profile.variants) {
+  $('sub').textContent = base ? 'Nothing to choose for this exercise.' : 'This exercise is not in the tracking registry.';
+} else {
+  $('title').textContent = base.profile.name;
+  $('sub').textContent = 'How are you doing it today?';
+  $('opts').innerHTML = base.profile.variants.map((v) => {
+    const plan = cameraPlanFor(name, { variant: v.id });
+    const what = !plan.page ? esc(plan.why) : plan.speed ? `Speed measured at ${esc(plan.profile.primaryLabel.toLowerCase())}` : 'Reps counted; speed off for this setup for now';
+    return `<button class="opt" data-v="${esc(v.id)}"${plan.page ? '' : ' aria-disabled="true"'}><b>${esc(v.label)}</b><span>${what}</span></button>`;
+  }).join('');
+  $('opts').addEventListener('click', (e) => {
+    const b = e.target.closest('.opt'); if (!b) return;
+    const plan = cameraPlanFor(name, { variant: b.dataset.v });
+    if (!plan.page) return;
+    saveChoice(localStorage, name, { variant: b.dataset.v });
+    location.replace(`curl-lab.html?${applyPlan(params, plan)}`);
+  });
+}
+</script>
+</body>
+</html>

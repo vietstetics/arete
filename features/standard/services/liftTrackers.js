@@ -78,6 +78,23 @@ export const LIFTS = {
   hipAdduction: { name: 'Hip adduction', plane: 'frontal', action: 'Hip adduction', muscles: 'Adductors', limb: 'leg', value: (f, s, w = f.hipW) => (100 * f.kneeDist) / w, slow: 'hipW', both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.05, end: 'knee', start: 'knees out', finish: 'knees together' },
 };
 
+// Registry-led versions (features/velocity/data/trackingRegistry.js): the same movement and rep counting,
+// with speed read at the point the exercise tracking registry names. Each is chosen by the camera plan
+// (features/velocity/services/cameraPlan.js); the originals stay for anything still using them.
+const meanOf = (a, b) => { const v = [a, b].filter(Number.isFinite); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN; };
+const RAD = Math.PI / 180;
+Object.assign(LIFTS, {
+  // Hand-held lateral raise: the wrist's arc = the raise angle × the shoulder→wrist distance (arm lengths, so
+  // a bent elbow shortens it), × the arm length (0.332 of height: upper arm + forearm).
+  lateralRaiseWrist: { ...LIFTS.lateralRaise, name: 'Lateral raise (hands)', travel: (f) => meanOf(f.elevL * RAD * f.reachL, f.elevR * RAD * f.reachR), per: 1, unit: 0.332, end: 'wrist' },
+  // Pull-up measured at the shoulders: their height in the picture in torso lengths (shoulders must be in
+  // view for any reading anyway). The body rises as one, so reps match the hip version.
+  pullUpShoulders: { ...LIFTS.pullUp, name: 'Pull-up (shoulders)', value: (f, s, ref = f.torso2d) => (-100 * f.shoulderYpx) / ref, end: 'shoulders' },
+  // Hack / pendulum / shoulder-pad squat machines: reps from hip→ankle as before; speed from the shoulders'
+  // travel away from the fixed feet (shoulder→ankle in leg lengths × leg length).
+  hackSquatShoulders: { ...LIFTS.hackSquat, name: 'Hack squat (shoulders)', travel: (f) => meanOf(f.shAnkleL, f.shAnkleR), per: 1, end: 'shoulders' },
+});
+
 /**
  * Is the phone where this lift's speed can be read? 1 = looking straight at the plane the measured point
  * moves in, 0 = edge-on to it (the point then moves towards and away from the phone, where the pose model's
