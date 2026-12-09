@@ -1,15 +1,22 @@
 // Lab database actions shared by the lab page and tests: setting up the project, adding participants (with
 // recorded consent), deleting a participant's data, and reading everything the dashboard shows.
 
-import { defaultProject, protocolItems, PROJECT_ID } from './protocol.js';
+import { defaultProject, protocolItems, upgradeConfig, PROJECT_ID } from './protocol.js';
 import { BUCKET } from './upload.js';
 
 /** Creates (or updates) the project, its exercises and protocol lines. Safe to run again: config edits are kept. */
 export async function setupProject(client, project = defaultProject()) {
   const existing = (await client.select('val_projects', { id: `eq.${project.id}` }))[0];
-  const config = existing ? { ...project, ...existing.config } : project;
-  await client.insert('val_projects', { id: project.id, name: config.name, config }, { onConflict: 'id', mode: existing ? 'ignore' : 'merge' });
-  await client.insert('val_exercises', config.exercises.map((x, i) => ({ project_id: project.id, key: x.key, name: x.name, camera_page: x.cameraPage, camera_ex: x.cameraEx, method: x.method, quantity: x.quantity, week: x.week, position: i })), { onConflict: 'project_id,key', mode: 'merge' });
+  // A project saved under an older plan moves to the current exercises and plan (edited targets are kept).
+  const stored = existing ? { ...project, ...existing.config } : project;
+  const config = upgradeConfig(stored);
+  const upgraded = config !== stored;
+  await client.insert('val_projects', { id: project.id, name: config.name, config }, { onConflict: 'id', mode: existing && !upgraded ? 'ignore' : 'merge' });
+  await client.insert('val_exercises', config.exercises.map((x, i) => ({ project_id: project.id, key: x.key, name: x.name, camera_page: x.cameraPage, camera_ex: x.cameraEx, method: x.method, quantity: x.quantity, week: x.week, active: x.active !== false, position: i })), { onConflict: 'project_id,key', mode: 'merge' });
+  // Exercises no longer in the plan stay (recorded sets point at them) but are switched off.
+  const keys = config.exercises.map((x) => x.key);
+  await client.update('val_exercises', { project_id: `eq.${project.id}`, key: `not.in.(${keys.join(',')})` }, { active: false });
+  await client.remove('val_protocol_items', { project_id: `eq.${project.id}` });
   await client.insert('val_protocol_items', protocolItems(config).map((it) => ({ id: it.id.slice(0, 120), project_id: project.id, week: it.week, participant_code: it.participant, exercise_key: it.exercise, condition: it.condition, rep_target: it.reps, position: it.position })), { onConflict: 'id', mode: 'merge' });
   return config;
 }

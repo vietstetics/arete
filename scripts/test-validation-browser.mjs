@@ -81,54 +81,77 @@ try {
   await page.type('#su-h', '178');
   await page.click('#su-ok');
   await page.click('#su button[type=submit]');
-  await page.waitForFunction(() => document.querySelectorAll('.exc').length === 8, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('.exc').length === 28, { timeout: 10000 });
   const p01 = await client.select('val_participants', { code: 'eq.P01' });
   assert.equal(p01.length, 1); assert.equal(p01[0].partition, 'mixed'); assert.ok(p01[0].consent_at);
-  assert.match(await page.$eval('main', (m) => m.textContent), /Barbell squat\s*0 \/ 60.*Next: Light weight · 10 reps/s);
+  const home = await page.$eval('main', (m) => m.textContent);
+  assert.match(home, /Barbell.*Back squat\s*0 \/ 150.*Next: Session 1, video 1/s, home.slice(0, 400));
+  assert.match(home, /Core.*Hanging leg raise/s, 'every body part from the tracker');
 
-  // 0b. Typing a set, like the Vitruve tracker: one rep the Vitruve missed, one Arete missed.
+  // 0b. Typing a set, like the tracker: one rep the Vitruve missed, one Arete missed.
   await shot('1-workouts');
-  await page.click('a.exc[href="#ex/bb-squat"]');
-  await page.waitForSelector('a[href="#add/bb-squat"]');
-  await page.click('a[href="#add/bb-squat"]');
+  await page.click('a.exc[href="#ex/bb-back-squat"]');
+  await page.waitForSelector('a[href="#add/bb-back-squat"]');
+  assert.match(await page.$eval('main', (m) => m.textContent), /Also covers.*Lunge \(barbell\).*Variations.*High-bar/s);
+  await page.click('a[href="#add/bb-back-squat"]');
   await page.waitForSelector('#ty-rows input');
+  assert.equal(await page.$eval('#ty-slot', (s) => s.value), 's1-1', 'the next video in the plan is picked');
+  assert.equal(await page.$eval('[data-chips="clip"] [aria-pressed="true"]', (b) => b.dataset.v), 'bar', 'a barbell clips to the bar');
   await page.type('#ty-load', '100');
   const typeRep = async (i, vit, are) => { if (vit) await page.type(`[data-i="${i}"][data-k="vit"]`, vit); if (are) await page.type(`[data-i="${i}"][data-k="are"]`, are); };
   await typeRep(0, '0.60', '0.62'); await typeRep(1, '0.58', '0.57'); await typeRep(2, '0.55', ''); await typeRep(3, '', '0.50');
   assert.equal(await page.$eval('#d0', (c) => c.textContent), '+3.3%');
-  await page.click('[data-chips="angle"] [data-v="45"]');
+  await page.click('[data-chips="angle"] [data-v="20-40"]');
+  await page.click('[data-check="cable"]');
   await shot('2-type-a-set');
   await page.click('#ty button[type=submit]');
-  await page.waitForFunction(() => location.hash === '#ex/bb-squat' && /Set saved/.test(document.querySelector('main').textContent), { timeout: 10000 });
+  await page.waitForFunction(() => location.hash === '#ex/bb-back-squat' && /Set saved/.test(document.querySelector('main').textContent), { timeout: 10000 });
   await shot('3-exercise');
   const typedTxt = await page.$eval('main', (m) => m.textContent);
-  assert.match(typedTxt, /4 of 60 reps done/, typedTxt.slice(0, 300));
-  assert.match(typedTxt, /Light weight · fast reps\s*4 \/ 10/);
-  const typed = (await client.select('val_sessions', { exercise_key: 'eq.bb-squat' }))[0];
-  assert.equal(typed.camera.source, 'typed'); assert.equal(typed.camera.angle_deg, 45); assert.equal(typed.status, 'complete');
+  assert.match(typedTxt, /2 \/ 150paired reps/, typedTxt.slice(0, 400));
+  assert.match(typedTxt, /1 \/ 6sessions/);
+  assert.match(typedTxt, /Session 1 · Side-on · Mid 2–3 m · Bar height · Right\s*● ○ ○ ○ ○/);
+  const typed = (await client.select('val_sessions', { exercise_key: 'eq.bb-back-squat' }))[0];
+  assert.equal(typed.camera.source, 'typed'); assert.equal(typed.camera.slot, 's1-1'); assert.equal(typed.camera.angle, '20-40'); assert.equal(typed.camera.angle_deg, 30);
+  assert.equal(typed.camera.kind, 'speed'); assert.equal(typed.reference.clip, 'bar'); assert.equal(typed.reference.cableAligned, true); assert.equal(typed.status, 'complete');
   const [tReps, tRefs, tMatches] = await Promise.all(['val_reps', 'val_references', 'val_matches'].map((t) => client.select(t, { session_id: `eq.${typed.id}` })));
   assert.deepEqual(tReps.map((r) => r.mcv).sort(), [0.5, 0.57, 0.62]);
   assert.deepEqual(tRefs.map((r) => r.mcv).filter((v) => v != null).sort(), [0.55, 0.58, 0.6]);
   assert.equal(tRefs.length, 4, 'the rep the Vitruve missed is a reading without a speed');
   assert.equal(tMatches.filter((m) => m.rep_id).length, 3);
-  // Open it, fix a typo: the old set is marked removed and its numbers come back in a new form.
+  // Open it, fix a typo: the old set is marked removed and its numbers and choices come back in a new form.
   await page.click(`a[href="#session/${typed.id}"]`);
   await page.waitForFunction((id) => location.hash === `#set/${id}`, { timeout: 10000 }, typed.id);
   await page.waitForSelector('#fix');
   await shot('4-set');
   await page.click('#fix');
-  await page.waitForFunction(() => location.hash === '#add/bb-squat' && document.querySelector('[data-i="0"][data-k="vit"]')?.value === '0.6', { timeout: 10000 });
+  await page.waitForFunction(() => location.hash === '#add/bb-back-squat' && document.querySelector('[data-i="0"][data-k="vit"]')?.value === '0.6', { timeout: 10000 });
+  assert.equal(await page.$eval('#ty-slot', (s) => s.value), 's1-1');
+  assert.equal(await page.$eval('[data-chips="angle"] [aria-pressed="true"]', (b) => b.dataset.v), '20-40');
+  assert.equal(await page.$eval('[data-check="cable"]', (c) => c.checked), true);
   assert.equal((await client.select('val_sessions', { id: `eq.${typed.id}` }))[0].status, 'discarded');
   await page.$eval('[data-i="0"][data-k="are"]', (el) => { el.value = '0.61'; el.dispatchEvent(new Event('input')); });
   await page.click('#ty button[type=submit]');
-  await page.waitForFunction(() => location.hash === '#ex/bb-squat' && /Set saved/.test(document.querySelector('main').textContent), { timeout: 10000 });
-  assert.match(await page.$eval('main', (m) => m.textContent), /4 of 60 reps done/);
-  const live2 = (await client.select('val_sessions', { exercise_key: 'eq.bb-squat', status: 'eq.complete' }));
+  await page.waitForFunction(() => location.hash === '#ex/bb-back-squat' && /Set saved/.test(document.querySelector('main').textContent), { timeout: 10000 });
+  assert.match(await page.$eval('main', (m) => m.textContent), /2 \/ 150paired reps/);
+  const live2 = (await client.select('val_sessions', { exercise_key: 'eq.bb-back-squat', status: 'eq.complete' }));
   assert.equal(live2.length, 1);
   assert.ok((await client.select('val_reps', { session_id: `eq.${live2[0].id}` })).some((r) => r.mcv === 0.61));
+  // A variation check: one set of Low-bar, kept out of the main numbers, judged on its own.
+  await page.click('a[href="#add/bb-back-squat"]');
+  await page.waitForSelector('#ty-var');
+  await page.select('#ty-var', 'Low-bar');
+  await page.select('#ty-slot', '');
+  assert.equal(await page.$eval('#ty-load', (el) => el.value), '100', 'the weight is remembered from the last set');
+  await typeRep(0, '0.50', '0.505'); await typeRep(1, '0.48', '0.486');
+  await page.click('#ty button[type=submit]');
+  await page.waitForFunction(() => location.hash === '#ex/bb-back-squat' && /Set saved/.test(document.querySelector('main').textContent), { timeout: 10000 });
+  const varTxt = await page.$eval('main', (m) => m.textContent);
+  assert.match(varTxt, /2 \/ 150paired reps/, 'the variation check is not in the main count');
+  assert.match(varTxt, /Low-bar\s*\+1\.1% ✓ transfers/);
 
   // 1. Every section renders for a developer.
-  for (const sec of ['workouts', 'more', 'ex/standing-curl', 'add/deadlift', 'overview','roadmap', 'record', 'participants', 'exercises', 'recordings', 'references', 'analytics', 'benchmarks', 'regression', 'data', 'final']) {
+  for (const sec of ['workouts', 'more', 'ex/lat-pulldown', 'add/bb-deadlift', 'overview','roadmap', 'record', 'participants', 'exercises', 'recordings', 'references', 'analytics', 'benchmarks', 'regression', 'data', 'final']) {
     await page.goto(`${base}/validation-lab.html#${sec}`);
     await page.waitForFunction(() => document.querySelector('main h1'), { timeout: 10000 });
     const t = await page.$eval('main', (m) => m.textContent);
@@ -140,7 +163,7 @@ try {
   // 2. The record form makes a package and opens the camera page in lab mode.
   await page.goto(`${base}/validation-lab.html#record`);
   await page.waitForSelector('#rec');
-  await page.select('#r-ex', 'standing-curl');
+  await page.select('#r-ex', 'cable-curl');
   await page.$eval('#r-load', (el) => { el.value = '12'; });
   await page.$eval('#r-hcm', (el) => { el.value = '178'; });
   await page.select('#r-att', 'dumbbell');
@@ -217,9 +240,9 @@ try {
   assert.equal(sync.code, 0, sync.out);
   const status = await cli('status');
   assert.equal(status.code, 0, status.out);
-  assert.match(status.out, /3 sessions \(2 typed in by hand, 1 removed\), 13 live reps, 13 open reference readings/);
-  assert.match(status.out, /By exercise: bb-squat 4 · standing-curl 5/);
-  assert.doesNotMatch(status.out, /bb-squat: video not sent/);
+  assert.match(status.out, /4 sessions \(3 typed in by hand, 1 removed\), 15 live reps, 15 open reference readings/);
+  assert.match(status.out, /By exercise: bb-back-squat 6 · cable-curl 5/);
+  assert.doesNotMatch(status.out, /bb-back-squat: video not sent/);
   assert.match(sync.out, /1 pose\/trace files downloaded/);
   const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
   assert.ok(manifest.sessions.some((s) => s.id === id), JSON.stringify(manifest).slice(0, 300));

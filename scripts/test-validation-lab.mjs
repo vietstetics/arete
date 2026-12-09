@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { startFakeSupabase } from './validation/fake-supabase.mjs';
 import { createLabClient, signInPassword } from '../features/validation/rest.js';
 import { setupProject, addParticipant, deleteParticipant } from '../features/validation/labdb.js';
+import { defaultProject } from '../features/validation/protocol.js';
 import { uploadPackage, pendingParts } from '../features/validation/upload.js';
 import { createLandmarkRecorder, gzipJson, sha256Hex } from '../features/validation/landmarks.js';
 import { replayLandmarks } from '../features/validation/replay.js';
@@ -49,7 +50,7 @@ async function makePackage(id, participant, landmarks, { refsFrom = 'world-verti
   const gz = await gzipJson(landmarks);
   const video = new TextEncoder().encode(`fake video bytes for ${id}`);
   return {
-    pkg: { id, session: { project_id: 'arete-30', participant_code: participant, exercise_key: 'standing-curl', condition: 'light', set_number: 1, load: 12, load_unit: 'kg', target_reps: 7,
+    pkg: { id, session: { project_id: 'arete-30', participant_code: participant, exercise_key: 'cable-curl', condition: 'light', set_number: 1, load: 12, load_unit: 'kg', target_reps: 7,
       camera: { distance_m: 2.5, angle_deg: 90, height_m: 1.0, lens: '1x' }, body_orientation: 'standing', reference: { device: 'vitruve', attachment: 'dumbbell', cableAligned: true }, quantity: 'vertical-resistance-velocity',
       calibration: { heightCm: 178 }, device: { model: 'test' }, fps_requested: 60, fps_effective: 60, frames: landmarks.frames.length, algorithm_version: 'alg-test', recorded_at: new Date().toISOString(), status: 'recorded' },
       live, references, matches, annotations: [{ id: randomUUID(), kind: 'note', note: 'demo set' }],
@@ -65,9 +66,19 @@ test('record → upload → sync → replay → benchmark → report, with the d
     const session = await signInPassword({ url: fake.url, anonKey: fake.anonKey, email: EMAIL, password: PASSWORD });
     const c = createLabClient({ url: fake.url, anonKey: fake.anonKey, session });
     assert.equal(await c.rpc('val_is_developer'), true);
+    // A project saved under the old plan (8 lab exercises, condition steps), as the first lab version made it.
+    const old = { ...defaultProject(), schemaVersion: 1, exercises: [{ key: 'bb-squat', name: 'Barbell squat', cameraPage: 'curl-lab', cameraEx: 'squat', method: 'plate', quantity: 'vertical-resistance-velocity', week: 1 }] };
+    await c.insert('val_projects', { id: old.id, name: 'old', config: old });
+    await c.insert('val_exercises', { project_id: old.id, key: 'bb-squat', name: 'Barbell squat', camera_page: 'curl-lab', camera_ex: 'squat', method: 'plate', quantity: 'vertical-resistance-velocity', week: 1 });
+    await c.insert('val_protocol_items', { id: 'arete-30:w1:P01:bb-squat:light', project_id: old.id, week: 1, participant_code: 'P01', exercise_key: 'bb-squat', condition: 'light', rep_target: 10 });
     await setupProject(c);
     await setupProject(c); // twice: no duplicates
-    assert.equal((await c.select('val_exercises')).length, 8);
+    const exRows = await c.select('val_exercises');
+    assert.equal(exRows.filter((x) => x.active).length, 28, 'the VBT tracker’s 28 exercises');
+    assert.deepEqual(exRows.filter((x) => !x.active).map((x) => x.key), ['bb-squat'], 'the old exercise stays (sets may point at it) but is switched off');
+    assert.equal((await c.select('val_projects'))[0].config.schemaVersion, 2);
+    const items = await c.select('val_protocol_items');
+    assert.ok(items.every((it) => it.exercise_key !== 'bb-squat') && items.length === 28 * 6, 'old plan lines replaced: 28 exercises × 6 participants');
     await assert.rejects(addParticipant(c, { code: 'P01', partition: 'mixed', weekJoined: 1 }), /consent/);
     await assert.rejects(addParticipant(c, { code: 'Jane', partition: 'development', weekJoined: 3, consent: { at: new Date().toISOString(), version: 'v1' } }), /no names/);
     const consent = { at: new Date().toISOString(), version: 'lab-consent-v1' };
@@ -112,7 +123,9 @@ test('record → upload → sync → replay → benchmark → report, with the d
     assert.equal(localRefs.filter((r) => r.session_id === 'S-20261218-fin001').length, 0, 'final-test readings never reach the laptop');
     assert.equal(manifest.sessions.find((s) => s.id === 'S-20261218-fin001').references.sealed, 5);
 
-    assert.match(await cli('status', '--offline'), /Reps attempted 20 \/ 1200/);
+    const st1 = await cli('status', '--offline');
+    assert.match(st1, /Plan \(VBT tracker\): \d+ \/ 6720 paired reps of main sets/);
+    assert.match(st1, /All sets: reps attempted 20 /);
     const analyse = await cli('analyse');
     assert.match(analyse, /ARETE live results: 0 pairs/, 'ARETE live curl speed is along the arc: never paired with the encoder');
     const reports = await readdir(join(dir, 'reports'));

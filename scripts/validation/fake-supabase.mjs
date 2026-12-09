@@ -51,8 +51,10 @@ export async function startFakeSupabase({ users = [], sqlFile = new URL('../../s
     for (const [k, v] of params) {
       if (['select', 'order', 'limit', 'offset', 'on_conflict'].includes(k)) continue;
       if (!IDENT.test(k)) throw new Error(`bad column ${k}`);
-      const m = /^(eq|neq|gt|gte|lt|lte|is|in)\.(.*)$/s.exec(v); if (!m) throw new Error(`bad filter ${k}=${v}`);
-      const [, op, val] = m;
+      const m = /^(not\.)?(eq|neq|gt|gte|lt|lte|is|in)\.(.*)$/s.exec(v); if (!m) throw new Error(`bad filter ${k}=${v}`);
+      const [, not, op, val] = m;
+      if (not && op === 'in') { const list = val.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, '')); where.push(`not (${k}::text = any($${args.push(list)}))`); continue; }
+      if (not) throw new Error(`unsupported filter ${k}=${v}`);
       if (op === 'is') { where.push(`${k} is ${val === 'null' ? 'null' : val === 'true' ? 'true' : 'false'}`); continue; }
       if (op === 'in') { const list = val.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, '')); where.push(`${k}::text = any($${args.push(list)})`); continue; }
       where.push(`${k}::text ${{ eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' }[op]} $${args.push(val)}`);

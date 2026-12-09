@@ -2,7 +2,7 @@
 // statistics the lab and the reports show. Pure. Only comparable quantities are paired; every set that
 // can't be paired is listed with the reason, never silently dropped.
 
-import { comparable, sessionCounts, LAB_EXERCISES } from './protocol.js';
+import { comparable, sessionCounts, LAB_EXERCISES, ATTACHMENTS } from './protocol.js';
 import { agreement, detection, pairedMae, velocityLossError, byGroup, judgeTargets, speedBand } from './stats.js';
 import { suggestMatches } from './matching.js';
 
@@ -18,7 +18,7 @@ export function indexDb(db) {
     partitions: db.partitions || {}, sealed: new Map((db.sealed || []).map((x) => [x.session_id, x.sealed])),
   };
 }
-const normExercise = (x) => ({ key: x.key, name: x.name, cameraPage: x.camera_page || x.cameraPage, cameraEx: x.camera_ex || x.cameraEx, method: x.method, point: x.point || (x.method === 'plate' ? 'bar' : 'hand'), quantity: x.quantity, week: x.week });
+const normExercise = (x) => ({ key: x.key, name: x.name, cameraPage: x.camera_page || x.cameraPage, cameraEx: x.camera_ex || x.cameraEx, method: x.method, point: x.point || (x.method === 'plate' ? 'bar' : 'hand'), part: x.part || null, how: x.how || null, quantity: x.quantity, week: x.week });
 
 /**
  * Prediction reps for a session: the live rows (source live), or a replay's rows for that session.
@@ -64,8 +64,11 @@ export function buildPairs(idx, { sessions = idx.sessions, predictionsFor = (s) 
     const preds = predictionsFor(s) || [];
     const sealed = idx.sealed.get(s.id) || 0;
     if (!refs.length) { excluded.push({ session: s.id, why: sealed ? `${sealed} final-test readings are sealed` : 'no reference readings' }); continue; }
-    const q = quantityFor ? quantityFor(s, ex) : ex ? (ex.method === 'plate' ? ex.quantity : 'landmark-velocity') : null;
-    const cmp = comparable({ areteQuantity: q, areteP: ex ? ex.point : null, reference: { ...(s.reference || {}), quantity: refs[0].quantity, device: refs[0].device } });
+    // A set typed in by hand holds Arete's numbers from its measuring page, which follows the part the
+    // Vitruve is clipped to (plate, stack, handle or belt): the load's speed at that same point.
+    const typed = (s.camera || {}).source === 'typed';
+    const q = typed ? 'vertical-resistance-velocity' : quantityFor ? quantityFor(s, ex) : ex ? (ex.method === 'plate' ? ex.quantity : 'landmark-velocity') : null;
+    const cmp = comparable({ areteQuantity: q, areteP: typed ? ATTACHMENTS[(s.reference || {}).attachment] ?? null : ex ? ex.point : null, reference: { ...(s.reference || {}), quantity: refs[0].quantity, device: refs[0].device } });
     const { pairs: ps, extra } = pairSession({ references: refs, matches: idx.matches.get(s.id) || [], live, predicted: preds });
     // A rep ARETE judged short but the lab matched to a reading still pairs for speed, but detection only
     // credits counted reps (otherwise precision could pass 100%).

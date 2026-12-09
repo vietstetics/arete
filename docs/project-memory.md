@@ -67,7 +67,7 @@ Arete is a personal fitness app built around training plans, workout logging, ca
 
 ## Validation Lab (9 December 2026)
 
-- **What it is.** A developer-only 30-day calibration against the Vitruve: 1,200 reps, 8 exercises, 6 participants, with week 4 as an unseen final test. Setup, rules and CLI are in [VALIDATION_README.md](../VALIDATION_README.md).
+- **What it is.** A developer-only calibration against the Vitruve on the VBT tracker's 28 exercises and plan (`LAB_EXERCISES` comes from `vbtExercises.js`; plan schema v2), with week 3–4 participants and week 4 as an unseen final test. Sets are typed in like the tracker or recorded in lab mode. Setup, rules and CLI are in [VALIDATION_README.md](../VALIDATION_README.md).
 - **Pages.**
   - `validation-lab.html` has 12 hash-routed sections, plus `#session/<id>` for one recording (video, pose overlay, readings, matches, notes, send).
   - `curl-lab.html?lab=<id>` is lab mode: 1080p60, pose points every frame, video at 16 Mbps. At the end of the set it saves a package to IndexedDB `arete-lab`.

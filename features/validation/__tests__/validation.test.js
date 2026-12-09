@@ -1,23 +1,55 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultProject, protocolItems, progress, sessionCounts, comparable, newSessionId, PERSONAL_PROTOCOL } from '../protocol.js';
+import { defaultProject, protocolItems, progress, sessionCounts, comparable, newSessionId, upgradeConfig, exerciseSummary, PLAN_SLOTS, LAB_PARTS } from '../protocol.js';
+import { VBT_EXERCISES } from '../../velocity/data/vbtExercises.js';
 import { agreement, repeatedLimits, detection, velocityLossError, pairedMae, judgeTargets, byGroup } from '../stats.js';
 import { parseBulk, parseCsv, suggestMatches, resolveMatches } from '../matching.js';
 import { createLandmarkRecorder, frameTiming, gzipJson, gunzipJson, sha256Hex, LANDMARK_FORMAT } from '../landmarks.js';
 import { replayLandmarks, replayTrace, repRowsFor } from '../replay.js';
 import { demoLiftPose, demoPlan, DEMO_RANGE } from '../../standard/services/liftDemo.js';
 
-test('the 30-day plan adds up to 1,200 reps: 60 per exercise for the first participant, then 20 and 15 each', () => {
+test('the lab uses the VBT tracker’s 28 exercises and plan: 150 paired reps each for you, then 20 and 15', () => {
   const p = defaultProject();
+  assert.equal(p.exercises.length, 28);
+  assert.deepEqual(p.exercises.map((x) => x.key), VBT_EXERCISES.filter((x) => x.how !== 'none').map((x) => x.id), 'same exercises, same order as the tracker');
+  assert.equal(LAB_PARTS[0], 'Barbell');
+  assert.deepEqual(p.exercises.find((x) => x.key === 'bb-deadlift').covers, ['Romanian deadlift', 'Barbell row']);
+  assert.equal(p.exercises.find((x) => x.key === 'bb-back-squat').method, 'plate');
+  assert.equal(p.exercises.find((x) => x.key === 'lat-pulldown').cameraPage, 'machine-cam');
+  assert.equal(PLAN_SLOTS.length, 30);
+  assert.deepEqual(PLAN_SLOTS.filter((s) => s.lens === '0.5x').map((s) => s.id), ['s4-1', 's4-2']);
+  assert.equal(new Set(PLAN_SLOTS.map((s) => `${s.angle}|${s.distance}|${s.height}|${s.side}`)).size, 6, 'one camera spot per session');
   const items = protocolItems(p);
-  assert.equal(PERSONAL_PROTOCOL.reduce((a, s) => a + s.reps, 0), 60);
   const byWeek = {};
   for (const it of items) byWeek[it.week] = (byWeek[it.week] || 0) + it.reps;
-  assert.deepEqual(byWeek, { 1: 240, 2: 240, 3: 480, 4: 240 });
-  const prog = progress(p, []);
-  assert.equal(prog.target, 1200);
-  assert.equal(prog.remaining.reduce((a, r) => a + r.need, 0), 1200);
+  assert.deepEqual(byWeek, { 1: 28 * 150, 3: 3 * 28 * 20, 4: 2 * 28 * 15 });
   assert.equal(p.participants.filter((x) => x.partition === 'final').map((x) => x.code).join(), 'P05,P06', 'week 4 participants are the final test');
+  // An old (8-exercise) config moves to the tracker's list, keeping edited targets.
+  const old = { ...p, schemaVersion: 1, exercises: [{ key: 'bb-squat' }], targets: { initial: { mae: 0.04 }, advanced: {} } };
+  const up = upgradeConfig(old);
+  assert.equal(up.exercises.length, 28); assert.equal(up.targets.initial.mae, 0.04); assert.equal(upgradeConfig(up), up);
+});
+
+test('the tracker’s numbers: bias, sessions, days and the done rule; variations, calibration and handle sets apart', () => {
+  const day = (d, visit, kind, rows, extra = {}) => ({ date: d, visit, kind, clip: 'stack', variation: null, rows, ...extra });
+  const reps = (n, vit, are) => Array.from({ length: n }, () => ({ vit, are }));
+  assert.equal(exerciseSummary([]).status, 'ready');
+  // 6 sessions on 3 days, 25 reps each (no session over 20% of 150), Arete 0.5% fast with a little scatter.
+  const sets = [];
+  for (const [d, v] of [['2026-12-01', '1'], ['2026-12-01', '2'], ['2026-12-02', '1'], ['2026-12-02', '2'], ['2026-12-03', '1'], ['2026-12-03', '2']])
+    sets.push(day(d, v, 'speed', [...reps(13, 0.6, 0.603), ...reps(12, 0.6, 0.6036)]));
+  const ok = exerciseSummary(sets);
+  assert.equal(ok.n, 150); assert.equal(ok.sessions, 6); assert.equal(ok.days, 3);
+  assert.ok(Math.abs(ok.bias - 0.55) < 0.01, ok.bias);
+  assert.equal(ok.status, 'validated');
+  // Variation checks, calibration sets and handle sets don't count toward it.
+  const more = exerciseSummary([...sets, day('2026-12-04', '1', 'speed', reps(5, 0.5, 0.509), { variation: 'Close-grip' }), day('2026-12-04', '1', 'calibration', reps(5, 0.3, 0.4)), day('2026-12-04', '1', 'work', reps(4, 0.7, 0.7), { clip: 'handle' })]);
+  assert.equal(more.n, 150); assert.equal(more.calibration, 1); assert.equal(more.hand.n, 4);
+  assert.ok(Math.abs(more.variations['Close-grip'].bias - 1.8) < 1e-9); assert.equal(more.variations['Close-grip'].transfers, true);
+  // One day only: not validated, however many reps.
+  assert.equal(exerciseSummary([day('2026-12-01', '1', 'speed', reps(200, 0.6, 0.6))]).status, 'collecting');
+  // Missed reps (no speed) never pair.
+  assert.equal(exerciseSummary([day('2026-12-01', '1', 'speed', [{ vit: null, are: 0.5 }, { vit: 0.5, are: null }, { vit: 0.5, are: 0.5 }])]).n, 1);
 });
 
 test('progress counts attempts, measured, rejected and referenced reps separately, failed sets included', () => {
@@ -33,10 +65,10 @@ test('progress counts attempts, measured, rejected and referenced reps separatel
   const failed = sessionCounts({ reps: [], annotations: [{ kind: 'missed-rep' }, { kind: 'missed-rep' }] });
   assert.equal(failed.attempted, 2, 'a set ARETE saw nothing of still counts its attempts');
   const p = defaultProject();
-  const prog = progress(p, [{ participant_code: 'P01', exercise_key: 'bb-bench', condition: 'light', counts: { attempted: 10, measured: 9, rejected: 1, withReference: 9 } }]);
-  assert.equal(prog.total.attempted, 10);
-  assert.equal(prog.byWeek[1].withReference, 9);
-  assert.equal(prog.remaining.find((r) => r.participant === 'P01' && r.exercise === 'bb-bench' && r.condition === 'light'), undefined);
+  const prog = progress(p, [{ participant_code: 'P01', exercise_key: 'bb-bench', condition: 'light', counts: { attempted: 10, measured: 9, rejected: 1, withReference: 9 } },
+    { participant_code: 'P01', exercise_key: 'bb-bench', variation: 'Close-grip', counts: { attempted: 5, measured: 5, rejected: 0, withReference: 5 } }]);
+  assert.equal(prog.total.attempted, 15);
+  assert.equal(prog.remaining.find((r) => r.participant === 'P01' && r.exercise === 'bb-bench').need, 150 - 9, 'paired reps of main sets count toward the plan; the variation check does not');
 });
 
 test('only comparable quantities are paired', () => {

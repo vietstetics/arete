@@ -1,9 +1,16 @@
-// The 30-day calibration project: exercises, participants, the week plan and progress against it.
+// The calibration project: exercises, participants, the plan and progress against it.
 // Pure: the Validation Lab page, the CLI and the tests share it. Everything here is a default the lab can
 // edit (and save to val_projects.config); nothing is a measured result.
+//
+// The exercises and the plan are the VBT tracker's (the claude.ai "VBT tracker" the user built first): the
+// 28 exercises of features/velocity/data/vbtExercises.js grouped by body part, each covering others measured
+// the same way, filmed in 6 sessions of 5 videos from the tracker's camera spots, done at 150+ pairs.
+
+import { VBT_EXERCISES } from '../velocity/data/vbtExercises.js';
 
 export const PROJECT_ID = 'arete-30';
-export const SCHEMA_VERSION = 1;
+/** 2: the tracker's 28 exercises and plan (1 was eight lab exercises with light/medium/heavy steps). */
+export const SCHEMA_VERSION = 2;
 
 /** What each system measures. Agreement statistics only pair readings of the same kind (comparable()). */
 export const QUANTITIES = {
@@ -21,27 +28,108 @@ export const CONDITIONS = ['light', 'moderate', 'heavy', 'camera-angle', 'camera
 export const ORIENTATIONS = ['standing', 'seated', 'incline', 'decline', 'lying', 'prone', 'hanging', 'kneeling', 'other'];
 export const PARTITIONS = ['development', 'validation', 'final', 'mixed'];
 
-/**
- * The eight starting exercises. point: what ARETE follows (bar = the plate on the bar, hand = the wrist).
- * The barbell lifts come first: the camera follows the same bar the Vitruve is clipped to, so week 1
- * tests distance, timing and rep detection without the body model in the way.
- */
-export const LAB_EXERCISES = [
-  { key: 'bb-bench', name: 'Barbell bench press', cameraPage: 'curl-lab', cameraEx: 'bench', method: 'plate', point: 'bar', quantity: 'vertical-resistance-velocity', orientation: 'lying', week: 1 },
-  { key: 'smith-bench', name: 'Smith machine bench press', cameraPage: 'curl-lab', cameraEx: 'bench', method: 'plate', point: 'bar', quantity: 'vertical-resistance-velocity', orientation: 'lying', week: 1 },
-  { key: 'bb-squat', name: 'Barbell squat', cameraPage: 'curl-lab', cameraEx: 'squat', method: 'plate', point: 'bar', quantity: 'vertical-resistance-velocity', orientation: 'standing', week: 1 },
-  { key: 'deadlift', name: 'Deadlift', cameraPage: 'curl-lab', cameraEx: 'deadlift', method: 'plate', point: 'bar', quantity: 'vertical-resistance-velocity', orientation: 'standing', week: 1 },
-  { key: 'standing-curl', name: 'Standing bicep curl', cameraPage: 'curl-lab', cameraEx: 'curl', method: 'body', point: 'hand', quantity: 'vertical-resistance-velocity', orientation: 'standing', week: 2 },
-  { key: 'incline-curl', name: 'Incline bicep curl', cameraPage: 'curl-lab', cameraEx: 'curl', method: 'body', point: 'hand', quantity: 'vertical-resistance-velocity', orientation: 'incline', week: 2 },
-  { key: 'triceps-pushdown', name: 'Tricep pushdown', cameraPage: 'curl-lab', cameraEx: 'triceps', method: 'body', point: 'hand', quantity: 'vertical-resistance-velocity', orientation: 'standing', week: 2 },
-  { key: 'machine-chest-press', name: 'Machine chest press', cameraPage: 'curl-lab', cameraEx: 'press', method: 'body', point: 'hand', quantity: '3d-resistance-speed', orientation: 'seated', week: 2 },
-];
+/** The tracker's "covers" list: movements measured the same way, so a result transfers to them. */
+export const COVERS = {
+  'bb-back-squat': ['Lunge (barbell)', 'Bulgarian split squat (barbell)', 'Good morning'], 'bb-bench': ['Overhead press'], 'bb-deadlift': ['Romanian deadlift', 'Barbell row'],
+  'tbar-row-machine': ['Chest-supported row'], 'shoulder-press-machine': ['Top-half shoulder press'], 'smith-shrug': ['Barbell shrug', 'Upright row'],
+  'cable-wrist-curl': ['Wrist supination', 'Wrist pronation'], 'hack-squat': ['Pendulum squat'], 'smith-hip-thrust': ['Machine hip extension'],
+  'standing-calf-machine': ['Seated calf raise'], 'cable-crunch': ['Crunch', 'Reverse crunch'], 'dip': ['Push-up', 'Back extension'],
+  'dumbbell-lateral-raise': ['Dumbbell fly', 'Hammer curl', 'Recline dumbbell curl'], 'barbell-curl': ['Skull crusher', 'Finger curl'],
+};
+/** The barbell page's lab-mode lift for each exercise (pose recording, replays); null: no lab recording mode. */
+const LAB_MODE = {
+  'bb-back-squat': 'squat', 'bb-bench': 'bench', 'bb-deadlift': 'deadlift', 'smith-hip-thrust': 'hipThrust',
+  'chest-press': 'press', 'pec-deck': 'fly', 'upper-chest-fly': 'fly', 'lat-pulldown': 'pulldown', 'pull-up': 'pullUp', 'sagittal-row': 'row',
+  'tbar-row-machine': 'tbar', 'lateral-raise-machine': 'lateral', 'shoulder-press-machine': 'shoulderPress', 'dumbbell-lateral-raise': 'lateral',
+  'cable-curl': 'curl', 'barbell-curl': 'curl', 'triceps-pushdown': 'triceps', 'hack-squat': 'hackSquat', 'leg-extension': 'legExtension',
+  'seated-leg-curl': 'legCurl', 'hip-adduction': 'hipAdduction', 'standing-calf-machine': 'calfRaise', 'dip': 'dip',
+};
+/** Where the Vitruve clips by default (the tracker's clipDefault). */
+export const CLIP_OF_HOW = { bar: 'bar', body: 'belt', free: 'handle', stack: 'stack', sled: 'stack', lever: 'stack' };
+/** What the tracker's clip choice means as an attachment. */
+export const CLIP_ATTACHMENT = { stack: 'stack', handle: 'handle', bar: 'bar', belt: 'belt' };
 
-/** Initial personal calibration: 60 reps per exercise. */
-export const PERSONAL_PROTOCOL = [
-  { condition: 'light', reps: 10 }, { condition: 'moderate', reps: 10 }, { condition: 'heavy', reps: 10 },
-  { condition: 'camera-angle', reps: 12 }, { condition: 'camera-distance', reps: 12 }, { condition: 'unusual', reps: 6 },
+/**
+ * The 28 exercises, in the tracker's order. how: where the Vitruve clips (bar, stack, sled, lever, free, body).
+ * cameraPage: Arete's measuring page (curl-lab follows the plate; machine-cam follows the tapped part).
+ * method 'plate': the barbell page follows the plate on the bar (traces, plate replays); 'body': lab
+ * recordings follow the body. point: what a lab recording follows.
+ */
+export const LAB_EXERCISES = VBT_EXERCISES.filter((x) => x.how !== 'none').map((x) => {
+  const plate = x.how === 'bar' && x.camera && x.camera !== 'machine';
+  return { key: x.id, name: x.name, part: x.part, how: x.how, variants: x.variants || [], covers: COVERS[x.id] || [],
+    cameraPage: x.camera === 'machine' ? 'machine-cam' : 'curl-lab', cameraEx: LAB_MODE[x.id] || 'none', labMode: LAB_MODE[x.id] || null,
+    method: plate ? 'plate' : 'body', point: plate ? 'bar' : 'hand', quantity: 'vertical-resistance-velocity', orientation: null, week: 1 };
+});
+export const LAB_PARTS = [...new Set(LAB_EXERCISES.map((x) => x.part))];
+
+// ── The tracker's plan ──
+/** Camera spots: filming from everywhere is what proves "wherever you put the camera". */
+export const CAMERA_SPOTS = [
+  { k: 'angle', name: 'Angle', opts: [['side', 'Side-on'], ['20-40', '20–40° off'], ['45+', '45°+'], ['front', 'Front']] },
+  { k: 'distance', name: 'Distance', opts: [['near', 'Near ~1.5 m'], ['mid', 'Mid 2–3 m'], ['far', 'Far ~4 m']] },
+  { k: 'height', name: 'Height', opts: [['low', 'Low'], ['bar', 'Bar height'], ['high', 'High']] },
+  { k: 'side', name: 'Side', opts: [['left', 'Left'], ['right', 'Right']] },
+  { k: 'lens', name: 'Lens', opts: [['1x', '1×'], ['0.5x', '0.5×']] },
 ];
+/** The same spots as numbers (for the statistics): degrees from side-on, metres. */
+export const SPOT_NUMBERS = { angle: { side: 0, '20-40': 30, '45+': 50, front: 90 }, distance: { near: 1.5, mid: 2.5, far: 4 }, height: { low: 0.5, bar: 1.0, high: 1.6 } };
+const SESSION_SPOTS = [
+  { angle: 'side', distance: 'mid', height: 'bar', side: 'right' },
+  { angle: '20-40', distance: 'mid', height: 'low', side: 'left' },
+  { angle: 'side', distance: 'far', height: 'high', side: 'right' },
+  { angle: '45+', distance: 'near', height: 'bar', side: 'left', wide: 2 },
+  { angle: '20-40', distance: 'far', height: 'bar', side: 'right' },
+  { angle: 'front', distance: 'mid', height: 'high', side: 'left' },
+];
+export const VIDEOS_PER_SESSION = 5;
+/** 30 videos per exercise: 6 sessions × 5, one camera spot per session (session 4's first 2 on the 0.5× lens). */
+export const PLAN_SLOTS = SESSION_SPOTS.flatMap((s, si) => Array.from({ length: VIDEOS_PER_SESSION }, (_, i) => ({ id: `s${si + 1}-${i + 1}`, session: si + 1, n: i + 1, angle: s.angle, distance: s.distance, height: s.height, side: s.side, lens: i < (s.wide || 0) ? '0.5x' : '1x' })));
+/** Set types, the visit of the day (a 2nd visit counts as a session only after a full re-set), where the Vitruve was clipped. */
+export const SET_KINDS = [['speed', 'Fast (RPE 5–6)'], ['work', 'Normal workout'], ['heavy', 'Heavy (RPE 8)'], ['calibration', 'Calibration']];
+export const KIND_CONDITION = { speed: 'light', work: 'moderate', heavy: 'heavy', calibration: 'standard' };
+export const VISITS = [['1', '1st'], ['2', '2nd (fully re-set)'], ['3', '3rd (fully re-set)']];
+export const CLIPS = [['stack', 'Weight stack'], ['handle', 'Handle (tripod)'], ['bar', 'Bar'], ['belt', 'Belt']];
+export const SET_CHECKS = [
+  ['rom', 'Taped 50 cm check today: the Vitruve read it within 0.5 cm'],
+  ['cable', 'Vitruve cable straight up, on the side the phone films'],
+  ['view', 'Whole set filmed, plate or stack in view throughout'],
+  ['reps', 'The Vitruve and the camera counted the same reps'],
+];
+/** Done = 150+ paired reps, |bias| ≤ 1%, |bias| + 95% CI ≤ 1.5%, from 6+ sessions on 3+ days, no session over 20%. */
+export const DONE_RULE = { reps: 150, bias: 1, ci: 1.5, sessions: 6, days: 3, sessionShare: 0.2 };
+/** A variation transfers when its one check set averages within this many % of the Vitruve. */
+export const VARIATION_TRANSFER_PCT = 2;
+export const SPEED_ZONES = [['fast', 'Fast', 'above 0.8 m/s'], ['medium', 'Medium', '0.5–0.8 m/s'], ['slow', 'Slow', 'below 0.5 m/s']];
+export const zoneOf = (v) => (v > 0.8 ? 'fast' : v >= 0.5 ? 'medium' : 'slow');
+
+/**
+ * The tracker's numbers for one exercise. sets: [{ date (YYYY-MM-DD), visit, kind, clip, variation, rows: [{ vit, are }] }].
+ * Main pairs leave out variation checks, calibration sets and handle-clipped sets (each shown on its own).
+ * Returns { n, bias (%), sd, ci, needed, sessions, days, maxShare, zones, status, variations, hand, calibration }.
+ */
+export function exerciseSummary(sets, rule = DONE_RULE) {
+  const pairsOf = (list) => list.flatMap((s) => (s.rows || []).filter((r) => r.vit > 0 && r.are > 0).map((r) => ({ ref: r.vit, ours: r.are, day: s.date || '', session: `${s.date || ''}#${s.visit || '1'}` })));
+  const st = (p) => {
+    const n = p.length, pct = p.map((x) => (x.ours / x.ref - 1) * 100);
+    const bias = n ? pct.reduce((a, b) => a + b, 0) / n : NaN;
+    const sd = n > 1 ? Math.sqrt(pct.reduce((s, x) => s + (x - bias) ** 2, 0) / (n - 1)) : NaN;
+    const ci = n > 1 ? (1.96 * sd) / Math.sqrt(n) : NaN;
+    const per = {}; for (const x of p) per[x.session] = (per[x.session] || 0) + 1;
+    const zones = { fast: 0, medium: 0, slow: 0 }; for (const x of p) zones[zoneOf(x.ref)]++;
+    return { n, bias, sd, ci, sessions: Object.keys(per).length, days: new Set(p.map((x) => x.day)).size, maxShare: n ? Math.max(...Object.values(per)) / n : 0, zones,
+      needed: Math.max(rule.reps, Number.isFinite(sd) && n >= 20 ? Math.ceil(((1.96 * sd) / 0.5) ** 2) : rule.reps) };
+  };
+  const main = st(pairsOf(sets.filter((s) => !s.variation && s.kind !== 'calibration' && s.clip !== 'handle')));
+  const ok = main.n >= main.needed && Math.abs(main.bias) <= rule.bias && Math.abs(main.bias) + main.ci <= rule.ci && main.sessions >= rule.sessions && main.days >= rule.days && main.maxShare <= rule.sessionShare;
+  main.status = ok ? 'validated' : main.n >= 100 && Number.isFinite(main.ci) && Math.abs(main.bias) - main.ci > rule.bias ? 'fixing' : main.n ? 'collecting' : 'ready';
+  const variations = {};
+  for (const s of sets.filter((x) => x.variation)) { const v = st(pairsOf([s])); const prev = variations[s.variation]; if (!prev || v.n >= prev.n) variations[s.variation] = { ...v, transfers: v.n ? Math.abs(v.bias) <= VARIATION_TRANSFER_PCT : null }; }
+  main.variations = variations;
+  main.hand = st(pairsOf(sets.filter((s) => !s.variation && s.clip === 'handle' && s.kind !== 'calibration')));
+  main.calibration = sets.filter((s) => s.kind === 'calibration').length;
+  return main;
+}
 
 /** Six pseudonymous participants. P01 is you (sessions split by a fixed hash); P05–P06 are the unseen final test. */
 export const DEFAULT_PARTICIPANTS = [
@@ -62,35 +150,37 @@ export const TARGETS = {
 export const MIN_PAIRS_FOR_VERDICT = 30;
 
 export const WEEKS = [
-  { week: 1, reps: 240, focus: 'Initial personal calibration: physical displacement, timing and rep detection (4 exercises)' },
-  { week: 2, reps: 240, focus: 'Four more exercises: camera angle, distance and movement robustness' },
-  { week: 3, reps: 480, focus: 'Three more participants, 20 reps per exercise each: multi-user calibration and model selection' },
-  { week: 4, reps: 240, focus: 'Two unseen participants, 15 reps per exercise each: independent test with a frozen algorithm' },
+  { week: 1, focus: 'You (P01): the tracker’s plan on every exercise, 150+ paired reps each from 6 camera-spot sessions' },
+  { week: 2, focus: 'You (P01), continued' },
+  { week: 3, focus: 'Three more participants: multi-user calibration and model selection' },
+  { week: 4, focus: 'Two unseen participants: independent test with a frozen algorithm' },
 ];
 
 /** The default project config (stored in val_projects.config; every number editable). */
 export function defaultProject() {
   return {
-    id: PROJECT_ID, name: 'ARETE 30-day calibration', schemaVersion: SCHEMA_VERSION,
-    targetReps: 1200, weeks: WEEKS, targets: TARGETS, minPairs: MIN_PAIRS_FOR_VERDICT,
+    id: PROJECT_ID, name: 'ARETE calibration (VBT tracker plan)', schemaVersion: SCHEMA_VERSION,
+    weeks: WEEKS, targets: TARGETS, minPairs: MIN_PAIRS_FOR_VERDICT, done: DONE_RULE,
     exercises: LAB_EXERCISES, participants: DEFAULT_PARTICIPANTS,
-    personal: PERSONAL_PROTOCOL, week3RepsPerExercise: 20, week4RepsPerExercise: 15,
+    personalReps: DONE_RULE.reps, week3RepsPerExercise: 20, week4RepsPerExercise: 15,
   };
 }
 
-/** Every protocol line of the project: week, who (null = each of that week's new participants), exercise, condition, reps. */
+/** A stored config from an older plan takes the new exercises and plan, keeping the edited targets. */
+export function upgradeConfig(config) {
+  if (!config || (config.schemaVersion || 1) >= SCHEMA_VERSION) return config;
+  const d = defaultProject();
+  return { ...d, targets: config.targets || d.targets, minPairs: config.minPairs || d.minPairs, week3RepsPerExercise: config.week3RepsPerExercise ?? d.week3RepsPerExercise, week4RepsPerExercise: config.week4RepsPerExercise ?? d.week4RepsPerExercise };
+}
+
+/** Every protocol line: who, exercise, paired reps needed. You (week 1): the tracker's 150 per exercise. */
 export function protocolItems(project = defaultProject()) {
   const items = [];
-  const add = (week, participant, ex, condition, reps) => items.push({ id: `${project.id}:w${week}:${participant || 'all'}:${ex}:${condition}`, week, participant, exercise: ex, condition, reps, position: items.length });
-  const first = project.participants.filter((p) => p.weekJoined === 1).map((p) => p.code);
-  for (const ex of project.exercises) {
-    if (ex.week !== 1 && ex.week !== 2) continue;
-    for (const who of first) for (const step of project.personal) add(ex.week, who, ex.key, step.condition, step.reps);
-  }
+  const add = (week, participant, ex, reps) => items.push({ id: `${project.id}:w${week}:${participant || 'all'}:${ex}`, week, participant, exercise: ex, condition: 'standard', reps, position: items.length });
   for (const p of project.participants) {
-    const per = p.weekJoined === 3 ? project.week3RepsPerExercise : p.weekJoined === 4 ? project.week4RepsPerExercise : 0;
+    const per = p.weekJoined === 1 ? project.personalReps ?? DONE_RULE.reps : p.weekJoined === 3 ? project.week3RepsPerExercise : p.weekJoined === 4 ? project.week4RepsPerExercise : 0;
     if (!per) continue;
-    for (const ex of project.exercises) add(p.weekJoined, p.code, ex.key, 'standard', per);
+    for (const ex of project.exercises) if (ex.active !== false) add(p.weekJoined, p.code, ex.key, per);
   }
   return items;
 }
@@ -118,9 +208,12 @@ export function sessionCounts({ reps = [], references = [], matches = [], annota
 }
 
 /**
- * Progress against the plan. sessions: [{ participant_code, exercise_key, condition, week?, counts }].
+ * Progress against the plan (paired reps of main sets). sessions: [{ participant_code, exercise_key, condition, week?, counts }].
  * Returns totals, by week, by participant, by exercise, and the protocol lines still short of target.
  */
+/** Whether a set counts toward the plan's paired reps (main sets only). */
+export const countsTowardPlan = (s) => !s.variation && (s.camera || {}).kind !== 'calibration' && (s.reference || {}).clip !== 'handle';
+
 export function progress(project, sessions, items = protocolItems(project)) {
   const zero = () => ({ attempted: 0, measured: 0, rejected: 0, withReference: 0, sessions: 0 });
   const addTo = (a, c) => { a.attempted += c.attempted; a.measured += c.measured; a.rejected += c.rejected; a.withReference += c.withReference; a.sessions++; };
@@ -139,14 +232,15 @@ export function progress(project, sessions, items = protocolItems(project)) {
     addTo(byWeek[w] ||= zero(), c);
     addTo(byParticipant[s.participant_code] ||= zero(), c);
     addTo(byExercise[s.exercise_key] ||= zero(), c);
-    const key = `${s.participant_code}|${s.exercise_key}|${s.condition}`;
-    done.set(key, (done.get(key) || 0) + c.attempted);
+    // Toward the plan: paired reps of main sets (the tracker leaves out variation checks, calibration sets
+    // and sets with the Vitruve on the handle: each is shown on its own).
+    if (countsTowardPlan(s)) { const key = `${s.participant_code}|${s.exercise_key}`; done.set(key, (done.get(key) || 0) + c.withReference); }
   }
   const remaining = [];
   for (const it of items) {
     const whos = it.participant ? [it.participant] : project.participants.filter((p) => p.weekJoined === it.week).map((p) => p.code);
     for (const who of whos) {
-      const key = `${who}|${it.exercise}|${it.condition}`;
+      const key = `${who}|${it.exercise}`;
       const have = done.get(key) || 0;
       if (have < it.reps) remaining.push({ ...it, participant: who, have, need: it.reps - have });
       done.set(key, Math.max(0, have - it.reps));

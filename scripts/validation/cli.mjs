@@ -22,7 +22,7 @@ import { createLabClient, signInPassword } from '../../features/validation/rest.
 import { gunzipJson } from '../../features/validation/landmarks.js';
 import { replayLandmarks, replayTrace, repRowsFor, METHODS, REPLAY_VERSION } from '../../features/validation/replay.js';
 import { indexDb, buildPairs, summarise, PAIR_COLUMNS, toCsv } from '../../features/validation/dataset.js';
-import { defaultProject, progress, sessionCounts, PROJECT_ID, TARGETS, MIN_PAIRS_FOR_VERDICT } from '../../features/validation/protocol.js';
+import { defaultProject, upgradeConfig, progress, sessionCounts, countsTowardPlan, LAB_PARTS, PROJECT_ID, TARGETS, MIN_PAIRS_FOR_VERDICT } from '../../features/validation/protocol.js';
 import { agreement } from '../../features/validation/stats.js';
 import { algorithmVersion } from '../../features/validation/version.js';
 import { BUCKET } from '../../features/validation/upload.js';
@@ -153,7 +153,7 @@ async function localDb() {
   db.sealed = await readJson(P('db', 'sealed.json'), []); db.partitions = await readJson(P('db', 'partitions.json'), {});
   return { manifest: m, db };
 }
-const projectOf = (db) => ({ ...defaultProject(), ...(db.project[0]?.config || {}) });
+const projectOf = (db) => upgradeConfig({ ...defaultProject(), ...(db.project[0]?.config || {}) });
 const pickSessions = (db, manifest, { partition = 'development,validation', session = null, exercise = null } = {}) => {
   const parts = partition === 'all' ? ['development', 'validation'] : String(partition).split(',');
   if (parts.includes('final')) fail('The final test is only run with npm run validation:final.');
@@ -170,13 +170,15 @@ async function status() {
   const prog = progress(project, rows);
   const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '—');
   console.log(`\nARETE Validation Lab — ${project.name}`);
-  console.log(`Reps attempted ${prog.total.attempted} / ${prog.target} (${pct(prog.total.attempted, prog.target)}) · measured ${prog.total.measured} · rejected ${prog.total.rejected} · with a reference ${prog.total.withReference}`);
-  for (const w of project.weeks) { const b = prog.byWeek[w.week] || { attempted: 0, withReference: 0 }; console.log(`  Week ${w.week}: ${b.attempted}/${w.reps} attempted, ${b.withReference} paired — ${w.focus}`); }
+  const planned = prog.target - prog.remaining.reduce((a, r) => a + r.need, 0);
+  console.log(`Plan (VBT tracker): ${planned} / ${prog.target} paired reps of main sets (${pct(planned, prog.target)})`);
+  console.log(`All sets: reps attempted ${prog.total.attempted} · measured ${prog.total.measured} · rejected ${prog.total.rejected} · paired ${prog.total.withReference} · ${rows.filter((s) => s.status !== 'discarded' && !countsTowardPlan(s)).length} variation, calibration or handle sets`);
+  for (const part of LAB_PARTS) { const ks = project.exercises.filter((x) => x.part === part).map((x) => x.key); const a = ks.reduce((n, k) => n + (prog.byExercise[k]?.withReference || 0), 0); if (a) console.log(`  ${part}: ${a} paired`); }
   console.log('By participant: ' + (Object.entries(prog.byParticipant).map(([k, v]) => `${k} ${v.attempted}`).join(' · ') || 'none yet'));
   console.log('By exercise: ' + (Object.entries(prog.byExercise).map(([k, v]) => `${k} ${v.attempted}`).join(' · ') || 'none yet'));
   console.log(`Partitions (sessions): development ${manifest.partitions.development}, validation ${manifest.partitions.validation}, final ${manifest.partitions.final}${manifest.finalIndependent ? '' : '  ⚠ final test no longer independent'}`);
   const next = prog.remaining.slice(0, 8);
-  if (next.length) { console.log('Next to record:'); for (const r of next) console.log(`  week ${r.week} · ${r.participant} · ${r.exercise} · ${r.condition}: ${r.need} more reps`); }
+  if (next.length) { console.log('Next to record:'); for (const r of next) console.log(`  ${r.participant} · ${r.exercise}: ${r.need} more paired reps`); }
   const problems = manifest.sessions.filter((s) => s.status !== 'discarded').filter((s) => s.files.video?.missing || (!s.typed && !s.files.video) || (s.files.landmarks && !s.files.landmarks.ok) || (!s.references.open && !s.references.sealed));
   if (problems.length) { console.log('Needs attention:'); for (const s of problems.slice(0, 15)) console.log(`  ${s.id} ${s.exercise}: ${[!s.typed && !s.files.video && 'video not sent from the phone', s.files.video?.missing && 'video missing on this laptop', s.files.landmarks && !s.files.landmarks.ok && 'pose file checksum failed', !s.references.open && !s.references.sealed && 'no reference readings'].filter(Boolean).join(', ')}`); }
   const today = new Date().toISOString().slice(0, 10);

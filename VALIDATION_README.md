@@ -37,12 +37,21 @@ The Vitruve is a reference with its own error, not ground truth. Statistics are 
 
 ## Typing a set in (the quick way)
 
-The lab opens on **Workouts**: your 8 exercises by week, each with its reps done and the next kind of set.
+The lab opens on **Workouts**: the VBT tracker's 28 exercises (from `features/velocity/data/vbtExercises.js`), grouped by body part. Each shows its paired reps out of 150, and the next video in the tracker's plan.
+
+The plan is the tracker's:
+
+- 30 max-effort videos per exercise: 6 sessions of 5, each session from its own camera spot.
+- Done at 150+ paired reps within ±1% (the 95% range inside ±1.5%), from 6+ sessions on 3+ days, no session over 20%.
+- Each exercise lists what it **covers** (movements measured the same way).
+- Each **variation** gets one check set, which transfers within ±2%.
+- Calibration sets, variation checks and handle-clipped sets are kept out of the main numbers.
+- A project saved under the first lab plan (8 exercises) moves to this one by itself. The old exercises are switched off, never deleted.
 
 1. Tap an exercise, then **Type a set**.
-2. Fill in the weight, the kind of set and where the phone was.
+2. Fill in the weight, the video in the plan (filled in for you), the variation, the set type, the visit, where the Vitruve was clipped, and where the phone was.
 3. Type each rep's speed from the Vitruve and from Arete. Leave a box empty if that device missed the rep.
-4. Press **Save set**. It's sent straight away, or kept on the phone until it can be.
+4. Tick the 4 checks, then press **Save set**. It's sent straight away, or kept on the phone until it can be.
 
 The exercise page then shows how far Arete is from the Vitruve on average, the plan, and every set.
 

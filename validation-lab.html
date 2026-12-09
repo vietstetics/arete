@@ -121,7 +121,7 @@ select.sm{height:32px;border-radius:8px;border:1px solid var(--bd);background:va
 <script type="module">
 import { createLabClient, signInPassword } from './features/validation/rest.js';
 import { setupProject, saveProjectConfig, addParticipant, deleteParticipant, loadLab } from './features/validation/labdb.js';
-import { defaultProject, protocolItems, progress, sessionCounts, newSessionId, comparable, PROJECT_ID, CONDITIONS, ORIENTATIONS, REFERENCE_DEVICES, DEVICE_QUANTITY, ATTACHMENTS, QUANTITIES } from './features/validation/protocol.js';
+import { defaultProject, protocolItems, progress, sessionCounts, newSessionId, comparable, PROJECT_ID, SCHEMA_VERSION, LAB_PARTS, CAMERA_SPOTS, SPOT_NUMBERS, PLAN_SLOTS, SET_KINDS, KIND_CONDITION, VISITS, CLIPS, CLIP_OF_HOW, CLIP_ATTACHMENT, SET_CHECKS, DONE_RULE, VARIATION_TRANSFER_PCT, exerciseSummary, countsTowardPlan, CONDITIONS,ORIENTATIONS, REFERENCE_DEVICES, DEVICE_QUANTITY, ATTACHMENTS, QUANTITIES } from './features/validation/protocol.js';
 import { parseBulk, parseCsv, suggestMatches, resolveMatches } from './features/validation/matching.js';
 import { uploadPackage, pendingParts, storagePath, BUCKET } from './features/validation/upload.js';
 import { savePackage, getPackage, listPackages, getBlob, putBlob, dropBlob, deletePackage, storageEstimate } from './features/validation/labStore.js';
@@ -170,7 +170,8 @@ async function refresh() {
   if (!st.client) return;
   try {
     st.lab = await loadLab(st.client);
-    if (!st.lab.project) { await setupProject(st.client); st.lab = await loadLab(st.client); }
+    // No project yet, or one saved under an older plan: set it up (the old exercises are switched off, never deleted).
+    if (!st.lab.project || (st.lab.project.config?.schemaVersion || 1) < SCHEMA_VERSION) { await setupProject(st.client); st.lab = await loadLab(st.client); }
     st.project = { ...defaultProject(), ...(st.lab.project?.config || {}) };
     st.online = true;
   } catch (e) { st.online = false; st.msg = { kind: 'warn', text: `Offline or the lab can’t be reached (${e.message}). Recording still works: sets wait on this phone until sent.` }; st.project ||= defaultProject(); }
@@ -215,20 +216,21 @@ VIEWS.overview = () => {
   const pending = st.packages.filter((k) => pendingParts(k).length);
   const runs = st.lab?.runs || [], last = runs[runs.length - 1];
   const t = prog.total;
-  return `<h1>Progress</h1><p class="sub">All reps so far, out of ${p.targetReps} over four weeks.</p>
+  return `<h1>Progress</h1><p class="sub">Every set so far, from every participant. The plan counts paired reps of main sets (not variation checks, calibration sets or sets with the Vitruve on the handle).</p>
   <div class="card"><div class="grid">
-    <div class="kpi"><b>${t.attempted}</b><span>reps attempted of ${prog.target}</span></div>
+    <div class="kpi"><b>${t.attempted}</b><span>reps attempted</span></div>
     <div class="kpi"><b>${t.measured}</b><span>measured by ARETE</span></div>
     <div class="kpi"><b>${t.rejected}</b><span>rejected (no usable speed)</span></div>
-    <div class="kpi"><b>${t.withReference}</b><span>with a reference reading</span></div>
+    <div class="kpi"><b>${t.withReference}</b><span>paired with the Vitruve</span></div>
+    <div class="kpi"><b>${prog.target - prog.remaining.reduce((a, r) => a + r.need, 0)} / ${prog.target}</b><span>paired reps toward the plan</span></div>
     <div class="kpi"><b>${pending.length}</b><span>recordings waiting to send</span></div></div>
-    <div class="bar"><i style="width:${Math.min(100, (100 * t.attempted) / Math.max(1, prog.target))}%"></i></div></div>
-  <h2>Weeks</h2><div class="card">${p.weeks.map((w) => { const b = prog.byWeek[w.week] || { attempted: 0, withReference: 0 }; return `<div style="margin-bottom:10px"><b>Week ${w.week}</b> <span class="note">${esc(w.focus)}</span><div class="bar"><i style="width:${Math.min(100, (100 * b.attempted) / w.reps)}%"></i></div><span class="note">${b.attempted}/${w.reps} attempted · ${b.withReference} paired</span></div>`; }).join('')}</div>
+    <div class="bar"><i style="width:${Math.min(100, (100 * (prog.target - prog.remaining.reduce((a, r) => a + r.need, 0))) / Math.max(1, prog.target))}%"></i></div></div>
+  <h2>By body part</h2><div class="card">${table(['Body part', 'Attempted', 'Paired'], LAB_PARTS.map((part) => { const ks = st.project.exercises.filter((x) => x.part === part).map((x) => x.key); const v = ks.reduce((acc, k) => { const e = prog.byExercise[k]; if (e) { acc[0] += e.attempted; acc[1] += e.withReference; } return acc; }, [0, 0]); return [part, v[0], v[1]]; }), [1, 2])}</div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
   <div class="card"><h3>By participant</h3>${table(['Participant', 'Attempted', 'Paired'], Object.entries(prog.byParticipant).map(([k, v]) => [k, v.attempted, v.withReference]), [1, 2])}</div>
   <div class="card"><h3>By exercise</h3>${table(['Exercise', 'Attempted', 'Paired'], Object.entries(prog.byExercise).map(([k, v]) => [exName(k), v.attempted, v.withReference]), [1, 2])}</div></div>
   <h2>Latest benchmark</h2><div class="card">${last ? `<b>${esc(last.id)}</b> <span class="note">${esc(last.partition)} · ${esc(last.algorithm_version)} · ${new Date(last.created_at).toLocaleString()}</span>${kpiStats(last.summary)}` : '<p class="note">No benchmark yet. On the laptop: <span class="mono">npm run validation:benchmark</span></p>'}</div>
-  <div class="acts"><a class="btn p" href="#record">Record a session</a><a class="btn" href="#recordings">Recording library</a></div>`;
+  <div class="acts"><a class="btn p" href="#workouts">Workouts</a><a class="btn" href="#recordings">Recording library</a></div>`;
 };
 function kpiStats(s) {
   const a = s?.agreement || {}, d = s?.detection || {};
@@ -240,13 +242,17 @@ function table(head, rows, numCols = []) {
 }
 const H = (html) => ({ html });
 
-// ── Simple mode: Workouts → an exercise → type a set (like the Vitruve tracker) ──
-const COND_LABEL = { light: 'Light weight', moderate: 'Medium weight', heavy: 'Heavy weight', 'camera-angle': 'Phone at a new angle', 'camera-distance': 'Phone nearer or farther', unusual: 'Something unusual', standard: 'Normal set' };
-const COND_HINT = { light: 'fast reps', heavy: 'slow, hard reps', 'camera-angle': 'move the phone round you', 'camera-distance': 'move the phone closer or further away', unusual: 'a pause, a half rep, dim light…' };
+// ── Workouts: the VBT tracker's exercises and plan → an exercise → type a set ──
+const STATUS = { validated: ['Validated', 'gr'], fixing: ['Needs a fix', 're'], collecting: ['In progress', 'ac'], ready: ['Ready', ''] };
+const KIND_LABEL = Object.fromEntries(SET_KINDS), VISIT_LABEL = Object.fromEntries(VISITS), CLIP_LABEL = Object.fromEntries(CLIPS);
 const who = () => { const ps = st.lab?.participants || []; const saved = localStorage.getItem('arete.lab.who'); return ps.find((p) => p.code === saved)?.code || ps[0]?.code || null; };
 const sgn = (v, d = 1) => (fin(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(d)}%` : '—');
 const fmtDate = (iso) => { if (!iso) return '—'; const d = new Date(iso); return `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`; };
-const spotName = (c = {}) => `${({ 0: 'side-on', 45: 'at 45°', 90: 'in front' })[c.angle_deg] ?? `${c.angle_deg ?? '?'}°`}, ${({ 1.5: 'near', 2.5: 'middle distance', 3.5: 'far' })[c.distance_m] ?? `${c.distance_m ?? '?'} m`}${c.lens === '0.5x' ? ', 0.5×' : ''}`;
+const localDay = (iso) => { const d = new Date(iso || Date.now()); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const optLabel = (k, v) => CAMERA_SPOTS.find((d) => d.k === k)?.opts.find((o) => o[0] === v)?.[1] || v;
+const spotText = (c = {}) => (c.angle ? ['angle', 'distance', 'height', 'side'].map((k) => optLabel(k, c[k])).join(' · ') + (c.lens === '0.5x' ? ' · 0.5×' : '') : `${c.angle_deg ?? '?'}°, ${c.distance_m ?? '?'} m`);
+const slotText = (p) => `Session ${p.session}, video ${p.n}`;
+const exOf = (key) => st.project.exercises.find((e) => e.key === key);
 
 /** One set's rows (Vitruve and Arete per rep), from this phone or the lab. Extra Arete reps come last. */
 function setRows(id) {
@@ -273,20 +279,26 @@ function setsFor(exKey, code) {
   for (const p of st.packages) if (!ids.has(p.id) && p.session?.exercise_key === exKey && p.session?.participant_code === code && !['discarded', 'draft'].includes(p.session.status)) out.push({ ...p.session, id: p.id, local: true });
   return out.sort((a, b) => String(b.recorded_at || b.created_at || '').localeCompare(String(a.recorded_at || a.created_at || '')));
 }
-function attemptedOf(s) {
-  if (!s.local) return counts(s.id).attempted;
-  const p = st.packages.find((x) => x.id === s.id);
-  return (p?.references || []).length || (p?.live || []).filter((r) => r.classification === 'counted').length;
+/** A set as the tracker sees it. Camera sets without a kind count as normal workout sets on the stack/bar default. */
+const trackerSet = (s) => ({ date: localDay(s.recorded_at || s.created_at), visit: String(s.camera?.visit || '1'), kind: s.camera?.kind || 'work', clip: s.reference?.clip || null, variation: s.variation || null, rows: setRows(s.id) });
+function exerciseState(key, code) {
+  const sets = setsFor(key, code), sum = exerciseSummary(sets.map(trackerSet), st.project.done || DONE_RULE);
+  const used = new Set(sets.map((s) => s.camera?.slot).filter(Boolean));
+  const frac = sum.status === 'validated' ? 1 : Math.min(0.99, 0.8 * Math.min(1, sum.n / sum.needed) + 0.2 * Math.min(1, sum.sessions / (st.project.done || DONE_RULE).sessions));
+  return { sets, sum, used, next: PLAN_SLOTS.find((p) => !used.has(p.id)) || null, frac };
 }
-/** The plan for one person and exercise: each kind of set, reps done of reps needed, and the next one. */
-function planFor(exKey, code) {
-  const p = st.project, lp = st.lab?.participants.find((x) => x.code === code);
-  const wk = p.participants.find((x) => x.code === code)?.weekJoined ?? lp?.week_joined ?? 1;
-  const items = protocolItems(p).filter((it) => it.exercise === exKey && (it.participant ? it.participant === code : it.week === wk));
-  const sets = setsFor(exKey, code), have = {};
-  for (const s of sets) have[s.condition] = (have[s.condition] || 0) + attemptedOf(s);
-  const steps = items.map((it) => { const h = Math.min(it.reps, have[it.condition] || 0); have[it.condition] = (have[it.condition] || 0) - h; return { condition: it.condition, need: it.reps, have: h }; });
-  return { steps, next: steps.find((s) => s.have < s.need) || null, done: steps.reduce((a, s) => a + s.have, 0), total: steps.reduce((a, s) => a + s.need, 0), sets };
+/** The tracker's "what's left" in plain words. */
+function adviceFor(x, S) {
+  const R = st.project.done || DONE_RULE, s = S.sum;
+  if (s.status === 'validated') return `Validated: Arete is within ±${R.bias}% of the Vitruve over ${s.n} reps from ${s.sessions} sessions on ${s.days} days.`;
+  if (s.status === 'ready') return `Ready: film a max-effort set with the Vitruve on, then type both speeds for each rep.`;
+  const todo = [];
+  if (s.needed > s.n) todo.push(`about ${s.needed - s.n} more paired reps`);
+  if (s.sessions < R.sessions) todo.push(`${R.sessions - s.sessions} more session${R.sessions - s.sessions === 1 ? '' : 's'} (a fresh setup each)`);
+  if (s.days < R.days) todo.push(`reps from ${R.days - s.days} more day${R.days - s.days === 1 ? '' : 's'}`);
+  if (s.n >= R.reps && s.maxShare > R.sessionShare) todo.push(`spread it out: one session holds ${Math.round(s.maxShare * 100)}% of the reps (the cap is ${R.sessionShare * 100}%)`);
+  const range = s.n >= 30 && !s.zones.slow ? ' No slow reps yet (below 0.5 m/s): add a heavy set or two.' : s.n >= 30 && !s.zones.fast ? ' No fast reps yet (above 0.8 m/s): film a light set or two.' : '';
+  return (s.status === 'fixing' ? `Arete is off by ${sgn(s.bias)} with enough reps to be sure: needs a fix before filming more. ` : '') + (todo.length ? `Still to go: ${todo.join(' · ')}.` : `Enough data: the average is still outside ±${R.bias}%.`) + range;
 }
 
 VIEWS.workouts = () => {
@@ -297,16 +309,19 @@ VIEWS.workouts = () => {
     <label class="c" style="margin-top:12px"><input type="checkbox" id="su-ok" required> I agree my sets and videos are used to develop Arete.</label>
     <p class="note" style="margin-top:8px">You’ll be listed as P01. Names are never stored.</p><div class="acts"><button class="btn p" type="submit">Start</button></div></form>`;
   const code = who(), exs = st.project.exercises.filter((x) => x.active !== false);
+  const rows = exs.map((x) => ({ x, S: exerciseState(x.key, code) }));
   const pending = st.packages.filter((k) => pendingParts(k).length && k.session?.status !== 'draft').length;
-  const card = (x) => {
-    const pl = planFor(x.key, code), pct = pl.total ? (100 * pl.done) / pl.total : 0;
-    return `<a class="exc" href="#ex/${esc(x.key)}"><div class="top"><span class="nm">${esc(x.name)}</span><span class="ct">${pl.done} / ${pl.total}</span></div><div class="bar"><i class="${pl.total && pl.done >= pl.total ? 'ok' : ''}" style="width:${pct}%"></i></div><div class="nx">${pl.next ? `Next: ${esc(COND_LABEL[pl.next.condition])} · ${pl.next.need - pl.next.have} reps` : pl.total ? 'Done ✓' : 'Not in this person’s plan'}</div></a>`;
+  const pct = rows.length ? (100 * rows.reduce((a, r) => a + r.S.frac, 0)) / rows.length : 0;
+  const card = ({ x, S }) => {
+    const [lab, cls] = STATUS[S.sum.status];
+    const nx = S.sum.status === 'validated' ? 'Validated ✓' : S.next ? `Next: ${slotText(S.next)}` : 'Every video in the plan is filmed';
+    return `<a class="exc" href="#ex/${esc(x.key)}"><div class="top"><span class="nm">${esc(x.name)}</span><span class="ct">${S.sum.n} / ${S.sum.needed}${S.sum.n > 1 ? ` · ${sgn(S.sum.bias)}` : ''}</span></div><div class="bar"><i class="${S.sum.status === 'validated' ? 'ok' : ''}" style="width:${(100 * S.frac).toFixed(1)}%"></i></div><div class="nx">${S.sum.n ? `<span class="tag ${cls}">${lab}</span> ` : ''}${nx}</div></a>`;
   };
-  const groups = [[1, 'Week 1 · Barbell lifts'], [2, 'Week 2 · Body lifts']];
-  return `<h1>Workouts</h1><p class="sub">Pick an exercise, do a set with the Vitruve on, then type in both speeds.</p>
+  return `<h1>Workouts</h1><p class="sub">Your VBT tracker’s exercises. Pick one, film a max-effort set with the Vitruve on, then type in both speeds.</p>
+  <div class="card"><div class="big"><div><b>${pct.toFixed(pct < 10 ? 1 : 0)}%</b><span>of the way</span></div><div><b>${rows.filter((r) => r.S.sum.status === 'validated').length} / ${rows.length}</b><span>exercises validated</span></div><div><b>${rows.reduce((a, r) => a + r.S.sum.n, 0)}</b><span>paired reps</span></div></div><div class="bar"><i style="width:${pct}%"></i></div></div>
   ${ps.length > 1 ? `<div class="chips" style="margin-bottom:12px">${ps.map((p) => `<button data-who="${esc(p.code)}" aria-pressed="${p.code === code}">${esc(p.code)}</button>`).join('')}</div>` : ''}
   ${pending ? `<div class="msg warn">${pending} set${pending > 1 ? 's' : ''} saved on this phone but not sent yet. <a href="#" id="send-now">Send now</a></div>` : ''}
-  ${groups.map(([w, n]) => { const xs = exs.filter((x) => x.week === w); return xs.length ? `<div class="wk">${n}</div>${xs.map(card).join('')}` : ''; }).join('')}`;
+  ${LAB_PARTS.map((part) => { const rs = rows.filter((r) => r.x.part === part); return rs.length ? `<div class="wk">${esc(part)}</div>${rs.map(card).join('')}` : ''; }).join('')}`;
 };
 AFTER.workouts = () => {
   document.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { localStorage.setItem('arete.lab.who', b.dataset.who); route(); }; });
@@ -320,44 +335,59 @@ AFTER.workouts = () => {
 };
 
 VIEWS.ex = (key) => {
-  const x = st.project.exercises.find((e) => e.key === key); if (!x) return '<div class="msg err">Unknown exercise.</div>';
-  const code = who(), pl = planFor(key, code);
-  const all = pl.sets.map((s) => ({ s, d: setData(s.id) }));
-  const diffs = all.flatMap((a) => a.d.diffs);
-  const avg = diffs.length ? diffs.reduce((a, b) => a + b, 0) / diffs.length : NaN;
-  const sd = diffs.length > 1 ? Math.sqrt(diffs.reduce((a, b) => a + (b - avg) ** 2, 0) / (diffs.length - 1)) : NaN;
-  return `<a href="#workouts" class="note">‹ Workouts</a><h1 style="margin-top:6px">${esc(x.name)}</h1><p class="sub">${esc(code)} · ${pl.done} of ${pl.total} reps done</p>
-  <div class="acts" style="margin:0 0 12px"><a class="btn p" href="#add/${esc(key)}">Type a set</a><a class="btn" href="#record" id="cam">Record with the camera</a></div>
-  <div class="card"><h3 style="margin-top:0">Arete vs Vitruve</h3>${diffs.length ? `<div class="big"><div><b>${sgn(avg)}</b><span>Arete on average</span></div><div><b>${fin(sd) ? `±${(1.96 * sd).toFixed(1)}%` : '—'}</b><span>one rep (95% of reps)</span></div><div><b>${diffs.length}</b><span>reps with both speeds</span></div></div>
-    <p class="note">${Math.abs(avg) <= 1 ? 'Within 1% on average so far.' : avg > 0 ? 'Arete reads faster than the Vitruve.' : 'Arete reads slower than the Vitruve.'}${diffs.length < 30 ? ' Needs 30+ reps before this means much.' : ''}</p>` : '<p class="note">No sets yet.</p>'}</div>
-  <div class="card"><h3 style="margin-top:0">The plan</h3><ul class="steps">${pl.steps.map((s) => `<li class="${s === pl.next ? 'next' : ''}"><span>${esc(COND_LABEL[s.condition] || s.condition)}${COND_HINT[s.condition] ? ` <span class="note">· ${esc(COND_HINT[s.condition])}</span>` : ''}</span><span class="st">${s.have >= s.need ? '✓ ' : ''}${s.have} / ${s.need}</span></li>`).join('') || '<li>Not in this person’s plan.</li>'}</ul></div>
-  <div class="card"><h3 style="margin-top:0">Sets</h3>${all.length ? all.map(({ s, d }) => `<a class="setrow" href="#session/${esc(s.id)}"><div><b style="font-weight:600">${esc(fmtDate(s.recorded_at || s.created_at))}</b> · ${esc(s.load != null ? +s.load : '')} ${esc(s.load_unit || '')}<div class="note">${esc(COND_LABEL[s.condition] || s.condition)}${s.camera?.source === 'typed' ? '' : ' · camera'}${d.sent ? '' : ' · not sent yet'}</div></div><div class="r">${d.rows.length} reps<br>${sgn(d.avg)}</div></a>`).join('') : '<p class="note">None yet.</p>'}</div>`;
+  const x = exOf(key); if (!x) return '<div class="msg err">Unknown exercise.</div>';
+  const code = who(), S = exerciseState(key, code), s = S.sum, R = st.project.done || DONE_RULE;
+  const [lab, cls] = STATUS[s.status];
+  const sessionsHtml = [1, 2, 3, 4, 5, 6].map((n) => { const slots = PLAN_SLOTS.filter((p) => p.session === n); return `<li><span><b style="font-weight:600">Session ${n}</b> <span class="note">· ${esc(spotText(slots[slots.length - 1]))}${slots.some((p) => p.lens === '0.5x') ? ' · first 2 on 0.5×' : ''}</span></span><span class="st">${slots.map((p) => (S.used.has(p.id) ? '●' : '○')).join(' ')}</span></li>`; }).join('');
+  const vars = x.variants || [];
+  return `<a href="#workouts" class="note">‹ Workouts</a><h1 style="margin-top:6px">${esc(x.name)}</h1><p class="sub">${esc(x.part)} · ${esc(code)} · <span class="tag ${cls}">${lab}</span></p>
+  <div class="acts" style="margin:0 0 12px"><a class="btn p" href="#add/${esc(key)}">Type a set</a>${x.labMode ? '<a class="btn" href="#record" id="cam">Record in lab mode</a>' : ''}</div>
+  <div class="card"><h3 style="margin-top:0">Arete vs Vitruve</h3>
+    <div class="big"><div><b>${sgn(s.bias)}</b><span>Arete on average</span></div><div><b>${fin(s.sd) ? `±${(1.96 * s.sd).toFixed(1)}%` : '—'}</b><span>one rep (95% of reps)</span></div><div><b>${s.n} / ${s.needed}</b><span>paired reps</span></div><div><b>${s.sessions} / ${R.sessions}</b><span>sessions</span></div><div><b>${s.days} / ${R.days}</b><span>days</span></div></div>
+    <p class="note">${esc(adviceFor(x, S))}</p>
+    <p class="note" style="margin-top:6px">Done at ${R.reps}+ paired reps within ±${R.bias}% (its 95% range inside ±${R.ci}%), from ${R.sessions}+ sessions on ${R.days}+ days, no session over ${R.sessionShare * 100}% of the reps.${s.n ? ` Speeds so far: ${s.zones.fast} fast, ${s.zones.medium} medium, ${s.zones.slow} slow.` : ''}</p></div>
+  <div class="card"><h3 style="margin-top:0">Video plan</h3><p class="note">30 max-effort videos: 6 sessions of 5, each from its own camera spot.${S.next ? ` Next: ${slotText(S.next)}.` : ''}</p><ul class="steps">${sessionsHtml}</ul></div>
+  ${x.covers?.length || vars.length ? `<div class="card">${x.covers?.length ? `<h3 style="margin-top:0">Also covers</h3><p class="note">Measured the same way, so this exercise’s result transfers to: ${x.covers.map(esc).join(', ')}.</p>` : ''}
+    ${vars.length ? `<h3${x.covers?.length ? '' : ' style="margin-top:0"'}>Variations</h3><p class="note">One set each. A variation transfers when it averages within ±${VARIATION_TRANSFER_PCT}% of the Vitruve.</p><ul class="steps">${vars.map((v) => { const r = s.variations[v]; return `<li><span>${esc(v)}</span><span class="st">${!r || !r.n ? 'not checked yet' : `${sgn(r.bias)} ${r.transfers ? '✓ transfers' : '✗ check again'}`}</span></li>`; }).join('')}</ul>` : ''}</div>` : ''}
+  ${s.hand.n || s.calibration ? `<div class="card">${s.hand.n ? `<p class="note">Hand-speed checks (Vitruve on the handle): ${s.hand.n} reps, ${sgn(s.hand.bias)}.</p>` : ''}${s.calibration ? `<p class="note">${s.calibration} calibration set${s.calibration > 1 ? 's' : ''} (not in the agreement).</p>` : ''}</div>` : ''}
+  <div class="card"><h3 style="margin-top:0">Sets</h3>${S.sets.length ? S.sets.map((t) => { const d = setData(t.id), p = PLAN_SLOTS.find((q) => q.id === t.camera?.slot); return `<a class="setrow" href="#session/${esc(t.id)}"><div><b style="font-weight:600">${esc(fmtDate(t.recorded_at || t.created_at))}</b> · ${esc(t.load != null ? +t.load : '')} ${esc(t.load_unit || '')}<div class="note">${p ? esc(slotText(p)) + ' · ' : ''}${esc(KIND_LABEL[t.camera?.kind] || (t.camera?.source === 'typed' ? '' : 'camera'))}${t.variation ? ` · ${esc(t.variation)}` : ''}${d.sent ? '' : ' · not sent yet'}</div></div><div class="r">${d.rows.length} reps<br>${sgn(d.avg)}</div></a>`; }).join('') : '<p class="note">None yet.</p>'}</div>`;
 };
-AFTER.ex = (key) => { const pl = planFor(key, who()); $('cam').onclick = () => sessionStorage.setItem('arete.lab.prefill', JSON.stringify({ participant: who(), exercise: key, condition: pl.next?.condition || 'standard' })); };
+AFTER.ex = (key) => { if ($('cam')) $('cam').onclick = () => sessionStorage.setItem('arete.lab.prefill', JSON.stringify({ participant: who(), exercise: key, condition: 'moderate' })); };
 
 VIEWS.add = (key) => {
-  const x = st.project.exercises.find((e) => e.key === key); if (!x) return '<div class="msg err">Unknown exercise.</div>';
-  const pl = planFor(key, who());
+  const x = exOf(key); if (!x) return '<div class="msg err">Unknown exercise.</div>';
+  const S = exerciseState(key, who());
   let pre = {}; try { pre = JSON.parse(sessionStorage.getItem('arete.lab.copy') || 'null') || JSON.parse(localStorage.getItem(`arete.lab.typed.${key}`) || '{}'); } catch {}
   sessionStorage.removeItem('arete.lab.copy');
-  const cond = pre.fromCopy ? pre.condition : pl.next?.condition || 'standard';
-  const n = pre.rows?.length || Math.max(5, Math.min(12, pl.next ? pl.next.need - pl.next.have : 8));
-  st.typed = { key, angle: pre.angle ?? 0, dist: pre.dist ?? 2.5, lens: pre.lens || '1x', condition: cond, rows: pre.rows || Array.from({ length: n }, () => ({ vit: '', are: '' })) };
-  const chips = (name, list, cur) => `<div class="chips" data-chips="${name}">${list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${esc(l)}</button>`).join('')}</div>`;
-  const conds = pl.steps.length ? pl.steps.map((s) => [s.condition, `${COND_LABEL[s.condition]}${s.have >= s.need ? ' ✓' : ''}`]) : [['standard', 'Normal set']];
+  const slot = pre.fromCopy ? pre.slot ?? '' : S.next?.id || '';
+  const sp = pre.fromCopy ? pre : PLAN_SLOTS.find((p) => p.id === slot) || pre;   // a fix keeps the spot as it was entered
+  st.typed = { key, slot, variation: pre.fromCopy ? pre.variation || '' : '', kind: pre.kind || 'speed', visit: pre.visit || '1', clip: pre.clip || CLIP_OF_HOW[x.how] || 'stack',
+    angle: sp.angle || 'side', distance: sp.distance || 'mid', height: sp.height || 'bar', side: sp.side || 'right', lens: sp.lens || '1x', checks: pre.checks || {},
+    rows: pre.rows || Array.from({ length: 6 }, () => ({ vit: '', are: '' })) };
+  const slotOpts = `<option value="">Extra set (not in the plan)</option>` + PLAN_SLOTS.map((p) => `<option value="${p.id}" ${p.id === slot ? 'selected' : ''}>${slotText(p)}${S.used.has(p.id) ? ' (filmed)' : ''} — ${esc(spotText(p))}</option>`).join('');
   return `<a href="#ex/${esc(key)}" class="note">‹ ${esc(x.name)}</a><h1 style="margin-top:6px">Type a set</h1><p class="sub">${esc(x.name)} · ${esc(who())}. Copy each rep’s speed from the Vitruve and from Arete.</p>
-  <form id="ty"><div class="card"><div class="form"><label class="f">Weight<input id="ty-load" type="number" step="0.5" min="0" inputmode="decimal" value="${esc(pre.load ?? '')}" required></label><label class="f">Unit<select id="ty-unit">${['kg', 'lb'].map((u) => `<option ${u === (pre.unit || 'kg') ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
-    <h3>Kind of set</h3>${chips('condition', conds, cond)}
-    <h3>Where the phone was</h3>${chips('angle', [[0, 'Side'], [45, 'Angled 45°'], [90, 'Front']], st.typed.angle)}<div style="height:6px"></div>${chips('dist', [[1.5, 'Near'], [2.5, 'Middle'], [3.5, 'Far']], st.typed.dist)}<div style="height:6px"></div>${chips('lens', [['1x', '1×'], ['0.5x', '0.5×']], st.typed.lens)}</div>
+  <form id="ty"><div class="card"><div class="form"><label class="f">Weight<input id="ty-load" type="number" step="0.5" min="0" max="1999" inputmode="decimal" value="${esc(pre.load ?? '')}" required></label><label class="f">Unit<select id="ty-unit">${['kg', 'lb'].map((u) => `<option ${u === (pre.unit || 'kg') ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
+    <label class="f" style="margin-top:10px">Video in the plan<select id="ty-slot">${slotOpts}</select></label>
+    ${x.variants?.length ? `<label class="f" style="margin-top:10px">Variation<select id="ty-var"><option value="">${esc(x.name)} (main)</option>${x.variants.map((v) => `<option ${v === st.typed.variation ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>` : ''}
+    <h3>Set type</h3><div id="ch-kind"></div><h3>Visit today</h3><div id="ch-visit"></div><h3>Vitruve clipped to</h3><div id="ch-clip"></div>
+    <h3>Where the phone was</h3><div id="ch-spot"></div></div>
   <div class="card"><h3 style="margin-top:0">Speed of each rep (m/s)</h3><table class="reps"><thead><tr><th style="width:2em">#</th><th>Vitruve</th><th>Arete</th><th style="text-align:right">Diff</th></tr></thead><tbody id="ty-rows"></tbody></table>
     <div class="acts"><button type="button" class="btn" id="ty-more">+ Rep</button><button type="button" class="btn" id="ty-less">− Rep</button></div>
     <p class="note" style="margin-top:8px">Leave a box empty if that device missed the rep.</p><div class="big" id="ty-sum"></div></div>
+  <div class="card"><h3 style="margin-top:0">Checks</h3>${SET_CHECKS.map(([k, l]) => `<label class="c" style="margin:6px 0"><input type="checkbox" data-check="${k}" ${st.typed.checks[k] ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>
   <label class="f">Notes<input id="ty-notes" placeholder="optional"></label>
   <div class="acts"><button class="btn p" type="submit">Save set</button><a class="btn" href="#ex/${esc(key)}">Cancel</a></div></form>`;
 };
 AFTER.add = (key) => {
-  const T = st.typed, x = st.project.exercises.find((e) => e.key === key); if (!x || !T) return;
-  const num = (v) => { const s = String(v ?? '').trim().replace(',', '.'); if (!s) return null; const n = +s; return fin(n) && n >= 0 && n < 20 ? n : NaN; };
+  const T = st.typed, x = exOf(key); if (!x || !T) return;
+  const num = (v) => { const s = String(v ?? '').trim().replace(',', '.'); if (!s || /^(x|missed?|-|n\/?a)$/i.test(s)) return null; const n = +s; return fin(n) && n >= 0 && n < 20 ? n : NaN; };
+  const chips = (el, k, list) => { $(el).insertAdjacentHTML('beforeend', `<div class="chips" data-chips="${k}" style="margin-bottom:6px">${list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${String(v) === String(T[k])}">${esc(l)}</button>`).join('')}</div>`); };
+  const drawChips = () => {
+    for (const id of ['ch-kind', 'ch-visit', 'ch-clip', 'ch-spot']) $(id).innerHTML = '';
+    chips('ch-kind', 'kind', SET_KINDS); chips('ch-visit', 'visit', VISITS); chips('ch-clip', 'clip', CLIPS);
+    for (const d of CAMERA_SPOTS) chips('ch-spot', d.k, d.opts);
+    document.querySelectorAll('[data-chips]').forEach((g) => g.querySelectorAll('button').forEach((b) => { b.onclick = () => { g.querySelectorAll('button').forEach((o) => o.setAttribute('aria-pressed', String(o === b))); T[g.dataset.chips] = b.dataset.v; }; }));
+  };
   const sums = () => {
     const ds = [];
     T.rows.forEach((r, i) => { const a = num(r.are), v = num(r.vit), c = $(`d${i}`); if (fin(a) && fin(v) && v > 0) { const d = (100 * (a - v)) / v; ds.push(d); c.textContent = sgn(d); } else c.textContent = Number.isNaN(a) || Number.isNaN(v) ? 'check' : ''; });
@@ -369,8 +399,10 @@ AFTER.add = (key) => {
     $('ty-rows').querySelectorAll('input').forEach((el) => { el.oninput = () => { T.rows[+el.dataset.i][el.dataset.k] = el.value; sums(); }; });
     sums();
   };
-  draw();
-  document.querySelectorAll('[data-chips]').forEach((g) => g.querySelectorAll('button').forEach((b) => { b.onclick = () => { g.querySelectorAll('button').forEach((o) => o.setAttribute('aria-pressed', String(o === b))); const k = g.dataset.chips; T[k] = k === 'condition' || k === 'lens' ? b.dataset.v : +b.dataset.v; }; }));
+  drawChips(); draw();
+  $('ty-slot').onchange = () => { T.slot = $('ty-slot').value; const p = PLAN_SLOTS.find((q) => q.id === T.slot); if (p) { Object.assign(T, { angle: p.angle, distance: p.distance, height: p.height, side: p.side, lens: p.lens }); drawChips(); } };
+  if ($('ty-var')) $('ty-var').onchange = () => { T.variation = $('ty-var').value; };
+  document.querySelectorAll('[data-check]').forEach((c) => { c.onchange = () => { T.checks[c.dataset.check] = c.checked; }; });
   $('ty-more').onclick = () => { T.rows.push({ vit: '', are: '' }); draw(); };
   $('ty-less').onclick = () => { if (T.rows.length > 1) { T.rows.pop(); draw(); } };
   $('ty').onsubmit = async (e) => {
@@ -380,19 +412,22 @@ AFTER.add = (key) => {
     const used = rows.filter((r) => r.vit != null || r.are != null);
     if (!used.length) { alert('Type at least one rep.'); return; }
     const load = +$('ty-load').value, unit = $('ty-unit').value, code = who(), id = newSessionId();
-    localStorage.setItem(`arete.lab.typed.${key}`, JSON.stringify({ load, unit, angle: T.angle, dist: T.dist, lens: T.lens }));
+    localStorage.setItem(`arete.lab.typed.${key}`, JSON.stringify({ load, unit, kind: T.kind, visit: T.visit, clip: T.clip }));
     const live = [], references = [], matches = [];
     for (const r of used) {
       const rep = r.are != null ? { id: crypto.randomUUID(), rep_index: live.length, classification: 'counted', mcv: r.are, units: 'm/s', algorithm_version: 'typed' } : null;
       if (rep) live.push(rep);
-      // Every rep gets a reading, empty when the Vitruve missed it (like an x in the camera flow): reps done = rows.
-      const ref = { id: crypto.randomUUID(), device: 'vitruve', quantity: 'cable-extension-velocity', ref_index: references.length, mcv: r.vit, note: r.vit == null ? 'the Vitruve missed this rep' : null }; references.push(ref); matches.push({ id: crypto.randomUUID(), reference_id: ref.id, rep_id: rep?.id ?? null, method: 'manual' });
+      // Every rep gets a reading, empty when the Vitruve missed it (like an x in the camera flow).
+      const ref = { id: crypto.randomUUID(), device: 'vitruve', quantity: 'cable-extension-velocity', ref_index: references.length, mcv: r.vit, note: r.vit == null ? 'the Vitruve missed this rep' : null };
+      references.push(ref); matches.push({ id: crypto.randomUUID(), reference_id: ref.id, rep_id: rep?.id ?? null, method: 'manual' });
     }
-    const item = protocolItems(st.project).find((it) => it.exercise === key && it.condition === T.condition && (!it.participant || it.participant === code));
+    const p = PLAN_SLOTS.find((q) => q.id === T.slot) || null;
+    const item = protocolItems(st.project).find((it) => it.exercise === key && it.participant === code);
     const pkg = { id, createdAt: Date.now(), sent: {}, files: {}, live, references, matches, annotations: [], typedRows: used,
-      session: { project_id: PROJECT_ID, participant_code: code, exercise_key: key, protocol_item_id: item ? item.id.slice(0, 120) : null, condition: T.condition, load, load_unit: unit, target_reps: used.length,
-        camera: { distance_m: T.dist, angle_deg: T.angle, lens: T.lens, source: 'typed' }, body_orientation: x.orientation || null,
-        reference: { device: 'vitruve', model: 'Vitruve', attachment: x.point === 'bar' ? 'bar' : 'dumbbell', cableAligned: true, quantity: 'cable-extension-velocity' },
+      session: { project_id: PROJECT_ID, participant_code: code, exercise_key: key, variation: T.variation || null, protocol_item_id: item ? item.id.slice(0, 120) : null, condition: KIND_CONDITION[T.kind] || 'standard', load, load_unit: unit, target_reps: used.length,
+        camera: { source: 'typed', slot: p?.id || null, session: p?.session || null, kind: T.kind, visit: T.visit, angle: T.angle, distance: T.distance, height: T.height, side: T.side, lens: T.lens,
+          angle_deg: SPOT_NUMBERS.angle[T.angle] ?? null, distance_m: SPOT_NUMBERS.distance[T.distance] ?? null, height_m: SPOT_NUMBERS.height[T.height] ?? null },
+        reference: { device: 'vitruve', model: 'Vitruve', clip: T.clip, attachment: CLIP_ATTACHMENT[T.clip] || 'other', cableAligned: !!T.checks.cable, quantity: 'cable-extension-velocity', checks: { ...T.checks } },
         quantity: x.quantity, calibration_method: 'none', calibration: {}, notes: $('ty-notes').value || null, algorithm_version: 'typed', recorded_at: new Date().toISOString(), status: 'complete' } };
     await savePackage(pkg);
     if (st.client) { try { await sendOne(pkg); say('Set saved.', 'ok'); } catch (err) { say(`Saved on this phone, not sent yet (${err.message}). It sends next time.`, 'warn'); } }
@@ -403,11 +438,12 @@ AFTER.add = (key) => {
 
 VIEWS.set = (id) => {
   const d = setData(id), s = d.session; if (!s) return '<div class="msg err">Set not found.</div>';
-  const x = st.project.exercises.find((e) => e.key === s.exercise_key);
+  const x = exOf(s.exercise_key), c = s.camera || {}, p = PLAN_SLOTS.find((q) => q.id === c.slot), checks = s.reference?.checks || {};
   return `<a href="#ex/${esc(s.exercise_key)}" class="note">‹ ${esc(x?.name || s.exercise_key)}</a><h1 style="margin-top:6px">${esc(fmtDate(s.recorded_at || s.created_at))}</h1>
-  <p class="sub">${esc(s.load != null ? +s.load : '')} ${esc(s.load_unit || '')} · ${esc(COND_LABEL[s.condition] || s.condition)} · phone ${esc(spotName(s.camera))}${s.notes ? ` · ${esc(s.notes)}` : ''}${d.sent ? '' : ' · not sent yet'}</p>
-  <div class="card"><table class="reps"><thead><tr><th>#</th><th>Vitruve</th><th>Arete</th><th style="text-align:right">Diff</th></tr></thead><tbody>${d.rows.map((r, i) => `<tr><td>${i + 1}</td><td>${fin(r.vit) ? r.vit.toFixed(2) : '—'}</td><td>${fin(r.are) ? r.are.toFixed(2) : '—'}</td><td class="d">${fin(r.vit) && fin(r.are) && r.vit > 0 ? sgn((100 * (r.are - r.vit)) / r.vit) : ''}</td></tr>`).join('')}</tbody></table>
-  ${fin(d.avg) ? `<div class="big" style="margin-top:10px"><div><b>${sgn(d.avg)}</b><span>Arete vs Vitruve</span></div></div>` : ''}</div>
+  <p class="sub">${esc(s.load != null ? +s.load : '')} ${esc(s.load_unit || '')}${p ? ` · ${esc(slotText(p))}` : ' · extra set'}${s.variation ? ` · ${esc(s.variation)}` : ''} · ${esc(KIND_LABEL[c.kind] || '')} · ${esc(VISIT_LABEL[c.visit] || '1st')} visit · Vitruve on the ${esc((CLIP_LABEL[s.reference?.clip] || s.reference?.attachment || '—').toLowerCase())}<br>Phone: ${esc(spotText(c))}${s.notes ? `<br>${esc(s.notes)}` : ''}${d.sent ? '' : '<br>Not sent yet'}</p>
+  <div class="card"><table class="reps"><thead><tr><th>#</th><th>Vitruve</th><th>Arete</th><th style="text-align:right">Diff</th></tr></thead><tbody>${d.rows.map((r, i) => `<tr><td>${i + 1}</td><td>${fin(r.vit) ? r.vit.toFixed(2) : 'missed'}</td><td>${fin(r.are) ? r.are.toFixed(2) : 'missed'}</td><td class="d">${fin(r.vit) && fin(r.are) && r.vit > 0 ? sgn((100 * (r.are - r.vit)) / r.vit) : ''}</td></tr>`).join('')}</tbody></table>
+  ${fin(d.avg) ? `<div class="big" style="margin-top:10px"><div><b>${sgn(d.avg)}</b><span>Arete vs Vitruve</span></div></div>` : ''}
+  <p class="note" style="margin-top:6px">Checks: ${SET_CHECKS.filter(([k]) => checks[k]).length} / ${SET_CHECKS.length} ticked</p></div>
   <p class="note">Saved sets aren’t edited, so the record stays honest. To fix a typo, use Fix a mistake: the set is removed and its numbers are copied into a new one.</p>
   <div class="acts"><button class="btn" id="fix">Fix a mistake</button><button class="btn d" id="del">Remove this set</button></div>`;
 };
@@ -419,7 +455,8 @@ AFTER.set = (id) => {
   };
   $('del').onclick = async () => { if (!confirm('Remove this set? It stops counting (the lab keeps it marked as removed).')) return; try { await remove(); say('Set removed.', 'ok'); } catch (e) { say(e.message, 'err'); } location.hash = `#ex/${s.exercise_key}`; };
   $('fix').onclick = async () => {
-    sessionStorage.setItem('arete.lab.copy', JSON.stringify({ fromCopy: true, condition: s.condition, load: s.load, unit: s.load_unit, angle: s.camera?.angle_deg, dist: s.camera?.distance_m, lens: s.camera?.lens, rows: d.rows.map((r) => ({ vit: r.vit ?? '', are: r.are ?? '' })) }));
+    const c = s.camera || {};
+    sessionStorage.setItem('arete.lab.copy', JSON.stringify({ fromCopy: true, slot: c.slot || '', variation: s.variation || '', kind: c.kind, visit: c.visit, clip: s.reference?.clip, angle: c.angle, distance: c.distance, height: c.height, side: c.side, lens: c.lens, checks: s.reference?.checks || {}, load: s.load != null ? +s.load : '', unit: s.load_unit, rows: d.rows.map((r) => ({ vit: r.vit ?? '', are: r.are ?? '' })) }));
     try { await remove(); } catch (e) { say(e.message, 'err'); }
     location.hash = `#add/${s.exercise_key}`;
   };
@@ -442,26 +479,27 @@ VIEWS.more = () => `<h1>More</h1><p class="sub">The detailed tools. You don’t 
 VIEWS.roadmap = () => {
   const p = st.project, prog = progress(p, sessionsWithCounts());
   const left = prog.remaining;
-  return `<h1>Calibration roadmap</h1><p class="sub">Every protocol line and what is still to record. Edit the numbers and press Save: the plan, targets and remaining reps update for everyone.</p>
+  return `<h1>Calibration roadmap</h1><p class="sub">The plan is your VBT tracker’s: per exercise, 30 videos in 6 camera-spot sessions, done at the rule below. Change the numbers and press Save.</p>
   <div class="card"><h3>Plan</h3><div class="form">
-    <label class="f">Total target reps<input id="rm-total" type="number" min="0" value="${p.targetReps}"></label>
+    <label class="f">Paired reps per exercise (you)<input id="rm-reps" type="number" min="1" value="${p.done?.reps ?? DONE_RULE.reps}"></label>
+    <label class="f">Average within ± %<input id="rm-bias" type="number" step="0.1" min="0" value="${p.done?.bias ?? DONE_RULE.bias}"></label>
+    <label class="f">Sessions needed<input id="rm-sess" type="number" min="1" value="${p.done?.sessions ?? DONE_RULE.sessions}"></label>
+    <label class="f">Days needed<input id="rm-days" type="number" min="1" value="${p.done?.days ?? DONE_RULE.days}"></label>
     <label class="f">Week 3 reps per exercise<input id="rm-w3" type="number" min="0" value="${p.week3RepsPerExercise}"></label>
     <label class="f">Week 4 reps per exercise<input id="rm-w4" type="number" min="0" value="${p.week4RepsPerExercise}"></label>
     <label class="f">Pairs needed for a verdict<input id="rm-min" type="number" min="1" value="${p.minPairs}"></label></div>
-    <h3>Personal calibration (weeks 1–2, per exercise)</h3><div class="form">${p.personal.map((s, i) => `<label class="f">${esc(s.condition)}<input data-pi="${i}" type="number" min="0" value="${s.reps}"></label>`).join('')}</div>
     <h3>Targets (provisional engineering targets)</h3><div class="form">${Object.entries(p.targets.initial).map(([k, v]) => `<label class="f">${esc(k)} (initial)<input data-ti="${k}" type="number" step="any" value="${v ?? ''}"></label>`).join('')}</div>
     <div class="acts"><button class="btn p" id="rm-save">Save the plan</button></div></div>
-  <h2>Still to record (${left.reduce((a, r) => a + r.need, 0)} reps)</h2><div class="card">${table(['Week', 'Participant', 'Exercise', 'Condition', 'Done', 'Still needed', ''], left.map((r) => [r.week, r.participant, exName(r.exercise), r.condition, r.have, r.need, H(`<a class="btn" href="#record" data-go='${esc(JSON.stringify({ participant: r.participant, exercise: r.exercise, condition: r.condition }))}'>Record</a>`)]), [0, 4, 5])}</div>`;
+  <h2>Still to record (${left.reduce((a, r) => a + r.need, 0)} reps)</h2><div class="card">${table(['Participant', 'Exercise', 'Paired', 'Still needed', ''], left.map((r) => [r.participant, exName(r.exercise), r.have, r.need, H(`<a class="btn" href="#ex/${esc(r.exercise)}">Open</a>`)]), [2, 3])}</div>`;
 };
 AFTER.roadmap = () => {
   $('rm-save').onclick = async () => {
     const p = structuredClone(st.project);
-    p.targetReps = +$('rm-total').value; p.week3RepsPerExercise = +$('rm-w3').value; p.week4RepsPerExercise = +$('rm-w4').value; p.minPairs = Math.max(1, +$('rm-min').value);
-    document.querySelectorAll('[data-pi]').forEach((el) => { p.personal[+el.dataset.pi].reps = Math.max(0, +el.value); });
+    p.done = { ...(p.done || DONE_RULE), reps: Math.max(1, +$('rm-reps').value), bias: +$('rm-bias').value, sessions: Math.max(1, +$('rm-sess').value), days: Math.max(1, +$('rm-days').value) }; p.personalReps = p.done.reps; p.week3RepsPerExercise = +$('rm-w3').value; p.week4RepsPerExercise = +$('rm-w4').value; p.minPairs = Math.max(1, +$('rm-min').value);
     document.querySelectorAll('[data-ti]').forEach((el) => { p.targets.initial[el.dataset.ti] = el.value === '' ? null : +el.value; });
     await saveProjectConfig(st.client, p); await refresh(); say('Plan saved.', 'ok'); route();
   };
-  document.querySelectorAll('[data-go]').forEach((a) => { a.onclick = () => { sessionStorage.setItem('arete.lab.prefill', a.dataset.go); }; });
+
 };
 
 // ── Record a session ─────────────────────────────────────────────────────────
@@ -474,7 +512,7 @@ VIEWS.record = () => {
   if (!parts.length) return `<h1>Record a session</h1><div class="msg warn">Add a participant (with their recording consent) first.</div><a class="btn p" href="#participants">Participants</a>`;
   return `<h1>Record a session</h1><p class="sub">Check the first few boxes, then press Start. The rest is filled in for you.</p>
   <form class="card" id="rec"><div class="form">
-    <label class="f">Exercise<select id="r-ex">${opt(p.exercises.filter((x) => x.active !== false).map((x) => [x.key, x.name]), pre.exercise)}</select></label>
+    <label class="f">Exercise<select id="r-ex">${opt(p.exercises.filter((x) => x.active !== false && x.labMode).map((x) => [x.key, x.name]), pre.exercise)}</select></label>
     <label class="f">Weight<input id="r-load" type="number" step="0.5" min="0" value="${esc(pre.load || '')}" required></label>
     <label class="f">Unit<select id="r-unit">${opt([['kg', 'kg'], ['lb', 'lb'], ['level', 'machine level']], pre.unit || 'kg')}</select></label>
     <label class="f">Test condition<select id="r-cond">${opt(CONDITIONS.map((c) => [c, c]), pre.condition || 'moderate')}</select></label>
@@ -555,8 +593,8 @@ AFTER.participants = () => {
 };
 
 // ── Exercise database ────────────────────────────────────────────────────────
-VIEWS.exercises = () => `<h1>Exercise database</h1><p class="sub">What ARETE follows for each exercise and which physical quantity it is compared on. Agreement is only calculated when the reference measures a comparable quantity.</p>
-  <div class="card">${table(['Exercise', 'Week', 'Camera page', 'Method', 'ARETE follows', 'Compared on', 'Active'], st.project.exercises.map((x, i) => [x.name, x.week, `${x.cameraPage} ?ex=${x.cameraEx}`, x.method, x.point, QUANTITIES[x.quantity] || x.quantity, H(`<input type="checkbox" data-act="${i}" ${x.active !== false ? 'checked' : ''}>`)]), [1])}</div>`;
+VIEWS.exercises = () => `<h1>Exercise database</h1><p class="sub">Your VBT tracker’s 28 exercises: where the Vitruve clips, which Arete page measures it, and what each one covers.</p>
+  <div class="card">${table(['Exercise', 'Body part', 'Vitruve clips to', 'Arete page', 'Lab recording', 'Covers', 'Active'], st.project.exercises.map((x, i) => [x.name, x.part, x.how, x.cameraPage, x.labMode || '—', (x.covers || []).join(', ') || '—', H(`<input type="checkbox" data-act="${i}" ${x.active !== false ? 'checked' : ''}>`)]), [])}</div>`;
 AFTER.exercises = () => { document.querySelectorAll('[data-act]').forEach((c) => { c.onchange = async () => { const p = structuredClone(st.project); p.exercises[+c.dataset.act].active = c.checked; await saveProjectConfig(st.client, p); await refresh(); }; }); };
 
 // ── Recording library ────────────────────────────────────────────────────────
