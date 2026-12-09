@@ -54,7 +54,6 @@ try {
   const session = await signInPassword({ url: fake.url, anonKey: fake.anonKey, email: EMAIL, password: PASSWORD });
   const client = createLabClient({ url: fake.url, anonKey: fake.anonKey, session });
   await setupProject(client);
-  await addParticipant(client, { code: 'P01', partition: 'mixed', weekJoined: 1, heightCm: 178, consent: { at: new Date().toISOString(), version: 'lab-consent-v1' } });
 
   browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
   const page = await browser.newPage();
@@ -73,8 +72,63 @@ try {
     window.setTimeout = (fn, ms, ...args) => original(fn, ms > 30 && ms < 35 ? 0 : ms, ...args);
   }, { url: fake.url, anonKey: fake.anonKey, session });
 
+  // SHOTS=<folder> saves phone screenshots of the main pages (for checking the layout by eye).
+  const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, name + '.png'), fullPage: true }); };
+  // 0. First visit: the Workouts tab asks for the lifter's height and consent, and makes them P01.
+  await page.goto(`${base}/validation-lab.html`);
+  await page.waitForSelector('#su');
+  await shot('0-welcome');
+  await page.type('#su-h', '178');
+  await page.click('#su-ok');
+  await page.click('#su button[type=submit]');
+  await page.waitForFunction(() => document.querySelectorAll('.exc').length === 8, { timeout: 10000 });
+  const p01 = await client.select('val_participants', { code: 'eq.P01' });
+  assert.equal(p01.length, 1); assert.equal(p01[0].partition, 'mixed'); assert.ok(p01[0].consent_at);
+  assert.match(await page.$eval('main', (m) => m.textContent), /Barbell squat\s*0 \/ 60.*Next: Light weight · 10 reps/s);
+
+  // 0b. Typing a set, like the Vitruve tracker: one rep the Vitruve missed, one Arete missed.
+  await shot('1-workouts');
+  await page.click('a.exc[href="#ex/bb-squat"]');
+  await page.waitForSelector('a[href="#add/bb-squat"]');
+  await page.click('a[href="#add/bb-squat"]');
+  await page.waitForSelector('#ty-rows input');
+  await page.type('#ty-load', '100');
+  const typeRep = async (i, vit, are) => { if (vit) await page.type(`[data-i="${i}"][data-k="vit"]`, vit); if (are) await page.type(`[data-i="${i}"][data-k="are"]`, are); };
+  await typeRep(0, '0.60', '0.62'); await typeRep(1, '0.58', '0.57'); await typeRep(2, '0.55', ''); await typeRep(3, '', '0.50');
+  assert.equal(await page.$eval('#d0', (c) => c.textContent), '+3.3%');
+  await page.click('[data-chips="angle"] [data-v="45"]');
+  await shot('2-type-a-set');
+  await page.click('#ty button[type=submit]');
+  await page.waitForFunction(() => location.hash === '#ex/bb-squat' && /Set saved/.test(document.querySelector('main').textContent), { timeout: 10000 });
+  await shot('3-exercise');
+  const typedTxt = await page.$eval('main', (m) => m.textContent);
+  assert.match(typedTxt, /4 of 60 reps done/, typedTxt.slice(0, 300));
+  assert.match(typedTxt, /Light weight · fast reps\s*4 \/ 10/);
+  const typed = (await client.select('val_sessions', { exercise_key: 'eq.bb-squat' }))[0];
+  assert.equal(typed.camera.source, 'typed'); assert.equal(typed.camera.angle_deg, 45); assert.equal(typed.status, 'complete');
+  const [tReps, tRefs, tMatches] = await Promise.all(['val_reps', 'val_references', 'val_matches'].map((t) => client.select(t, { session_id: `eq.${typed.id}` })));
+  assert.deepEqual(tReps.map((r) => r.mcv).sort(), [0.5, 0.57, 0.62]);
+  assert.deepEqual(tRefs.map((r) => r.mcv).filter((v) => v != null).sort(), [0.55, 0.58, 0.6]);
+  assert.equal(tRefs.length, 4, 'the rep the Vitruve missed is a reading without a speed');
+  assert.equal(tMatches.filter((m) => m.rep_id).length, 3);
+  // Open it, fix a typo: the old set is marked removed and its numbers come back in a new form.
+  await page.click(`a[href="#session/${typed.id}"]`);
+  await page.waitForFunction((id) => location.hash === `#set/${id}`, { timeout: 10000 }, typed.id);
+  await page.waitForSelector('#fix');
+  await shot('4-set');
+  await page.click('#fix');
+  await page.waitForFunction(() => location.hash === '#add/bb-squat' && document.querySelector('[data-i="0"][data-k="vit"]')?.value === '0.6', { timeout: 10000 });
+  assert.equal((await client.select('val_sessions', { id: `eq.${typed.id}` }))[0].status, 'discarded');
+  await page.$eval('[data-i="0"][data-k="are"]', (el) => { el.value = '0.61'; el.dispatchEvent(new Event('input')); });
+  await page.click('#ty button[type=submit]');
+  await page.waitForFunction(() => location.hash === '#ex/bb-squat' && /Set saved/.test(document.querySelector('main').textContent), { timeout: 10000 });
+  assert.match(await page.$eval('main', (m) => m.textContent), /4 of 60 reps done/);
+  const live2 = (await client.select('val_sessions', { exercise_key: 'eq.bb-squat', status: 'eq.complete' }));
+  assert.equal(live2.length, 1);
+  assert.ok((await client.select('val_reps', { session_id: `eq.${live2[0].id}` })).some((r) => r.mcv === 0.61));
+
   // 1. Every section renders for a developer.
-  for (const sec of ['overview', 'roadmap', 'record', 'participants', 'exercises', 'recordings', 'references', 'analytics', 'benchmarks', 'regression', 'data', 'final']) {
+  for (const sec of ['workouts', 'more', 'ex/standing-curl', 'add/deadlift', 'overview','roadmap', 'record', 'participants', 'exercises', 'recordings', 'references', 'analytics', 'benchmarks', 'regression', 'data', 'final']) {
     await page.goto(`${base}/validation-lab.html#${sec}`);
     await page.waitForFunction(() => document.querySelector('main h1'), { timeout: 10000 });
     const t = await page.$eval('main', (m) => m.textContent);
@@ -163,7 +217,9 @@ try {
   assert.equal(sync.code, 0, sync.out);
   const status = await cli('status');
   assert.equal(status.code, 0, status.out);
-  assert.match(status.out, /1 sessions, 7 live reps, 5 open reference readings/);
+  assert.match(status.out, /3 sessions \(2 typed in by hand, 1 removed\), 13 live reps, 13 open reference readings/);
+  assert.match(status.out, /By exercise: bb-squat 4 · standing-curl 5/);
+  assert.doesNotMatch(status.out, /bb-squat: video not sent/);
   assert.match(sync.out, /1 pose\/trace files downloaded/);
   const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
   assert.ok(manifest.sessions.some((s) => s.id === id), JSON.stringify(manifest).slice(0, 300));

@@ -125,7 +125,7 @@ async function sync() {
     const live = db.reps.filter((r) => r.session_id === s.id);
     const refs = db.references.filter((r) => r.session_id === s.id);
     const sealed = db.sealed.find((x) => x.session_id === s.id)?.sealed || 0;
-    sessions.push({ id: s.id, participant: s.participant_code, exercise: s.exercise_key, condition: s.condition, partition: db.partitions[s.id], status: s.status, recordedAt: s.recorded_at,
+    sessions.push({ id: s.id, participant: s.participant_code, exercise: s.exercise_key, condition: s.condition, partition: db.partitions[s.id], status: s.status, typed: (s.camera || {}).source === 'typed', recordedAt: s.recorded_at,
       algorithmVersion: s.algorithm_version, files, live: { reps: live.length, counted: live.filter((r) => r.classification === 'counted').length },
       references: { open: refs.length, sealed, device: refs[0]?.device || (s.reference || {}).device || null, quantity: refs[0]?.quantity || s.quantity } });
   }
@@ -136,9 +136,11 @@ async function sync() {
     partitions: Object.fromEntries(['development', 'validation', 'final'].map((p) => [p, sessions.filter((x) => x.partition === p).length])),
     sessions };
   await writeJson(P('manifest.json'), manifest);
-  const missingVideos = sessions.filter((x) => x.files.video?.missing).length, noVideo = sessions.filter((x) => !x.files.video).length;
-  console.log(`✔ ${sessions.length} sessions, ${db.reps.length} live reps, ${db.references.length} open reference readings (${db.sealed.reduce((a, x) => a + x.sealed, 0)} sealed).`);
-  console.log(`  Files: ${fetched} pose/trace files downloaded${bad ? `, ${bad} FAILED their checksum` : ''}. Videos: ${sessions.length - noVideo - missingVideos} on this laptop, ${missingVideos} listed but missing here, ${noVideo} not sent from the phone yet.`);
+  // Sets typed in by hand have no video or pose file; removed sets are kept but not expected to have one.
+  const filmed = sessions.filter((x) => !x.typed && x.status !== 'discarded');
+  const missingVideos = filmed.filter((x) => x.files.video?.missing).length, noVideo = filmed.filter((x) => !x.files.video).length;
+  console.log(`✔ ${sessions.length} sessions (${sessions.filter((x) => x.typed).length} typed in by hand, ${sessions.filter((x) => x.status === 'discarded').length} removed), ${db.reps.length} live reps, ${db.references.length} open reference readings (${db.sealed.reduce((a, x) => a + x.sealed, 0)} sealed).`);
+  console.log(`  Files: ${fetched} pose/trace files downloaded${bad ? `, ${bad} FAILED their checksum` : ''}. Videos: ${filmed.length - noVideo - missingVideos} on this laptop, ${missingVideos} listed but missing here, ${noVideo} not sent from the phone yet.`);
   console.log(`  Manifest: ${relative(ROOT, P('manifest.json'))} (dataset ${datasetVersion})`);
   return manifest;
 }
@@ -175,8 +177,8 @@ async function status() {
   console.log(`Partitions (sessions): development ${manifest.partitions.development}, validation ${manifest.partitions.validation}, final ${manifest.partitions.final}${manifest.finalIndependent ? '' : '  ⚠ final test no longer independent'}`);
   const next = prog.remaining.slice(0, 8);
   if (next.length) { console.log('Next to record:'); for (const r of next) console.log(`  week ${r.week} · ${r.participant} · ${r.exercise} · ${r.condition}: ${r.need} more reps`); }
-  const problems = manifest.sessions.filter((s) => s.files.video?.missing || !s.files.video || (s.files.landmarks && !s.files.landmarks.ok) || (!s.references.open && !s.references.sealed));
-  if (problems.length) { console.log('Needs attention:'); for (const s of problems.slice(0, 15)) console.log(`  ${s.id} ${s.exercise}: ${[!s.files.video && 'video not sent from the phone', s.files.video?.missing && 'video missing on this laptop', s.files.landmarks && !s.files.landmarks.ok && 'pose file checksum failed', !s.references.open && !s.references.sealed && 'no reference readings'].filter(Boolean).join(', ')}`); }
+  const problems = manifest.sessions.filter((s) => s.status !== 'discarded').filter((s) => s.files.video?.missing || (!s.typed && !s.files.video) || (s.files.landmarks && !s.files.landmarks.ok) || (!s.references.open && !s.references.sealed));
+  if (problems.length) { console.log('Needs attention:'); for (const s of problems.slice(0, 15)) console.log(`  ${s.id} ${s.exercise}: ${[!s.typed && !s.files.video && 'video not sent from the phone', s.files.video?.missing && 'video missing on this laptop', s.files.landmarks && !s.files.landmarks.ok && 'pose file checksum failed', !s.references.open && !s.references.sealed && 'no reference readings'].filter(Boolean).join(', ')}`); }
   const today = new Date().toISOString().slice(0, 10);
   const expired = db.participants.filter((p) => p.retention_until && p.retention_until < today);
   if (expired.length) console.log(`Retention passed: ${expired.map((p) => p.code).join(', ')} — delete their recordings in the lab (Data management).`);

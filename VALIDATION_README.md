@@ -35,7 +35,22 @@ The Vitruve is a reference with its own error, not ground truth. Statistics are 
    ```
    The CLI signs in as you, so the database rules apply to it. No service-role key is used anywhere.
 
-## Recording a set
+## Typing a set in (the quick way)
+
+The lab opens on **Workouts**: your 8 exercises by week, each with its reps done and the next kind of set.
+
+1. Tap an exercise, then **Type a set**.
+2. Fill in the weight, the kind of set and where the phone was.
+3. Type each rep's speed from the Vitruve and from Arete. Leave a box empty if that device missed the rep.
+4. Press **Save set**. It's sent straight away, or kept on the phone until it can be.
+
+The exercise page then shows how far Arete is from the Vitruve on average, the plan, and every set.
+
+Saved sets aren't edited. **Fix a mistake** marks the set as removed and copies its numbers into a new one.
+
+Typed sets have no video or pose points, so the laptop can't replay them. They count toward the plan, and the CLI lists them as typed.
+
+## Recording a set with the camera
 
 1. **Start the laptop.** Run `npm run dev` on the laptop, then open the printed **Validation Lab** link on the phone (same Wi-Fi).
 2. **Fill in the Record form and press Start.**
