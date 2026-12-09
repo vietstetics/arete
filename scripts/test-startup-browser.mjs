@@ -38,7 +38,14 @@ try {
     await page.setRequestInterception(true);
     page.on('request', req => req.url().startsWith(base) ? req.continue() : req.abort());
     await page.evaluateOnNewDocument(initial => {
-      localStorage.setItem('arete_session', '{"email":"startup-test@example.test"}');
+      // Signed in with an account kept on this phone, not the cloud: the test runs with no network, so
+      // there is no Supabase to sign in to (the sign-in check would wait for it, then go to login.html).
+      let auth;
+      Object.defineProperty(window, 'Auth', { configurable:true, get:() => auth, set:value => {
+        auth = value;
+        if (value?.CFG) { value.CFG.url = ''; value.CFG.anonKey = ''; }
+      } });
+      localStorage.setItem('arete_session', JSON.stringify({ email:'startup-test@example.test', at:Date.now() }));
       for (const [key, value] of Object.entries(initial)) localStorage.setItem(key, value);
     }, seed);
     await page.goto(base + '/index.html', { waitUntil:'domcontentloaded' });

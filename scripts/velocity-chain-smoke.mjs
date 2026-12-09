@@ -72,9 +72,16 @@ try {
   assert.ok(sets[1].restSec > 5, 'rest between sets measured by the camera');
   await page.goto(`${origin}/workouts.html`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('.fat');
-  const fat = await page.$eval('.fat', (el) => el.textContent.replace(/\s+/g, ' '));
-  console.log('fatigue block:', fat.trim());
-  assert.match(fat, /Speed set to set/); assert.match(fat, /Set 1.*Set 2/);
+  // Speed set to set is a fold under the exercise: its title says how first-rep speed went, and opening
+  // it (a tap) shows a bar for each set.
+  const fold = await page.$eval('.fat', (el) => el.closest('details.stat-fold').querySelector('summary').textContent.replace(/\s+/g, ' ').trim());
+  console.log('speed set to set fold:', fold);
+  assert.match(fold, /^Speed set to set/);
+  await page.$eval('.fat', (el) => el.closest('details.stat-fold').querySelector('summary').click());
+  const fat = await page.$eval('.fat', (el) => ({ text: el.textContent.replace(/\s+/g, ' ').trim(), shown: el.getClientRects().length > 0 }));
+  console.log('opened:', fat.text);
+  assert.ok(fat.shown, 'the bars show once the fold is opened');
+  assert.match(fat.text, /Set 1.*Set 2/); assert.match(fat.text, /from set 1 to set 2/);
   assert.ok(await page.evaluate(() => +localStorage.getItem('arete_rest_end') > Date.now()), 'rest timer running after return');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'no horizontal overflow');
   await page.screenshot({ path: join(tmpdir(), 'arete-chain-logger.png') });
