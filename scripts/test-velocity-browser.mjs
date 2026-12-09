@@ -44,6 +44,7 @@ try {
       summary: document.getElementById('verdict').textContent }));
     assert.equal(errors.length, 0, `${mode}: ${errors.join('; ')}`);
     assert.equal(result.counted, 5, `${mode}: ${JSON.stringify(result)}`);
+    assert.equal(await page.$eval('#diag-btn', (el) => el.hidden), true, `${mode}: diagnostics shown outside ?diag=1`);
     assert.ok(result.reps.filter((r) => r.result === 'unclear').every((r) => !r.vel), `${mode}: unclear rep has speed`);
     {
       assert.ok(!/\d+\.\d+\s*m\/s/.test(result.summary), `${mode}: body demo without a height claims absolute speed`);
@@ -72,6 +73,30 @@ try {
       assert.match(note, /Recognised from your set-up/, `${mode}: no recognition note`);
     }
     console.log(`${mode}: ${result.counted} counted, ${result.short}; no UI errors`);
+    await page.close();
+  }
+  {
+    // ?diag=1 (developers): every frame of the set recorded, exportable, with each rep's speed and camera view.
+    const page = await browser.newPage(), errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+    await page.setRequestInterception(true);
+    page.on('request', (r) => r.url().startsWith(base) ? r.continue() : r.abort());
+    await page.evaluateOnNewDocument(() => {
+      let auth; Object.defineProperty(window, 'Auth', { configurable: true, get: () => auth, set: (v) => { auth = v; if (v?.CFG) { v.CFG.url = ''; v.CFG.anonKey = ''; } } });
+      localStorage.setItem('arete_session', JSON.stringify({ email: 'velocity-test@example.test' }));
+      const original = window.setTimeout;
+      window.setTimeout = (fn, ms, ...args) => original(fn, ms > 30 && ms < 35 ? 0 : ms, ...args);
+    });
+    await page.goto(`${base}/curl-lab.html?demo=1&debug=1&diag=1&ex=curl`);
+    await page.$eval('#kg-in', (el) => { el.value='80'; el.dispatchEvent(new Event('input')); });
+    await page.click('#start-btn');
+    await page.waitForFunction(() => !document.getElementById('done').hidden, { timeout: 25000 });
+    const d = await page.evaluate(() => { const x = window.__liftDiag.diag.export(); return { frames: x.frames.length, events: x.events.length, side: x.frames[x.frames.length - 1].sides[0], shown: !document.getElementById('diag-btn').hidden }; });
+    assert.equal(errs.length, 0, `diag: ${errs.join('; ')}`);
+    assert.ok(d.shown && d.frames > 100 && d.events >= 5, `diag: ${JSON.stringify(d)}`);
+    for (const k of ['value', 'path', 'view', 'phase', 'standard', 'why']) assert.ok(k in d.side, `diag frame lacks ${k}`);
+    console.log(`diag=1: ${d.frames} frames and ${d.events} events recorded, export shown`);
     await page.close();
   }
   const lab = await browser.newPage();

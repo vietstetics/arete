@@ -114,3 +114,69 @@ test('clip names start with the code; videos still on the phone are named in wha
   const kinds = r.problems.map((p) => p.kind).sort();
   assert.deepEqual(kinds, ['clipOnPhone', 'clipOnPhone'], 'the set’s clip is reported once, as still on the phone');
 });
+
+test('validation statistics: MAE, RMSE, bias and Bland–Altman limits in m/s, with a verdict only on enough reps', async () => {
+  const { velocityStats, MAE_TARGET, MIN_VERDICT_PAIRS } = await import('../services/vbtJoin.js');
+  // Differences +0.02, −0.04, +0.02, 0: bias 0, MAE 0.02, RMSE √(0.0024/4), SD √(0.0024/3).
+  const s = velocityStats([{ vitruve: 0.5, arete: 0.52 }, { vitruve: 0.8, arete: 0.76 }, { vitruve: 0.4, arete: 0.42 }, { vitruve: 0.6, arete: 0.6 }, { vitruve: 0, arete: 0.5 }]);
+  assert.equal(s.n, 4);
+  assert.ok(Math.abs(s.bias) < 1e-12);
+  assert.ok(Math.abs(s.mae - 0.02) < 1e-12);
+  assert.ok(Math.abs(s.rmse - Math.sqrt(0.0024 / 4)) < 1e-12);
+  assert.ok(Math.abs(s.sd - Math.sqrt(0.0024 / 3)) < 1e-12);
+  assert.ok(Math.abs(s.loa[1] - 1.96 * Math.sqrt(0.0024 / 3)) < 1e-12 && Math.abs(s.loa[0] + s.loa[1]) < 1e-12);
+  assert.equal(s.verdict, 'few', 'no verdict on 4 reps');
+  const many = (err) => Array.from({ length: MIN_VERDICT_PAIRS }, (_, i) => ({ vitruve: 0.5, arete: 0.5 + (i % 2 ? err : -err) }));
+  assert.equal(velocityStats(many(MAE_TARGET * 0.8)).verdict, 'met');
+  assert.equal(velocityStats(many(MAE_TARGET * 1.2)).verdict, 'not met');
+  assert.equal(velocityStats([]).verdict, 'few');
+});
+
+test('rep counting: missed reps from the tracker rows, extra reps from Arete’s own count', async () => {
+  const { countStats } = await import('../services/vbtJoin.js');
+  const rows = (n, missedAt = []) => Array.from({ length: n }, (_, i) => ({ vitruve: 0.5, arete: missedAt.includes(i) ? 'missed' : 0.5 }));
+  const c = countStats([
+    { rows: rows(10), counted: 10 }, // exact
+    { rows: rows(8, [0]), counted: 7 }, // the camera missed rep 1
+    { rows: rows(6), counted: 7 }, // one extra rep counted while lowering
+    { rows: rows(5, [4]), counted: null }, // typed numbers only: the miss is seen, an extra couldn't be
+  ]);
+  assert.deepEqual([c.reps, c.missed, c.extra, c.withRecord, c.exact], [29, 2, 1, 3, 1]);
+  assert.ok(Math.abs(c.missedRate - 2 / 29) < 1e-12);
+  assert.ok(Math.abs(c.falsePositiveRate - 1 / 24) < 1e-12);
+  assert.ok(Math.abs(c.exactRate - 1 / 3) < 1e-12);
+});
+
+test('rejected measurements: counted reps without a trusted speed', async () => {
+  const { rejectedStats } = await import('../services/vbtJoin.js');
+  const r = rejectedStats([{ reps: [{ result: 'counted', velocity: 'ok', cameraView: { score: 0.9, ok: true } }, { result: 'counted', velocity: 'unclear' }, { result: 'counted', velocity: 'ok', cameraView: { score: 0.4, ok: false } }, { result: 'short', velocity: 'none' }] }, null]);
+  assert.deepEqual([r.counted, r.noSpeed, r.badView], [3, 1, 1]);
+  assert.ok(Math.abs(r.pct - 200 / 3) < 1e-9);
+});
+
+test('tuning and validation sessions: fixed per session, about a third held out, never moved by new data', async () => {
+  const { splitOf, VALIDATION_SHARE } = await import('../services/vbtJoin.js');
+  const sessions = [];
+  for (let m = 1; m <= 12; m++) for (let d = 1; d <= 28; d++) for (const visit of [1, 2]) sessions.push({ date: `2027-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, visit });
+  const held = sessions.filter((s) => splitOf(s) === 'validation').length / sessions.length;
+  assert.ok(Math.abs(held - VALIDATION_SHARE) < 0.05, `held out ${held}`);
+  // Every set of one session is on the same side, whatever else is in the data.
+  assert.equal(splitOf({ date: '2027-01-05', visit: 2, code: 'A' }), splitOf({ date: '2027-01-05', visit: 2, code: 'B' }));
+  assert.equal(splitOf({ date: '2027-01-05', split: 'tuning' }), 'tuning');
+});
+
+test('per-rep export rows line the record’s reps up with the tracker’s, skipping reps the camera missed', async () => {
+  const { repRows, toCsv, REP_COLUMNS } = await import('../services/vbtJoin.js');
+  const entry = { code: 'LPD-1206-1', exId: 'lat-pulldown', kg: 50, date: '2026-12-06', visit: 1, angle: 'side', distance: 'mid', height: 'bar', side: 'left',
+    reps: [{ vitruve: 0.6, arete: 0.61 }, { vitruve: 0.55, arete: 'missed' }, { vitruve: 0.5, arete: 0.49 }] };
+  const record = { lens: '1x', calibration: { version: 'height-proportions-v1' }, quality: { accepted: false }, reps: [
+    { result: 'counted', velocity: 'ok', peak: 1.1, T: 0.8, cameraView: { score: 0.92, ok: true } },
+    { result: 'short', velocity: 'none' },
+    { result: 'counted', velocity: 'ok', peak: 0.9, T: 0.95, estimate: true, cameraView: { score: 0.5, ok: false } }] };
+  const rows = repRows(entry, record, 'Lat pulldown');
+  assert.deepEqual(rows.map((r) => [r.rep, r.arete, r.aretePeak, r.concentricS, r.viewScore, r.estimate]), [[1, 0.61, 1.1, 0.8, 0.92, false], [2, 'missed', '', '', '', ''], [3, 0.49, 0.9, 0.95, 0.5, true]]);
+  assert.equal(rows[0].calibration, 'height-proportions-v1');
+  const csv = toCsv(rows);
+  assert.equal(csv.split('\n')[0], REP_COLUMNS.join(','));
+  assert.equal(csv.trim().split('\n').length, 4);
+});

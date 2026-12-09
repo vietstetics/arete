@@ -12,7 +12,9 @@
 // or both limbs at once (fly, hip abduction / adduction) have a single tracker.
 //
 // Counting starts with the first frame: someone who starts lifting the moment the camera finds them
-// still gets rep 1.
+// still gets rep 1. Lifts that must first decide something from the set's first moments (which way the
+// phone looks for a press or row, the body's size in the picture for a pull-up) keep those frames
+// (WARM_SECS at most) and, once it is decided, read them again on it, so nothing before is lost.
 //
 //   const s = createLiftSession('curl');
 //   const out = s.push(t, poses, worlds, vw, vh, hands);
@@ -23,10 +25,13 @@
 //     restart: the count started again ({ why: 'switched' | 'remeasured' }).
 //   s.reps / s.summary() / s.standard / s.relock() / s.override(n, result), like a rep counter.
 
-import { LIFTS, createLiftTracker } from './liftTrackers.js';
+import { LIFTS, createLiftTracker, VIEW_MIN, VIEW_ADVICE } from './liftTrackers.js';
 import { createRepCounter } from './repEngine.js';
 
 const RANK = { counted: 2, short: 1, unclear: 0 };
+// Seconds of frames kept while a side's set-up decision is pending (they take about 1 s from the lifter
+// first being seen; longer only if the lifter isn't found at first, and then there was nothing to read).
+const WARM_SECS = 3;
 const KEYS = ['result', 'isStandard', 'bottom', 'top', 'startT', 'liftT', 'topT', 'shortStart', 'shortFinish'];
 
 /**
@@ -48,11 +53,11 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
   const sides = def.both === 'pair' ? [null] : ['L', 'R'];
   // One-arm lifts done alternately, filmed side-on: the far arm is often scored as hidden. Its reading
   // is still taken while the near arm rests (a copy of the near arm can't rest while it moves).
-  const make = (side) => createLiftTracker(lift, side ? { side, otherRest: def.both ? 0 : 25 } : {});
-  let chans, merged, std, lastSide, locked, act;
+  const make = (side, preset = null) => createLiftTracker(lift, { ...(side ? { side, otherRest: def.both ? 0 : 25 } : {}), preset });
+  let chans, merged, std, lastSide, locked, act, inputs;
   function reset() {
-    chans = sides.map((side) => ({ side, tr: make(side), rc: null, minRange: null, trace: [], m: null }));
-    merged = []; std = null; lastSide = null; locked = false; act = null;
+    chans = sides.map((side) => { const tr = make(side); return { side, tr, warm: tr.warming, rc: null, minRange: null, trace: [], m: null }; });
+    merged = []; std = null; lastSide = null; locked = false; act = null; inputs = [];
   }
   reset();
   const counterFor = (c) => {
@@ -113,9 +118,19 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     }
   }
 
+  // One frame's reading of one side into its rep counter.
+  function feed(c, t, m, events) {
+    c.trace.push({ t, y: m.ok ? m.path : NaN, view: m.ok ? m.view ?? NaN : NaN });
+    while (c.trace.length > 2 && t - c.trace[0].t > traceSecs) c.trace.shift();
+    const ev = c.rc.push(t, m.ok ? m.value : NaN, m.ok);
+    if (ev) onEvent(c, ev, events);
+  }
+
   function push(t, poses, worlds, vw, vh, hands = null) {
     const events = [];
     let restart = null;
+    if (chans.some((c) => c.warm)) { inputs.push({ t, poses, worlds, vw, vh, hands }); while (inputs.length > 1 && t - inputs[0].t > WARM_SECS) inputs.shift(); }
+    else if (inputs.length) inputs = [];
     for (const c of chans) {
       c.m = c.tr.push(t, poses, worlds, vw, vh, hands);
       if (c.m.switched) restart = 'switched';
@@ -130,11 +145,17 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       if (had) events.push({ type: 'restart', why: restart });
     }
     for (const c of chans) {
-      const m = c.m;
-      c.trace.push({ t, y: m.ok ? m.path : NaN });
-      while (c.trace.length > 2 && t - c.trace[0].t > traceSecs) c.trace.shift();
-      const ev = c.rc.push(t, m.ok ? m.value : NaN, m.ok);
-      if (ev) onEvent(c, ev, events);
+      if (c.warm && c.tr.ready) {
+        // The side's set-up is decided: read the frames kept so far again on it (this one included), from
+        // a fresh tracker and counter, so a rep begun before the decision is counted whole. Its counter
+        // had nothing yet (no reading before the decision), so nothing shown is undone.
+        c.warm = false;
+        c.tr = make(c.side, c.tr.calibration);
+        counterFor(c); c.trace = [];
+        for (const q of inputs) { c.m = c.tr.push(q.t, q.poses, q.worlds, q.vw, q.vh, q.hands); feed(c, q.t, c.m, events); }
+        continue;
+      }
+      feed(c, t, c.m, events);
     }
     // Two full reps fix the measure (elbow or hand) for the rest of the set: walking off at the end
     // can't switch it and wipe the set. (Not after one: a movement while getting set can pass for rep 1.)
@@ -206,7 +227,20 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     get standard() { const c = shownChan(); return c ? c.rc.standard : null; },
     /** Each side's standard: { L, R } (or { null } for one tracker). */
     get standards() { return Object.fromEntries(chans.map((c) => [c.side, c.rc.standard])); },
-    /** The moving point's path of a rep's side, for its speed: [{ t, y }]. */
+    /**
+     * Was the phone where this rep's speed can be read? The median view score (liftTrackers.viewScore) over
+     * the lift: { score, ok, advice } — ok false: the phone saw the lift's plane edge-on or nearly (speed off
+     * by tens of per cent there), null score: the shoulders and hips weren't seen to tell. advice: where the
+     * phone should stand, in words.
+     */
+    viewCheck(rep) {
+      const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0];
+      const t0 = rep ? rep.liftT ?? rep.startT : -Infinity, t1 = rep ? rep.topT : Infinity;
+      const vs = c.trace.filter((q) => q.t >= t0 && q.t <= t1 && Number.isFinite(q.view)).map((q) => q.view).sort((a, b) => a - b);
+      const score = vs.length ? vs[(vs.length - 1) >> 1] : null;
+      return { score, ok: score == null ? true : score >= VIEW_MIN, advice: VIEW_ADVICE[def.plane] };
+    },
+    /** The moving point's path of a rep's side, for its speed: [{ t, y, view }]. */
     traceOf(rep) { const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0]; return c.trace; },
     /** The reading now on the side shown (for the meter), on the same side as `standard`. */
     get current() { const c = shownChan(); return c && c.m && c.m.ok ? c.m.value : NaN; },

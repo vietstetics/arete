@@ -48,6 +48,8 @@ export const DEFAULTS = {
   maxGap: 0.5,         // seconds without a confident frame → unclear
   twitchPct: 0.35,     // once the standard exists: a movement under this share of its range isn't a rep at all
   restartGap: 1.0,     // seconds unseen at rest before the next reading starts afresh (longer: they may have moved off)
+  startHoldSecs: 0.2,  // seconds a just-found reading must hold still, at the furthest back it has been, to show the limb was at its start
+  startHoldShare: 0.25, // how still: within this share of the hysteresis (a limb found mid-lift moves further than that in 0.1 s)
 };
 
 // Squat and bench measure height in body-length percent (§ height measures
@@ -92,6 +94,9 @@ export function createRepCounter(opts = {}) {
   // liftT: when this lift left the start. startHidden: the start was found again after the camera lost
   // the limb (it may have been further out than seen); repStartHidden: that, for the lift under way.
   let liftT = 0, startHidden = false, repStartHidden = false;
+  // fresh: the reading was only just found (first of the set, or again after a long loss), and nothing
+  // has yet shown the limb at its start.
+  let fresh = null; // { t: when found, at: the reading then, hist: the readings since, back to startHoldSecs ago }
   // Stretches of this lift the camera lost the limb for (over 0.12 s): [value before, value after].
   let gaps = [], lastConfV = NaN;
   // After a judged rep: was rep 1 the odd one out? (see `restandard` above)
@@ -174,16 +179,39 @@ export function createRepCounter(opts = {}) {
     // shorter loss is the same lift going on: seen at the start, then seen at the finish, it's a rep.)
     // Either way, the next rep's start wasn't seen (see startHidden).
     const found = lastConfT !== null && t - lastConfT > o.restartGap;
-    if (found && dir === 'extend') { peak = angle; peakT = t; startHidden = true; }
+    if (found && dir === 'extend') { peak = angle; peakT = t; startHidden = true; fresh = { t, at: angle, hist: [{ t, v: angle }] }; }
     lastConfT = t; lastConfV = angle;
 
-    if (peak === null) { peak = angle; peakT = t; return null; }
+    // The very first reading: what came before it wasn't seen, so it can't be taken as where the rep
+    // started (found half way up a lift, that lift would set the standard at half its size). The start
+    // counts as seen once the reading moves back towards it, or holds near it (the extend branch below).
+    if (peak === null) { peak = angle; peakT = t; startHidden = true; fresh = { t, at: angle, hist: [{ t, v: angle }] }; return null; }
 
     if (dir === 'extend') {
       // Seen at (or past) the start: not hidden. (Not on the frame it was found again: that reading is
-      // where the start was put, so it can't show the limb got there.)
-      if (angle >= peak) { if (angle > peak) { peak = angle; peakT = t; } if (!found) startHidden = false; }
-      else if (angle < peak - H()) {
+      // where the start was put, so it can't show the limb got there.) Just after a first or re-found
+      // reading it takes the reading moving back past it by a whole hysteresis (as a turn does), or holding
+      // still for startHoldSecs at the furthest back it has been: the filters hold their first value for a
+      // few frames while a limb found mid-lift is already moving away, and that held value wobbles a little
+      // with the camera's noise — neither is the limb seen at rest there. (Every lift starts from rest or a
+      // turn, so a limb seen still at the furthest back it went was at its start; one found mid-lift is
+      // already moving.) Stillness is judged on the last startHoldSecs only: a limb found still settling
+      // back into its start, then resting there, was at its start. A rep 1 whose start stays hidden is
+      // unclear, and counts once the standard is set if it did start at the start (rejudged, below).
+      if (angle >= peak) {
+        if (angle > peak) { peak = angle; peakT = t; }
+        if (!found && (!fresh || angle > fresh.at + H())) { startHidden = false; fresh = null; }
+      }
+      if (fresh && !found) {
+        const w = fresh.hist; w.push({ t, v: angle });
+        while (w.length > 1 && t - w[1].t >= o.startHoldSecs - 1e-6) w.shift();
+        if (t - w[0].t >= o.startHoldSecs - 1e-6) {
+          let lo = Infinity, hi = -Infinity;
+          for (const q of w) { lo = Math.min(lo, q.v); hi = Math.max(hi, q.v); }
+          if (hi - lo <= o.startHoldShare * H() && peak - lo <= o.startHoldShare * H()) { startHidden = false; fresh = null; }
+        }
+      }
+      if (angle < peak - H()) {
         // Left the stretch: a lift has begun. The rep's Start is `peak`.
         dir = 'flex'; trough = angle; troughT = t; repFrames = 1; repLow = 0; gap = 0; liftT = t; repStartHidden = startHidden; gaps = [];
       }
@@ -211,7 +239,7 @@ export function createRepCounter(opts = {}) {
     const bottom = peak, top = trough, startT = peakT;
     const unclear = unclearNow();
     const topHidden = unclear || gaps.some(([a, b]) => Math.min(a, b) <= top + H() / 2);
-    dir = 'extend'; peak = angle; peakT = t; startHidden = found; // found again only now: the next start was out of sight
+    dir = 'extend'; peak = angle; peakT = t; startHidden = found; fresh = found ? { t, at: angle, hist: [{ t, v: angle }] } : null; // found again only now: the next start was out of sight
     if (given) { const rep = given; given = null; return { type: 'settled', rep }; }
     if (bottom - top < o.minRange) return null; // a twitch, not a rep
     if (standard && bottom - top < o.twitchPct * (standard.start - standard.finish)) return null; // a fraction of a rep: a twitch too
@@ -248,6 +276,12 @@ export function createRepCounter(opts = {}) {
     override(n, result) { const r = reps.find((x) => x.n === n); if (r) r.result = result; return r; },
     get standard() { return standard ? { ...standard, tol: tol() } : null; },
     get reps() { return reps.slice(); },
+    /**
+     * Where the counter is, for diagnostics: dir 'extend' (at or going back to the start) or 'flex' (lifting),
+     * the start and furthest-in reading of the lift under way, whether its start was seen, and the
+     * hysteresis now (the movement that counts as a turn).
+     */
+    get phase() { return { dir, peak, trough: dir === 'flex' ? trough : null, startSeen: !(dir === 'flex' ? repStartHidden : startHidden), fresh: !!fresh, H: H() }; },
     summary() {
       return {
         counted: reps.filter((r) => r.result === 'counted').length,

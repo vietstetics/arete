@@ -93,6 +93,19 @@ test('live velocity scale changes distance and speed but leaves seconds and rati
   assert.equal(r.reps[3].rel, 0.768);
 });
 
+test('each rep keeps how squarely the phone saw the lift, and a rep filmed edge-on stays marked', () => {
+  const rs = reps();
+  rs[0].vel = { ...rs[0].vel, view: 0.93 };
+  rs[3].vel = { ...rs[3].vel, view: 0.41, viewOk: false, estimate: true };
+  const r = buildLiveSetRecord({ reps: rs, scaled: true });
+  assert.deepEqual(r.reps[0].cameraView, { score: 0.93, ok: true });
+  assert.deepEqual(r.reps[3].cameraView, { score: 0.41, ok: false });
+  assert.equal(r.reps[3].estimate, true);
+  // No score (the plate, or a rep without a speed): nothing is claimed.
+  assert.equal(buildLiveSetRecord({ reps: reps(), scaled: true }).reps[0].cameraView, null);
+  assert.equal(r.reps[1].cameraView, null);
+});
+
 test('camera setup is exercise specific and unknown exercises never silently become curls', () => {
   for (const [name, mode] of [['Back Squat', 'squat'], ['Dumbbell Bench Press', 'bench'], ['Chest Press', 'press'], ['Seated Cable Row', 'row'], ['Dumbbell Curl', 'curl'], ['Pull-up', 'pullUp'], ['Deadlift', 'deadlift'], ['Sumo Deadlift', 'deadlift']]) assert.equal(trackerModeFor({ name }), mode, name);
   for (const [name, mode] of [['Leg Curl', 'legCurl'], ['Seated Leg Curl', 'legCurl'], ['Overhead Press', 'shoulderPress'], ['Dumbbell Shoulder Press', 'shoulderPress'], ['Lat Pulldown', 'pulldown'], ['Triceps Pushdown', 'triceps'], ['Overhead Triceps Extension', 'triceps'], ['Dips', 'dip'], ['Pec Deck', 'fly'], ['Cable Fly', 'fly'], ['Leg Extension', 'legExtension'], ['Standing Calf Raise', 'calfRaise']]) assert.equal(trackerModeFor({ name }), mode, name);

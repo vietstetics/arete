@@ -54,6 +54,8 @@ export function pickLifter(poses, prev = null, { vw = 1, vh = 1 } = {}) {
  *   handGap    distance between the wrists ÷ shoulder width
  *   elbowGap   distance between the elbows ÷ shoulder width
  *   kneeGap    distance between the knees ÷ hip width
+ *   handDist / kneeDist / shoulderW / hipW  the same distances in metres (3D), for a width held steady
+ *              over time (liftTrackers `slow`): a body's width doesn't change, its reading jitters
  *   thighAngle angle between the two thighs (hip→knee), degrees: grows as the knees open (hip abduction)
  *   hipAnkleL/R hip→ankle distance ÷ leg length (thigh + shin): 1 = standing straight (squats, leg press)
  *   hipSagL/R  how far the hip sits off the shoulder→knee line, in torso lengths (0 = straight: hip thrust lockout)
@@ -71,6 +73,11 @@ export function pickLifter(poses, prev = null, { vw = 1, vh = 1 } = {}) {
  *              It grows as the hand comes towards the lens, so a press or row filmed from the front
  *              (where the picture can't see the hand travel) still shows every rep.
  *   facing     how squarely the chest faces the phone or away from it (1 = straight on, 0 = side-on)
+ *   sideOn     how squarely the lifter's side faces the phone (1 = side-on, 0 = from in front or behind):
+ *              the shoulder line along the line of sight (3D)
+ *   across2d   shoulder width ÷ torso length in the picture: about SHOULDER_TORSO (0.76) facing the phone or
+ *              facing away, falling towards 0 side-on (the shoulders overlap). From the picture alone, so the
+ *              pose model's depth (its weakest part) doesn't come into it
  *   vis        { L, R } how clearly each arm is seen (min of shoulder, elbow, wrist visibility)
  *   legVis     { L, R } the same for each leg (hip, knee, ankle)
  */
@@ -136,8 +143,10 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
   out.handGap = shoulderW > 0 ? dist(P(15), P(16)) / shoulderW : NaN;
   out.elbowGap = shoulderW > 0 ? dist(P(13), P(14)) / shoulderW : NaN;
   out.kneeGap = hipW > 0 ? dist(P(25), P(26)) / hipW : NaN;
+  out.handDist = dist(P(15), P(16)); out.kneeDist = dist(P(25), P(26)); out.shoulderW = shoulderW; out.hipW = hipW;
   { const a = unit(sub(P(25), P(23))), b = unit(sub(P(26), P(24))); out.thighAngle = a && b ? Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) * DEG : NaN; }
   out.facing = three ? Math.abs(F[2]) : NaN;
+  out.sideOn = three ? Math.abs(Lx[2]) : NaN;
   out.tilt = Math.acos(Math.max(-1, Math.min(1, -U[1]))) * DEG;
   out.y2d = -mid(Q(11), Q(12))[1] / torso2d;
   out.hipY2d = -mid(Q(23), Q(24))[1] / torso2d;
@@ -146,6 +155,7 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
   const toes = [31, 32].filter((i) => v(i) >= minVis), toeY = toes.reduce((a, i) => a + Q(i)[1], 0) / toes.length;
   out.rise2d = toes.length ? (toeY - (Q(11)[1] + Q(12)[1] + Q(23)[1] + Q(24)[1]) / 4) / torso2d : NaN;
   out.torso2d = torso2d;
+  out.across2d = torso2d > 0 ? sw2d / torso2d : NaN;
   return out;
 }
 

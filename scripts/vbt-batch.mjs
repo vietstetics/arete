@@ -12,7 +12,7 @@
 import { readFile, writeFile, readdir, stat, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve, extname, sep, relative } from 'node:path';
-import { trackerEntries, joinAll, intakeChecks, compareRules, decodeTrace, agreementPct, pairsOf, isMissed } from '../features/velocity/services/vbtJoin.js';
+import { trackerEntries, joinAll, intakeChecks, compareRules, decodeTrace, agreementPct, pairsOf, isMissed, velocityStats, countStats, rejectedStats, splitOf, repRows, toCsv, MAE_TARGET, MIN_VERDICT_PAIRS } from '../features/velocity/services/vbtJoin.js';
 import { vbtExercise } from '../features/velocity/data/vbtExercises.js';
 import { minRomFor } from '../features/velocity/services/machineSet.js';
 
@@ -36,6 +36,9 @@ async function listClips(d) {
 
 const METHOD = { bar: 'Plate on a bar', stack: 'Weight stack', sled: 'Sled / belt', lever: 'Lever (plate horn)', free: 'Free weight in an arc', body: 'Bodyweight (belt)', none: 'Not by speed' };
 const f1 = (v) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '–';
+const ms = (v) => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(3) : '–'; // m/s, signed
+const abs3 = (v) => Number.isFinite(v) ? v.toFixed(3) : '–'; // m/s, never negative (MAE, RMSE)
+const pc = (x) => Number.isFinite(x) ? (x * 100).toFixed(1) + '%' : '–';
 const row = (cells) => '| ' + cells.join(' | ') + ' |';
 
 export async function runBatch({ rerun = RERUN } = {}) {
@@ -94,8 +97,25 @@ export async function runBatch({ rerun = RERUN } = {}) {
   if (notes.length) { L.push('### Used, with gaps worth closing', ''); for (const r of notes) L.push(`- **${r.entry.code}** · ${r.ex?.name || r.entry.exId}: ${r.chk.notes.join('; ')}`); L.push(''); }
   if (unmatchedClips.length) { L.push('### Clips with no tracker entry', ''); for (const c of unmatchedClips.slice(0, 40)) L.push(`- ${relative(videos, c.path)}`); L.push(''); }
 
-  L.push('## Per exercise', '', row(['Exercise', 'Videos', 'Sessions · days', 'Paired reps', 'Average (Arete vs Vitruve)', '95% range of the average', 'Single reps (SD)', 'Distance', 'Timing', 'Camera missed']), row(Array(10).fill('---')));
-  for (const [k, g] of [...byEx].sort((a, b) => b[1].pairs.length - a[1].pairs.length)) { const a = agreementPct(g.pairs), s = split(g.pairs); L.push(row([k, g.videos, `${g.sessions.size} · ${g.days.size}`, a.n, f1(a.bias), Number.isFinite(a.ci) ? '±' + a.ci.toFixed(2) + '%' : '–', Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', s ? f1(s.dist) : '–', s ? f1(s.time) : '–', g.reps ? `${g.missed} of ${g.reps} (${(g.missed / g.reps * 100).toFixed(1)}%)` : '–'])); }
+  // The accuracy target (MAE ≤ MAE_TARGET m/s) is judged on validation sessions only: tuning sessions are the
+  // ones rules and constants may be chosen on (splitOf: a fixed third of sessions held out).
+  const verdictText = (v) => v.verdict === 'few' ? `no verdict (${v.n} of ${MIN_VERDICT_PAIRS} reps)` : v.verdict === 'met' ? `MAE within ${MAE_TARGET} m/s` : `MAE over ${MAE_TARGET} m/s`;
+  const loaText = (v) => Number.isFinite(v.sd) ? `${ms(v.loa[0])} to ${ms(v.loa[1])}` : '–';
+  const vRow = (label, pairs) => { const v = velocityStats(pairs); return row([label, v.n, ms(v.bias), abs3(v.mae), abs3(v.rmse), loaText(v), Number.isFinite(v.maePct) ? v.maePct.toFixed(1) + '%' : '–', verdictText(v)]); };
+  L.push('## Accuracy against the Vitruve', '', `Target: mean absolute error ≤ ${MAE_TARGET} m/s, judged on validation sessions only. Speeds in m/s; the limits of agreement are Bland–Altman 95% (bias ± 1.96 SD of the differences).`, '',
+    row(['Sessions', 'Paired reps', 'Bias', 'MAE', 'RMSE', '95% limits of agreement', 'MAE (% of Vitruve)', 'Verdict']), row(Array(8).fill('---')),
+    vRow('Validation (held out)', own.filter((a) => splitOf(a.entry) === 'validation').flatMap((a) => pairsOf(a.entry))),
+    vRow('Tuning', own.filter((a) => splitOf(a.entry) === 'tuning').flatMap((a) => pairsOf(a.entry))),
+    vRow('All', own.flatMap((a) => pairsOf(a.entry))), '');
+  const cs = countStats(own.map((a) => ({ rows: a.entry.reps || [], counted: Number.isFinite(a.record?.counted) ? a.record.counted : null })));
+  const rj = rejectedStats(own.map((a) => a.record).filter(Boolean));
+  L.push('## Rep counting', '', `- **Reps done:** ${cs.reps} in ${cs.sets} sets`, `- **Missed by the camera:** ${cs.missed} (${pc(cs.missedRate)})`,
+    `- **Extra reps counted:** ${cs.extra} (${pc(cs.falsePositiveRate)} of Arete's count; seen only on the ${cs.withRecord} sets with an Arete record)`,
+    `- **Sets counted exactly:** ${cs.exact} of ${cs.withRecord} with a record (${pc(cs.exactRate)})`,
+    `- **Counted reps without a trusted speed:** ${rj.noSpeed + rj.badView} of ${rj.counted} (${Number.isFinite(rj.pct) ? rj.pct.toFixed(1) + '%' : '–'}: ${rj.noSpeed} with no speed, ${rj.badView} filmed from a spot that can't read this lift)`, '');
+
+  L.push('## Per exercise', '', row(['Exercise', 'Videos', 'Sessions · days', 'Paired reps', 'Average (Arete vs Vitruve)', '95% range of the average', 'Single reps (SD)', 'MAE (m/s)', '95% limits (m/s)', 'Distance', 'Timing', 'Camera missed']), row(Array(12).fill('---')));
+  for (const [k, g] of [...byEx].sort((a, b) => b[1].pairs.length - a[1].pairs.length)) { const a = agreementPct(g.pairs), v = velocityStats(g.pairs), s = split(g.pairs); L.push(row([k, g.videos, `${g.sessions.size} · ${g.days.size}`, a.n, f1(a.bias), Number.isFinite(a.ci) ? '±' + a.ci.toFixed(2) + '%' : '–', Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–', abs3(v.mae), loaText(v), s ? f1(s.dist) : '–', s ? f1(s.time) : '–', g.reps ? `${g.missed} of ${g.reps} (${(g.missed / g.reps * 100).toFixed(1)}%)` : '–'])); }
   L.push('', '## Per measuring method', '', row(['Method', 'Paired reps', 'Average', 'Single reps (SD)']), row(Array(4).fill('---')));
   for (const [k, p] of byMethod) { const a = agreementPct(p); L.push(row([k, a.n, f1(a.bias), Number.isFinite(a.sd) ? a.sd.toFixed(1) + '%' : '–'])); }
   L.push('', '## Per camera spot', '', row(['Angle · distance · height', 'Paired reps', 'Average', 'Single reps (SD)', 'Camera missed']), row(Array(5).fill('---')));
@@ -145,7 +165,10 @@ export async function runBatch({ rerun = RERUN } = {}) {
   }
   L.push('', '## Top things to fix next', '', ...(fixes.length ? fixes.slice(0, 3).map((x, i) => `${i + 1}. ${x}`) : [all.n ? 'Nothing stands out yet: keep filming across camera spots.' : 'No paired reps yet.']), '');
   await writeFile(join(dir, 'REPORT.md'), L.join('\n'));
-  return { accepted: accepted.length, rejected: rejected.length, unmatchedRecords: unmatchedRecords.length, unmatchedClips: unmatchedClips.length, rules: rulesAll, reruns, report: join(dir, 'REPORT.md') };
+  // Every rep, for checking by hand or in a spreadsheet: both devices' numbers, the camera spot, how Arete
+  // measured and how sure it was, and which side of the tuning/validation split its session is on.
+  await writeFile(join(dir, 'reps.csv'), toCsv(accepted.concat(rejected).flatMap((a) => repRows(a.entry, a.record, a.ex?.name))));
+  return { accepted: accepted.length, rejected: rejected.length, unmatchedRecords: unmatchedRecords.length, unmatchedClips: unmatchedClips.length, rules: rulesAll, reruns, report: join(dir, 'REPORT.md'), csv: join(dir, 'reps.csv') };
 }
 
 async function rerunMachine(list) {
@@ -190,5 +213,5 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || proc
   console.log(`Used ${r.accepted}, rejected ${r.rejected}; unmatched Arete sets ${r.unmatchedRecords}, unmatched clips ${r.unmatchedClips}.`);
   if (r.rules.length) console.log(`Best rep-edge rule so far: ${r.rules[0].label} (${r.rules[0].mae.toFixed(2)}%)`);
   if (r.reruns.length) for (const x of r.reruns) console.log(`Re-run ${x.code}: ${x.setReps} → ${x.rerunReps} reps, same answer within ${x.maxDiff}, vs Vitruve ${x.vsVitruve}`);
-  console.log('Report: ' + relative(root, r.report));
+  console.log('Report: ' + relative(root, r.report) + ' · every rep: ' + relative(root, r.csv));
 }

@@ -133,6 +133,105 @@ export function agreementPct(pairs) {
 }
 export const pairsOf = (entry) => paired(entry.reps).map((r) => ({ vitruve: Number(r.vitruve), arete: Number(r.arete), vitruveRom: Number(r.vitruveRom), areteRom: Number(r.areteRom) }));
 
+// ── Validation statistics against the Vitruve ──
+/** Mean absolute error the speed must reach against the Vitruve, m/s — judged on validation sessions only. */
+export const MAE_TARGET = 0.05;
+/** Paired reps a verdict needs; fewer and the numbers are shown without one. */
+export const MIN_VERDICT_PAIRS = 30;
+/** Share of sessions held out for validation (never used to choose a rule or a constant). */
+export const VALIDATION_SHARE = 1 / 3;
+
+/**
+ * Agreement of paired reps ([{ vitruve, arete }], m/s): bias (mean Arete − Vitruve), SD of the differences,
+ * MAE, RMSE and the Bland–Altman 95% limits of agreement (bias ± 1.96 SD), all in m/s; bias and MAE also in %
+ * of the Vitruve. verdict: whether the MAE target is met ('few' under MIN_VERDICT_PAIRS pairs).
+ */
+export function velocityStats(pairs) {
+  const p = pairs.filter((x) => x.vitruve > 0 && x.arete > 0), n = p.length;
+  if (!n) return { n: 0, bias: NaN, sd: NaN, mae: NaN, rmse: NaN, loa: [NaN, NaN], biasPct: NaN, maePct: NaN, verdict: 'few' };
+  const d = p.map((x) => x.arete - x.vitruve), pct = p.map((x) => (x.arete / x.vitruve - 1) * 100);
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const bias = avg(d), sd = n > 1 ? Math.sqrt(d.reduce((s, x) => s + (x - bias) ** 2, 0) / (n - 1)) : NaN;
+  const mae = avg(d.map(Math.abs)), rmse = Math.sqrt(avg(d.map((x) => x * x)));
+  return { n, bias, sd, mae, rmse, loa: [bias - 1.96 * sd, bias + 1.96 * sd], biasPct: avg(pct), maePct: avg(pct.map(Math.abs)),
+    verdict: n < MIN_VERDICT_PAIRS ? 'few' : mae <= MAE_TARGET ? 'met' : 'not met' };
+}
+
+/**
+ * Rep counting against the reps that happened. sets: [{ rows: the tracker's reps (one row per rep done; a
+ * device that missed one is marked 'missed' on its row), counted: the Arete set record's count, or null }].
+ * missed: reps the camera didn't count; extra: reps Arete counted beyond those it caught (a set record is
+ * needed to see them: the tracker has a row only for reps that happened); exact: sets with a record whose
+ * count was right (exactRate is over those sets).
+ */
+export function countStats(sets) {
+  let reps = 0, missed = 0, extra = 0, areteCounted = 0, withRecord = 0, exact = 0;
+  for (const s of sets) {
+    const rows = s.rows || [], m = rows.filter((r) => isMissed(r.arete)).length, caught = rows.length - m;
+    reps += rows.length; missed += m;
+    if (Number.isFinite(s.counted)) {
+      withRecord++; areteCounted += s.counted;
+      extra += Math.max(0, s.counted - caught);
+      if (s.counted === rows.length) exact++;
+    }
+  }
+  return { sets: sets.length, reps, missed, extra, withRecord, exact,
+    missedRate: reps ? missed / reps : NaN, falsePositiveRate: areteCounted ? extra / areteCounted : NaN, exactRate: withRecord ? exact / withRecord : NaN };
+}
+
+/**
+ * Reps Arete counted but gave no trusted speed, from set records: no speed at all (velocity not 'ok'), or
+ * a speed marked unsuitable (the camera saw the movement edge-on). Returns { counted, noSpeed, badView, pct }.
+ */
+export function rejectedStats(records) {
+  let counted = 0, noSpeed = 0, badView = 0;
+  for (const r of records) for (const x of (r && r.reps) || []) {
+    if (x.result !== 'counted') continue;
+    counted++;
+    if (x.velocity !== 'ok') noSpeed++; else if (x.cameraView && x.cameraView.ok === false) badView++;
+  }
+  return { counted, noSpeed, badView, pct: counted ? ((noSpeed + badView) / counted) * 100 : NaN };
+}
+
+/**
+ * Tuning or validation, by session (date + visit): a fixed hash, so a session never changes side as more
+ * are filmed, and about VALIDATION_SHARE of them are held out. A set may name its side (split: 'tuning').
+ */
+export function splitOf(entry) {
+  if (entry && (entry.split === 'tuning' || entry.split === 'validation')) return entry.split;
+  const key = `${entry?.date || ''}#${entry?.visit || 1}`;
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return (h % 1000) / 1000 < VALIDATION_SHARE ? 'validation' : 'tuning';
+}
+
+/**
+ * One row per rep for the validation export (reps.csv): what each device read, where the camera stood, how
+ * Arete measured and how sure it was. entry: a tracker entry; record: its Arete set record (or null).
+ */
+export function repRows(entry, record, exercise = '') {
+  const rows = [], recReps = (record && record.reps) || [];
+  const counted = recReps.filter((x) => x.result === 'counted');
+  let k = 0; // the record's counted reps, in the order of the tracker's rows the camera caught
+  (entry.reps || []).forEach((r, i) => {
+    const a = isMissed(r.arete) ? null : counted[k++] || null;
+    rows.push({
+      code: entry.code || '', exercise: exercise || entry.exId || '', kg: entry.kg ?? '', session: `${entry.date || ''}#${entry.visit || 1}`, split: splitOf(entry),
+      rep: i + 1, vitruve: isMissed(r.vitruve) ? 'missed' : Number(r.vitruve) || '', arete: isMissed(r.arete) ? 'missed' : Number(r.arete) || '',
+      vitruveRom: Number(r.vitruveRom) || '', areteRom: Number(r.areteRom) || '',
+      aretePeak: a && Number.isFinite(a.peak) ? a.peak : '', concentricS: a && Number.isFinite(a.T) ? a.T : '',
+      angle: entry.angle || '', distance: entry.distance || '', height: entry.height || '', side: entry.side || '', lens: entry.lens || record?.lens || '',
+      calibration: record ? record.calibration?.version || record.calibration?.method || record.source || '' : '',
+      viewScore: a && a.cameraView ? a.cameraView.score : '', estimate: a ? !!(a.estimate || (a.cameraView && a.cameraView.ok === false)) : '',
+      accepted: record ? !!record.quality?.accepted : '', rejected: a && a.velocity !== 'ok' ? a.why || 'no speed' : '',
+    });
+  });
+  return rows;
+}
+export const REP_COLUMNS = ['code', 'exercise', 'kg', 'session', 'split', 'rep', 'vitruve', 'arete', 'vitruveRom', 'areteRom', 'aretePeak', 'concentricS', 'angle', 'distance', 'height', 'side', 'lens', 'calibration', 'viewScore', 'estimate', 'accepted', 'rejected'];
+/** Rows → CSV text (quoted where needed). */
+export const toCsv = (rows, cols = REP_COLUMNS) => [cols.join(','), ...rows.map((r) => cols.map((c) => { const v = String(r[c] ?? ''); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(','))].join('\n') + '\n';
+
 /**
  * What has reached Claude, set by set (Speed accuracy's "What Claude can see"). records: this phone's
  * Arete set records; sandboxTries: this phone's sandbox tries; status: the dev server's vbt-status (null

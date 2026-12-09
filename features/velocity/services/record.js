@@ -143,6 +143,9 @@ export function buildLiveSetRecord(options = {}) {
       avgPower: v && scaled ? r3(v.avgPower) : null, peakPower: v && scaled ? r3(v.peakPower) : null, peakForce: v && scaled ? r3(v.peakForce) : null,
       why: r.why || r.velocityWhy || (!v && r.result === 'counted' ? reference ? 'No complete concentric measurement' : 'Original reference measurement unavailable' : ''),
       estimate: safe(v?.estimate), badges: safe(v?.badges),
+      // How squarely the phone saw the lift's movement (liftSession.viewCheck: 1 = face-on, below 0.71 = too
+      // far round, the speed then an estimate). Body-tracked lifts only.
+      cameraView: v && finite(v.view) ? { score: r3(v.view), ok: v.viewOk !== false } : null,
     };
   });
   const at = finite(options.at) ? options.at : Date.now();

@@ -31,42 +31,74 @@ const fromInv = (v) => `${Math.round(180 - v)}°`;
  * shares are adult averages (the same the rest of the app uses): an estimate until checked against a
  * velocity device. travel(f), when given, is measured directly instead (a dip: how far the shoulders
  * rise above the hands along the torso, in upper arms), smoothed the same way.
+ * slow: a body width the value is measured in (3D, metres), taken as its running median over SLOW_SECS
+ * rather than frame by frame: the width can't change during a set, but a small width read every frame
+ * puts its jitter into every reading (a gap between the knees ÷ hip width jumped by more than a rep at
+ * 15 fps). 3D, so the phone's distance doesn't move it (a width in the picture would: see pull-up). Not
+ * for the fly: the shoulders come forward and closer as the hands meet, so its width does change.
  */
+// plane: where the measured point travels, relative to the body, which says where the phone can stand for
+// speed (VIEW below). 'sagittal': forwards / up and down beside the body (curl, press, knee and hip lifts):
+// the phone must see the lifter's side. 'frontal': out to the sides or across the front (lateral raise, fly,
+// hip machines, shoulder press and pull-down with the elbows out): the phone must see the front or back.
+// 'vertical': the whole body rising, measured in the picture itself (pull-up, calf raise): any side.
 export const LIFTS = {
-  curl: { name: 'Curl', action: 'Elbow flexion', muscles: 'Biceps, brachialis', limb: 'arm', value: sided('elbow'), both: false, minRange: 40, hysteresis: 20, fmt: deg, per: Math.PI / 180, unit: 0.2, end: 'wrist', start: 'stretch', finish: 'top' },
-  triceps: { name: 'Triceps extension', action: 'Elbow extension', muscles: 'Triceps', limb: 'arm', value: inv('elbow'), both: false, minRange: 35, hysteresis: 15, fmt: fromInv, per: Math.PI / 180, unit: 0.2, handPath: { minRange: 150, hysteresis: 60 }, end: 'wrist', start: 'bent', finish: 'lockout' },
-  press: { name: 'Chest press', action: 'Shoulder flexion + elbow extension', muscles: 'Chest, front delts, triceps', limb: 'arm', value: (f, s) => 100 - 100 * f['reach' + s], depth: 'toward', both: true, minRange: 12, hysteresis: 6, fmt: (v) => `${Math.round(100 - v)}%`, per: 1 / 100, unit: 0.332, end: 'wrist', start: 'hands back', finish: 'lockout' },
-  shoulderPress: { name: 'Shoulder press', action: 'Shoulder abduction / flexion overhead', muscles: 'Delts, triceps', limb: 'arm', value: (f, s) => -100 * f['handUp' + s], both: true, minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.186, end: 'wrist', start: 'bottom', finish: 'lockout' },
-  pulldown: { name: 'Pull-down', action: 'Shoulder adduction / extension', muscles: 'Lats, biceps, rear delts', limb: 'arm', value: (f, s) => 100 * f['handUp' + s], both: true, minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.186, end: 'wrist', start: 'arms up', finish: 'chest' },
-  row: { name: 'Row', action: 'Shoulder extension + elbow flexion', muscles: 'Lats, mid back, biceps', limb: 'arm', value: (f, s) => 100 * f['reach' + s], depth: 'away', both: true, minRange: 15, hysteresis: 8, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.332, end: 'wrist', start: 'arms long', finish: 'chest' },
-  dip: { name: 'Dip', action: 'Elbow extension + shoulder flexion', muscles: 'Chest, triceps, front delts', limb: 'arm', value: inv('elbow'), both: true, minRange: 40, hysteresis: 20, fmt: fromInv, travel: (f) => { const v = [f.handUpL, f.handUpR].filter(Number.isFinite); return v.length ? -v.reduce((a, b) => a + b, 0) / v.length : NaN; }, per: 1, unit: 0.186, end: 'shoulder', start: 'bottom', finish: 'lockout' },
-  fly: { name: 'Fly', action: 'Horizontal adduction', muscles: 'Chest, front delts', limb: 'arm', value: (f) => 100 * f.handGap, both: 'pair', minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.13, end: 'wrist', start: 'open', finish: 'together' },
-  legExtension: { name: 'Leg extension', action: 'Knee extension', muscles: 'Quads', limb: 'leg', value: inv('knee'), both: true, minRange: 20, hysteresis: 10, fmt: fromInv, per: Math.PI / 180, unit: 0.246, end: 'ankle', start: 'bent', finish: 'straight' },
-  legCurl: { name: 'Leg curl', action: 'Knee flexion', muscles: 'Hamstrings', limb: 'leg', value: sided('knee'), both: true, minRange: 20, hysteresis: 10, fmt: deg, per: Math.PI / 180, unit: 0.246, end: 'ankle', start: 'straight', finish: 'bent' },
-  calfRaise: { name: 'Calf raise', oneSide: true, action: 'Ankle plantarflexion', muscles: 'Calves', limb: 'leg', value: (f) => -100 * f.rise2d, both: 'pair', minRange: 8, hysteresis: 3, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'heel', start: 'heels down', finish: 'on your toes' },
+  curl: { name: 'Curl', plane: 'sagittal', action: 'Elbow flexion', muscles: 'Biceps, brachialis', limb: 'arm', value: sided('elbow'), both: false, minRange: 40, hysteresis: 20, fmt: deg, per: Math.PI / 180, unit: 0.2, end: 'wrist', start: 'stretch', finish: 'top' },
+  triceps: { name: 'Triceps extension', plane: 'sagittal', action: 'Elbow extension', muscles: 'Triceps', limb: 'arm', value: inv('elbow'), both: false, minRange: 35, hysteresis: 15, fmt: fromInv, per: Math.PI / 180, unit: 0.2, handPath: { minRange: 150, hysteresis: 60 }, end: 'wrist', start: 'bent', finish: 'lockout' },
+  press: { name: 'Chest press', plane: 'sagittal', action: 'Shoulder flexion + elbow extension', muscles: 'Chest, front delts, triceps', limb: 'arm', value: (f, s) => 100 - 100 * f['reach' + s], depth: 'toward', both: true, minRange: 12, hysteresis: 6, fmt: (v) => `${Math.round(100 - v)}%`, per: 1 / 100, unit: 0.332, end: 'wrist', start: 'hands back', finish: 'lockout' },
+  shoulderPress: { name: 'Shoulder press', plane: 'frontal', action: 'Shoulder abduction / flexion overhead', muscles: 'Delts, triceps', limb: 'arm', value: (f, s) => -100 * f['handUp' + s], both: true, minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.186, end: 'wrist', start: 'bottom', finish: 'lockout' },
+  pulldown: { name: 'Pull-down', plane: 'frontal', action: 'Shoulder adduction / extension', muscles: 'Lats, biceps, rear delts', limb: 'arm', value: (f, s) => 100 * f['handUp' + s], both: true, minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.186, end: 'wrist', start: 'arms up', finish: 'chest' },
+  row: { name: 'Row', plane: 'sagittal', action: 'Shoulder extension + elbow flexion', muscles: 'Lats, mid back, biceps', limb: 'arm', value: (f, s) => 100 * f['reach' + s], depth: 'away', both: true, minRange: 15, hysteresis: 8, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.332, end: 'wrist', start: 'arms long', finish: 'chest' },
+  dip: { name: 'Dip', plane: 'sagittal', action: 'Elbow extension + shoulder flexion', muscles: 'Chest, triceps, front delts', limb: 'arm', value: inv('elbow'), both: true, minRange: 40, hysteresis: 20, fmt: fromInv, travel: (f) => { const v = [f.handUpL, f.handUpR].filter(Number.isFinite); return v.length ? -v.reduce((a, b) => a + b, 0) / v.length : NaN; }, per: 1, unit: 0.186, end: 'shoulder', start: 'bottom', finish: 'lockout' },
+  fly: { name: 'Fly', plane: 'frontal', action: 'Horizontal adduction', muscles: 'Chest, front delts', limb: 'arm', value: (f) => 100 * f.handGap, both: 'pair', minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.13, end: 'wrist', start: 'open', finish: 'together' },
+  legExtension: { name: 'Leg extension', plane: 'sagittal', action: 'Knee extension', muscles: 'Quads', limb: 'leg', value: inv('knee'), both: true, minRange: 20, hysteresis: 10, fmt: fromInv, per: Math.PI / 180, unit: 0.246, end: 'ankle', start: 'bent', finish: 'straight' },
+  legCurl: { name: 'Leg curl', plane: 'sagittal', action: 'Knee flexion', muscles: 'Hamstrings', limb: 'leg', value: sided('knee'), both: true, minRange: 20, hysteresis: 10, fmt: deg, per: Math.PI / 180, unit: 0.246, end: 'ankle', start: 'straight', finish: 'bent' },
+  calfRaise: { name: 'Calf raise', plane: 'vertical', oneSide: true, action: 'Ankle plantarflexion', muscles: 'Calves', limb: 'leg', value: (f) => -100 * f.rise2d, both: 'pair', minRange: 8, hysteresis: 3, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'heel', start: 'heels down', finish: 'on your toes' },
   // Pull-up / chin-up: the body rises past fixed hands. Measured by the hips' height in the picture (in
   // torso lengths, so the phone's distance doesn't matter; the hips stay in view when close filming cuts
   // off the hands and head at the top). The torso length is the one seen over the set's first second,
   // then fixed (the shoulders can leave the picture at the top). Needs a still phone. Speed = the body's
   // rise: × torso length.
-  pullUp: { name: 'Pull-up', oneSide: true, action: 'Shoulder adduction + elbow flexion', muscles: 'Lats, biceps, mid back', limb: 'body', scale: 'torso2d', value: (f, s, ref = f.torso2d) => (-100 * f.hipYpx) / ref, both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'hips', start: 'hang', finish: 'top' },
+  pullUp: { name: 'Pull-up', plane: 'vertical', oneSide: true, action: 'Shoulder adduction + elbow flexion', muscles: 'Lats, biceps, mid back', limb: 'body', scale: 'torso2d', value: (f, s, ref = f.torso2d) => (-100 * f.hipYpx) / ref, both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'hips', start: 'hang', finish: 'top' },
   // Squat patterns on a machine or with the feet fixed (hack squat, leg press, belt squat): the hips move
   // away from the feet. Hip→ankle distance in leg lengths; speed = its rate × leg length (the sled's travel).
-  hackSquat: { name: 'Hack squat', action: 'Knee + hip extension', muscles: 'Quads, glutes', limb: 'leg', value: (f, s) => -100 * f['hipAnkle' + s], both: true, minRange: 15, hysteresis: 6, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.491, end: 'hips', start: 'bottom', finish: 'lockout' },
+  hackSquat: { name: 'Hack squat', plane: 'sagittal', action: 'Knee + hip extension', muscles: 'Quads, glutes', limb: 'leg', value: (f, s) => -100 * f['hipAnkle' + s], both: true, minRange: 15, hysteresis: 6, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.491, end: 'hips', start: 'bottom', finish: 'lockout' },
   // Hip hinges: the angle at the hip (shoulder–hip–knee) opens. Back extension: the torso swings about the
   // hips, so speed = angle × torso. Hip thrust: shoulders on the bench and feet planted, so the hips are
   // what moves: measured (and timed) by how far the hip sits off the shoulder→knee line, in torso lengths
   // (cleaner than the hip angle, which jumps when the model loses the body at the top).
-  backExtension: { name: 'Back extension', action: 'Hip extension', muscles: 'Glutes, hamstrings, spinal erectors', limb: 'hip', value: inv('hip'), both: true, minRange: 25, hysteresis: 15, fmt: fromInv, per: Math.PI / 180, unit: 0.288, end: 'shoulders', start: 'bent over', finish: 'body straight' },
-  hipThrust: { name: 'Hip thrust', action: 'Hip extension', muscles: 'Glutes, hamstrings', limb: 'hip', value: (f, s) => 100 * f['hipSag' + s], both: true, minRange: 15, hysteresis: 8, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.288, end: 'hips', start: 'hips down', finish: 'lockout' },
+  backExtension: { name: 'Back extension', plane: 'sagittal', action: 'Hip extension', muscles: 'Glutes, hamstrings, spinal erectors', limb: 'hip', value: inv('hip'), both: true, minRange: 25, hysteresis: 15, fmt: fromInv, per: Math.PI / 180, unit: 0.288, end: 'shoulders', start: 'bent over', finish: 'body straight' },
+  hipThrust: { name: 'Hip thrust', plane: 'sagittal', action: 'Hip extension', muscles: 'Glutes, hamstrings', limb: 'hip', value: (f, s) => 100 * f['hipSag' + s], both: true, minRange: 15, hysteresis: 8, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.288, end: 'hips', start: 'hips down', finish: 'lockout' },
   // Upper arm out to the side; speed at the elbow (where a machine's pad sits): angle × upper arm.
-  lateralRaise: { name: 'Lateral raise', action: 'Shoulder abduction', muscles: 'Side delts', limb: 'arm', value: inv('elev'), both: true, minRange: 35, hysteresis: 15, fmt: (v) => `${Math.round(180 - v)}°`, per: Math.PI / 180, unit: 0.186, end: 'elbow', start: 'arms down', finish: 'arms out' },
+  lateralRaise: { name: 'Lateral raise', plane: 'frontal', action: 'Shoulder abduction', muscles: 'Side delts', limb: 'arm', value: inv('elev'), both: true, minRange: 35, hysteresis: 15, fmt: (v) => `${Math.round(180 - v)}°`, per: Math.PI / 180, unit: 0.186, end: 'elbow', start: 'arms down', finish: 'arms out' },
   // Seated hip machines: the knees move apart (abduction) or together (adduction). Measured by the gap
   // between the knees in hip widths (cleaner than the thighs' angle, which leans on the model's depth
   // guess). Each knee moves half the gap's change; a hip width (between the hip joints) ≈ 0.1 of height.
-  hipAbduction: { name: 'Hip abduction', action: 'Hip abduction', muscles: 'Glute medius, glute minimus', limb: 'leg', value: (f) => -100 * f.kneeGap, both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.05, end: 'knee', start: 'knees together', finish: 'knees out' },
-  hipAdduction: { name: 'Hip adduction', action: 'Hip adduction', muscles: 'Adductors', limb: 'leg', value: (f) => 100 * f.kneeGap, both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.05, end: 'knee', start: 'knees out', finish: 'knees together' },
+  hipAbduction: { name: 'Hip abduction', plane: 'frontal', action: 'Hip abduction', muscles: 'Glute medius, glute minimus', limb: 'leg', value: (f, s, w = f.hipW) => (-100 * f.kneeDist) / w, slow: 'hipW', both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.05, end: 'knee', start: 'knees together', finish: 'knees out' },
+  hipAdduction: { name: 'Hip adduction', plane: 'frontal', action: 'Hip adduction', muscles: 'Adductors', limb: 'leg', value: (f, s, w = f.hipW) => (100 * f.kneeDist) / w, slow: 'hipW', both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.05, end: 'knee', start: 'knees out', finish: 'knees together' },
 };
+
+/**
+ * Is the phone where this lift's speed can be read? 1 = looking straight at the plane the measured point
+ * moves in, 0 = edge-on to it (the point then moves towards and away from the phone, where the pose model's
+ * depth is weakest: scripts/velocity-angles.mjs, scripts/pose-depth-check.mjs). Read from the picture alone:
+ * how far apart the shoulders are against the torso's length (liftFeatures.across2d), as the sine of the
+ * angle from side-on (SHOULDER_TORSO when square to the phone). Lying or leaning, the torso's length and the
+ * shoulder line still give it. NaN: shoulders or hips not seen.
+ * VIEW_MIN: the plane at most 45° from square to the phone (cos 45°).
+ * SHOULDER_TORSO: shoulder joints ÷ shoulder-to-hip in adults, about 0.76 (≈0.22 and ≈0.29 of height); one
+ * build to the next moves it about ±10%, which moves the 45° line about ±6°.
+ */
+export const VIEW_MIN = Math.SQRT1_2, SHOULDER_TORSO = 0.76;
+export function viewScore(def, f) {
+  if (!f) return NaN;
+  if (def.plane === 'vertical') return 1;
+  const s = Math.min(1, f.across2d / SHOULDER_TORSO); // sine of the angle from side-on
+  if (!Number.isFinite(s)) return NaN;
+  return def.plane === 'frontal' ? s : Math.sqrt(1 - s * s);
+}
+/** Where the phone should stand for this lift's speed, in words ("the phone wasn't …", "film with the phone …"). */
+export const VIEW_ADVICE = { sagittal: 'side-on to you', frontal: 'in front of you or behind you', vertical: 'where your whole body is in the picture' };
 
 /**
  * Follows one lift through a clip or the live camera: picks the lifter, measures the lift's value
@@ -78,8 +110,18 @@ export const LIFTS = {
  * had been following (then restart the count).
  */
 const FOREARM_H = 0.146, PALM_H = 0.054, FORE_MIN = 15; // Drillis & Contini shares of height; frames needed
+const SLOW_SECS = 1.0; // seconds of a body width's readings its running median is taken over (def.slow)
+// Presses and rows are measured by the hands' size (palm mode) only with the phone nearly straight in front
+// or behind; further round, the joints show the arms' travel, and give a speed in m/s (palm mode gives none).
+// Two cues, as the sine of the angle from side-on: the picture's (across2d ÷ SHOULDER_TORSO) and the
+// model's 3D (`facing`). The model's depth makes a phone 45° round look straight on, so it can't decide
+// alone; the picture's cue reads low on narrow-shouldered or reclined lifters (0.78–0.89 has been seen
+// straight on), so it can't either. Palm mode: the picture's cue at PALM_FACING or more (within about 25°
+// of straight on for an average build), or at PALM_FACING_MIN or more with the model's at PALM_FACING_3D
+// or more. An average build 45° round reads 0.71 in the picture: joints.
+const PALM_FACING = 0.9, PALM_FACING_MIN = 0.75, PALM_FACING_3D = 0.6;
 
-export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0.04, side: fixedSide = null, medianSecs = 0.15, otherRest = 0 } = {}) {
+export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0.04, side: fixedSide = null, medianSecs = 0.15, otherRest = 0, preset = null } = {}) {
   const def = LIFTS[key];
   if (!def) throw new Error(`Unknown lift: ${key}`);
   // A running median of the last 0.15 s of readings first (a one-frame spike from a hidden or blurred
@@ -94,8 +136,11 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
   const span = (w) => (w.length > 1 ? w[w.length - 1].t - w[0].t : 0);
   const FRAME = 1 / 30; // the windows were tuned at 30 fps: "n frames" there is n / 30 s
   const hist = { L: [], R: [] };
-  let scaleRef = null; const scaleHist = [];
-  let prev = null, side = fixedSide, mode = null;
+  // preset: the set-up decisions of a tracker that already watched these frames (see `calibration`), so the
+  // frames before they were made can be read again on them (liftSession.js replays them: rep 1 isn't lost).
+  let scaleRef = preset && Number.isFinite(preset.scaleRef) ? preset.scaleRef : null; const scaleHist = [];
+  const slowHist = [];
+  let prev = null, side = fixedSide, mode = def.depth && preset ? preset.mode ?? null : null;
   const people = [];
   let locked = null, lead = null, frameNo = 0, switched = false;
   const leadLog = []; // who was followed, frame by frame, over the last 2 s
@@ -139,7 +184,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
   }
   const settle = (v, t, minRange = def.minRange) => { const u = unglitch(v, t, minRange); return Number.isFinite(u) ? euro.filter(u, t) : NaN; };
   let shown = null; // the lifter's landmarks this frame (left and right put right), for drawing
-  const facings = [], palmHist = { L: [], R: [] }, palmRef = { L: null, R: null };
+  const facings = [], palmHist = { L: [], R: [] }, palmRef = { L: preset?.palmRef?.L ?? null, R: preset?.palmRef?.R ?? null };
   const visOf = (f, s) => (def.limb === 'leg' ? f.legVis[s] : def.limb === 'hip' ? f.hipVis[s] : def.limb === 'body' ? f.hipsVis[s] : f.vis[s]);
   const spread = (xs) => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length > 5 ? v[Math.floor(v.length * 0.95)] - v[Math.floor(v.length * 0.05)] : 0; };
   return {
@@ -154,6 +199,19 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
      * or NaN when the path has no length (palm mode measures how much bigger the hands look, not metres).
      */
     get unit() { return mode === 'palm' ? NaN : mode === 'hand' ? handUnit() : def.unit; },
+    /**
+     * Set-up decisions made from the set's first moments before anything can be read: which way the phone
+     * looks (presses and rows: palm or joints, then each hand's usual size) and the body's size in the
+     * picture (lifts with a fixed scale). warming: this lift has some; ready: all made; calibration: them,
+     * to start a tracker that reads the same frames from the first one (`preset`).
+     */
+    get warming() { return !!(def.depth || def.scale); },
+    get ready() {
+      if (def.scale) return scaleRef != null;
+      if (def.depth) return mode === 'joints' || (mode === 'palm' && (palmRef.L != null || palmRef.R != null));
+      return true;
+    },
+    get calibration() { return { mode: def.depth ? mode : null, scaleRef, palmRef: { ...palmRef } }; },
     /** In hand mode: is the hand's size in metres this lifter's own (measured against their forearm) or the adult average? */
     get unitMeasured() { return mode === 'hand' ? hp.fore.length >= FORE_MIN : true; },
     /** Smallest movement that is a rep, and how far past a turn it must go, in this set's measure. */
@@ -182,7 +240,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       const path = !r.ok ? NaN : mode === 'palm' ? -r.value / 100 : def.travel ? (Number.isFinite(tv) ? travelFilter(tv, t) : NaN) : -r.value * def.per;
       // switched: it had been following someone else (the lifter only showed who they are by lifting):
       // anything counted until now was that other person, so the count should start again.
-      return { ...r, path, switched, lm: shown };
+      return { ...r, path, switched, lm: shown, view: viewScore(def, r.f) };
     },
   };
   // Who is lifting: everyone in the picture is followed (by where they are), with this lift's value
@@ -409,6 +467,9 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
           // No reading until the scale is fixed: a value on a scale still settling would make rep 1 (the
           // standard) disagree with every rep after it.
           if (ref == null) return { ok: false, value: NaN, side: 'both', f };
+        } else if (def.slow && Number.isFinite(f[def.slow]) && f[def.slow] > 0) {
+          slowHist.push({ t, v: f[def.slow] }); keep(slowHist, t, SLOW_SECS);
+          const xs = slowHist.map((q) => q.v).sort((a, b) => a - b); ref = xs[(xs.length - 1) >> 1];
         }
         const v = def.value(f, null, ref);
         const sv = ok ? settle(v, t) : NaN;
@@ -427,10 +488,12 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
           if (palmRef[s] == null) { palmHist[s].push({ t, v: lg[s] }); if (span(palmHist[s]) >= 29 * FRAME - 1e-6) { const xs = palmHist[s].map((q) => q.v).sort((a, b) => a - b); palmRef[s] = xs[xs.length >> 1]; } }
         }
         if (mode == null) {
-          if (Number.isFinite(f.facing)) facings.push({ t, v: f.facing });
+          // How squarely the phone faces the chest, from the picture and from the model's 3D (PALM_FACING).
+          { const fc = Math.min(1, f.across2d / SHOULDER_TORSO); if (Number.isFinite(fc)) facings.push({ t, v: fc, d: f.facing }); }
           if (span(facings) < 19 * FRAME - 1e-6) return { ok: false, value: NaN, f }; // which way the phone looks: decided first
-          const fs = facings.map((q) => q.v).sort((a, b) => a - b);
-          mode = fs[fs.length >> 1] >= 0.6 ? 'palm' : 'joints';
+          const mid = (xs) => { const ys = xs.filter(Number.isFinite).sort((a, b) => a - b); return ys.length ? ys[ys.length >> 1] : NaN; };
+          const pic = mid(facings.map((q) => q.v)), d3 = mid(facings.map((q) => q.d));
+          mode = pic >= PALM_FACING || (pic >= PALM_FACING_MIN && d3 >= PALM_FACING_3D) ? 'palm' : 'joints';
         }
         if (mode === 'palm') {
           const parts = ['L', 'R'].filter((s) => lg[s] != null && palmRef[s] != null).map((s) => (def.depth === 'toward' ? -1 : 1) * (lg[s] - palmRef[s]));
