@@ -49,6 +49,11 @@ try {
       // Stage 4: each counted rep also carries the registry point's own path speed (the wrist round the shoulder).
       const pts = result.reps.filter((r) => r.result === 'counted').map((r) => r.point);
       assert.ok(pts.length >= 5 && pts.every((p) => p && p.mcv > 0), `${mode}: point-path speed missing ${JSON.stringify(pts)}`);
+      // Stage 5: the profile's phase machine ran beside the counter (one per arm: a hammer curl is independent).
+      const ph = await page.evaluate(() => window.__plateDebug().phase);
+      assert.ok(ph && ph.sides.L && ph.sides.R, JSON.stringify(ph));
+      const total = ph.counted; // both arms together: one rep each time
+      assert.ok(total >= 4 && total <= 7, `phase machine counted ${total}`);
     }
     if (mode.includes('speed=off')) {
       // Camera plan with speed off: reps counted, the reason shown, a way to change the variant.

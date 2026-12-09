@@ -93,21 +93,22 @@ Nothing in the measurement itself changed yet. Reps and speeds are exactly as be
 
 Still estimates: the new speeds use the same average body proportions as before. Nothing is checked against the Vitruve yet.
 
+## Stage 4: point-path speed (`point-path-v1`)
+
+- **`features/velocity/services/pointPath.js`** follows the registry's own point relative to an anchor on the body (shoulder for arm points, hip for leg points, feet or hands for whole-body lifts), in world landmarks, scaled by the torso (0.288 × height).
+- Each rep saves `rep.point` (`mcv`, peak, path length, displacement, duration) beside the existing speed. It is a separate measurement version: nothing that was there before changed.
+- A missing or low-visibility point gives `{ missing }`, never another point.
+
+## Stage 5: phase cross-check (`phase-machine-v1`)
+
+- **`features/velocity/services/phaseMachine.js`** reads the profile's phase angle in 3D (no screen direction) and turns it into progress with the registry's `concentricAngle` (closes or opens while lifting).
+  - States: initialising, setup, ready, concentric, concentric-complete, eccentric, pause, partial, interrupted.
+  - Eccentric-first (bench, squat) and concentric-first (curl, deadlift) starts both work; only completed concentrics count.
+  - Linked limbs share one machine; independent and alternating limbs get one per side, and reps that overlap in time are one rep.
+- It runs beside the rep counter and is saved with the set (`record.phaseCheck`: its count, whether it agrees). It never changes the count shown.
+- Tests: `phaseMachine.test.js` (8): fast lowering and bounce, eccentric-first and immediate starts, partial and pause, loss mid-rep, orientation, alternating arms.
+
 ## Next stages
-
-**4. Engine adapter**
-- Feed `observation()` trajectories (point path, real timestamps) into `barMetrics`.
-- Keep the joint angle for phases only.
-- Store old and new results as separate measurement versions.
-
-**5. Movement recognition**
-- Phase from `phaseAngle` + `concentricAngle`.
-- Eccentric-first and concentric-first starts.
-- Per-side counters for independent and alternating limbs.
-- Regression tests:
-  - a fast eccentric must not add a rep;
-  - an immediate start must count rep 1;
-  - an alternating curl must count each side.
 
 **6. Physical accuracy**
 - Plate-size prompt instead of the 45 cm default.

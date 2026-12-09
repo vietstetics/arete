@@ -449,6 +449,7 @@ import { demoLiftPose, demoPlan, DEMO_RANGE } from './features/standard/services
 import { createLandmarkRecorder, frameTiming, gzipJson, sha256Hex } from './features/validation/landmarks.js';
 import { recordProfile } from './features/velocity/services/trackingCoverage.js';
 import { createPointPath } from './features/velocity/services/pointPath.js';
+import { createPhaseTracker } from './features/velocity/services/phaseMachine.js';
 import { profileFor } from './features/velocity/services/trackingProfile.js';
 import { getPackage, savePackage, putBlob } from './features/validation/labStore.js';
 import { browserAlgorithmVersion } from './features/validation/version.js';
@@ -993,7 +994,7 @@ function bodyVel(cv) {
 /** When a rep's bar must have moved: a deadlift up to its lockout; squat and bench from the bottom back up. */
 const stillWindow = (r, end) => (EX.concentricFirst ? [r.topT - 1.5, r.topT + 0.3] : [r.topT, Math.max(end ?? r.topT + 2, r.topT + 0.5)]);
 // ?debug=1: the plate session's workings, for checking a set by hand (or from a test).
-if (new URLSearchParams(location.search).has('debug')) window.__plateDebug = () => ({ source: barSource, note: plateNote, quality: plateFinal && plateFinal.quality, reps: plateFinal && plateFinal.metrics && plateFinal.metrics.reps, trace: barTrace.map((q) => [+q.t.toFixed(3), Number.isFinite(q.y) ? +q.y.toFixed(4) : null]), poseReps: counter && counter.reps.map((r) => ({ n: r.n, result: r.result, topT: r.topT, vel: r.vel, point: r.point })) });
+if (new URLSearchParams(location.search).has('debug')) window.__plateDebug = () => ({ source: barSource, note: plateNote, quality: plateFinal && plateFinal.quality, reps: plateFinal && plateFinal.metrics && plateFinal.metrics.reps, trace: barTrace.map((q) => [+q.t.toFixed(3), Number.isFinite(q.y) ? +q.y.toFixed(4) : null]), poseReps: counter && counter.reps.map((r) => ({ n: r.n, result: r.result, topT: r.topT, vel: r.vel, point: r.point })), phase: typeof phaseTr !== 'undefined' && phaseTr ? phaseTr.summary() : null });
 /**
  * After the set: every frame again in 3D with what the whole set showed; the reps' numbers come from that.
  * Unclear reps get no speed. If this pass can't run, the live numbers stay, marked as estimates.
@@ -1313,7 +1314,7 @@ function resetSet() {
   if (detector) detector.reset();
   if (AUTO) candidates = Object.fromEntries(['squat', 'bench', 'deadlift'].map((k) => [k, createHeightTracker(k, { minVis: MIN_VIS })]));
   armT = NaN;
-  if (EX.lift) { liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }); liftTr = liftSess.tracker; barSide = null; pointPath = newPointPath(); }
+  if (EX.lift) { liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }); liftTr = liftSess.tracker; barSide = null; pointPath = newPointPath(); phaseTr = newPhaseTr(); }
   viewNote = ''; viewWarnDue = false;
   if (DIAG) DIAG.reset();
   counter = EX.lift ? liftSess : EX.pullup ? createReturnCounter(PULLUP_DEFAULTS) : EX.height ? createReturnCounter({ ...HEIGHT_DEFAULTS, invert: !!EX.concentricFirst }) : EX.row ? createRepCounter({ ...REACH_DEFAULTS, early: true }) : createRepCounter({ early: true });
@@ -1607,6 +1608,10 @@ let liftSess = EX.lift ? createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }) : 
 const POINT_PROFILE = PLAN_PROFILE ? profileFor(PLAN_PROFILE, { variant: PLAN_VARIANT, useDefault: true }) : null;
 const newPointPath = () => (POINT_PROFILE && POINT_PROFILE.tracking === 'pose' && EX.lift ? createPointPath(POINT_PROFILE) : null);
 let pointPath = newPointPath();
+// Stage 5: the profile's own phase machine (joint angle, lifting direction from the registry) as a cross-check
+// on the rep counter, saved with the set.
+const newPhaseTr = () => (POINT_PROFILE && POINT_PROFILE.tracking === 'pose' && EX.lift ? createPhaseTracker(POINT_PROFILE) : null);
+let phaseTr = newPhaseTr();
 // ?diag=1 (developers only, never shown otherwise): every frame of a lift set is recorded — on each side what
 // was read and why a reading wasn't used, the filtered path the speed comes from, how squarely the phone
 // saw the movement, the counter's phase, the standard and the scale — with every rep event, for export.
@@ -1684,6 +1689,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   if (chainDet && chainEnding) return;
   const out = liftSess.push(t, poses, worlds, vw, vh, lastHands);
   if (pointPath) pointPath.push(t, out.lm, out.world);
+  if (phaseTr && out.world) phaseTr.push(t, out.world, out.lm);
   if (DIAG) DIAG.record(t, out, { bodies: poses.length });
   liftTr = liftSess.tracker;
   if (chainDet && chainTick(t, poses.length > 0)) return;
@@ -2172,6 +2178,7 @@ function currentLiveRecord() {
   // Point-path speed (stage 4): a separate measurement of the registry point, never mixed into mcv.
   if (pointPath) {
     record.pointPath = { method: pointPath.method, anchor: pointPath.anchor, target: POINT_PROFILE.primary, quantity: POINT_PROFILE.quantity, scaled: !!pointPath.scale(heightCm), units: pointPath.scale(heightCm) ? 'm/s' : 'm/s at the pose model scale (no height)' };
+    if (phaseTr) { const ps = phaseTr.summary(); record.phaseCheck = { method: ps.method, repCount: ps.repCount, counted: ps.counted, counter: record.counted, agrees: ps.counted === record.counted, reps: ps.reps }; }
     (record.reps || []).forEach((row, i) => { const p = counter.reps[i]?.point; if (p) row.point = p.missing ? { missing: p.missing } : { mcv: +p.mcv.toFixed(3), peak: +p.peak.toFixed(3), path: +p.path.toFixed(3), disp: +p.disp.toFixed(3), dur: +p.dur.toFixed(3), n: p.n }; });
   }
   // The registry's target for this exercise (docs/exercise-tracking-registry.md) vs the point this set was
