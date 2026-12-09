@@ -162,6 +162,7 @@ import { buildSetRecord, saveSetRecord, listSetRecords, SETS_KEY } from './featu
 import { startClipRecorder, putClip } from './features/velocity/services/clipVault.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
 import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
+import { recordProfile } from './features/velocity/services/trackingCoverage.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -332,6 +333,8 @@ function endSet() {
       const rec = buildSetRecord({ rows, scaled: true, fps: result.fps, tracker: { source: 'machine', id: 'patch-live' }, quality: { flags: result.flags } }, { lift: 'machine', exercise: ex ? ex.name : exId(), exerciseId: exId(), lens: '1x' });
       // What the batch tool needs to recognise and re-run this set: the code, the taps and the full trace.
       rec.code = code;
+      // The registry's target for this exercise vs what this page measures (the weight stack / moving part).
+      rec.trackingProfile = recordProfile(ex ? ex.name : exId(), { measured: 'stack' });
       rec.observations = { kind: 'machine', cal: { p1: taps[0], p2: taps[1], distCm: saved[exId()]?.distCm ?? null, dir, w: frameW, h: frameH }, heights: encodeTrace(heightsFrom(track, cal)), fps: result.fps, source };
       saveSetRecord(localStorage, rec);
       const all = pruneTraces(listSetRecords(localStorage), 40);

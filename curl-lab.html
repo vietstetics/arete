@@ -447,6 +447,7 @@ import { createLiftSession } from './features/standard/services/liftSession.js';
 import { createLiftDiag, diagRep } from './features/standard/services/liftDiag.js';
 import { demoLiftPose, demoPlan, DEMO_RANGE } from './features/standard/services/liftDemo.js';
 import { createLandmarkRecorder, frameTiming, gzipJson, sha256Hex } from './features/validation/landmarks.js';
+import { recordProfile } from './features/velocity/services/trackingCoverage.js';
 import { getPackage, savePackage, putBlob } from './features/validation/labStore.js';
 import { browserAlgorithmVersion } from './features/validation/version.js';
 
@@ -2133,6 +2134,9 @@ function currentLiveRecord() {
     failureEndpoint:{verified:$('failure-verified').checked,type:$('failure-endpoint').value||null,at:Date.now()},
     tested1RM:{verified:$('tested-max').checked && record.counted===1,loadKg:setLoadKg,at:Date.now()},epleySupported:$('epley-supported').checked,synthetic:demo});
   record.massContext = 'External load only; body mass is excluded from power estimates';
+  // The registry's target for this exercise (docs/exercise-tracking-registry.md) vs the point this set was
+  // actually measured at, so calibration pairs are only compared like with like.
+  record.trackingProfile = recordProfile(exerciseName, { measured: barSource === 'plate' ? 'plate' : EX.height ? ({ squat: 'hipMid', bench: 'wrist', deadlift: 'wrist' })[EXK] : null });
   const rest = params.get('restSec');
   if (rest !== null && Number.isFinite(+rest) && +rest>=0) record.restSec=+rest;
   if (params.get('restMethod')) record.restMethod=params.get('restMethod');

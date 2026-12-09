@@ -39,6 +39,7 @@
     "validation:tune": "node scripts/validation/cli.mjs tune",
     "validation:freeze": "node scripts/validation/cli.mjs freeze",
     "validation:final": "node scripts/validation/cli.mjs final",
+    "validation:exercise-coverage": "node scripts/exercise-coverage.mjs",
     "test:validation": "node scripts/test-validation-sql.mjs && node scripts/test-validation-lab.mjs",
     "test:validation-browser": "node scripts/test-validation-browser.mjs"
   },
