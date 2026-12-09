@@ -20,7 +20,7 @@ let browser;
 try {
   browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const mode of ['curl', 'squat', 'bench', 'deadlift', 'auto&lift=squat', 'auto&lift=bench', 'auto&lift=deadlift', 'squat&quick=1', 'bench&quick=1', 'deadlift&quick=1', 'auto&lift=squat&quick=1', 'auto&lift=deadlift&quick=1', 'row', 'press', 'lateral', 'tbar', 'pullup', 'triceps', 'shoulderPress', 'pulldown', 'dip', 'fly', 'legExtension', 'legCurl', 'calfRaise', 'hipAbduction', 'hipAdduction', 'pullUp', 'hackSquat', 'backExtension', 'hipThrust', 'lateralWrist', 'pullUpShoulders', 'hackSquatShoulders', 'fly&profile=pec-deck&variant=pads&measured=wrist&speed=off&why=Pads+are+measured+at+the+forearm&exerciseName=Pec+Deck']) {
+  for (const mode of ['curl', 'squat', 'bench', 'deadlift', 'auto&lift=squat', 'auto&lift=bench', 'auto&lift=deadlift', 'squat&quick=1', 'bench&quick=1', 'deadlift&quick=1', 'auto&lift=squat&quick=1', 'auto&lift=deadlift&quick=1', 'row', 'press', 'lateral', 'tbar', 'pullup', 'triceps', 'shoulderPress', 'pulldown', 'dip', 'fly', 'legExtension', 'legCurl', 'calfRaise', 'hipAbduction', 'hipAdduction', 'pullUp', 'hackSquat', 'backExtension', 'hipThrust', 'lateralWrist', 'pullUpShoulders', 'hackSquatShoulders', 'curl&profile=hammer-curl&exerciseName=Hammer+Curl', 'fly&profile=pec-deck&variant=pads&measured=wrist&speed=off&why=Pads+are+measured+at+the+forearm&exerciseName=Pec+Deck']) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -45,6 +45,11 @@ try {
       summary: document.getElementById('verdict').textContent }));
     assert.equal(errors.length, 0, `${mode}: ${errors.join('; ')}`);
     assert.equal(result.counted, 5, `${mode}: ${JSON.stringify(result)}`);
+    if (mode.includes('profile=hammer-curl')) {
+      // Stage 4: each counted rep also carries the registry point's own path speed (the wrist round the shoulder).
+      const pts = result.reps.filter((r) => r.result === 'counted').map((r) => r.point);
+      assert.ok(pts.length >= 5 && pts.every((p) => p && p.mcv > 0), `${mode}: point-path speed missing ${JSON.stringify(pts)}`);
+    }
     if (mode.includes('speed=off')) {
       // Camera plan with speed off: reps counted, the reason shown, a way to change the variant.
       const intro = await page.$eval('#intro', (el) => el.innerHTML);

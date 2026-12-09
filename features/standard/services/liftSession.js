@@ -171,6 +171,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       // The lifter's landmarks, to draw. Measured by the hand (filmed close), no body is followed: the
       // biggest one in the picture is drawn.
       lm: lmc ? lmc.m.lm : chans.some((c) => c.tr.mode === 'hand') ? biggest(poses) : null,
+      world: lmc ? lmc.m.world || null : null,
       blocked: chans.some((c) => c.m.blocked), chans,
     };
   }

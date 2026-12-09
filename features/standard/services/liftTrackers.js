@@ -87,8 +87,9 @@ Object.assign(LIFTS, {
   // Hand-held lateral raise: the wrist's arc = the raise angle × the shoulder→wrist distance (arm lengths, so
   // a bent elbow shortens it), × the arm length (0.332 of height: upper arm + forearm).
   lateralRaiseWrist: { ...LIFTS.lateralRaise, name: 'Lateral raise (hands)', travel: (f) => meanOf(f.elevL * RAD * f.reachL, f.elevR * RAD * f.reachR), per: 1, unit: 0.332, end: 'wrist' },
-  // Pull-up measured at the shoulders: their height in the picture in torso lengths (shoulders must be in
-  // view for any reading anyway). The body rises as one, so reps match the hip version.
+  // Pull-up measured at the shoulders: their height in the picture in torso lengths (read even when the
+  // model scores them low at the picture's top edge: it still places them). The body rises as one, so reps
+  // match the hip version.
   pullUpShoulders: { ...LIFTS.pullUp, name: 'Pull-up (shoulders)', value: (f, s, ref = f.torso2d) => (-100 * f.shoulderYpx) / ref, end: 'shoulders' },
   // Hack / pendulum / shoulder-pad squat machines: reps from hip→ankle as before; speed from the shoulders'
   // travel away from the fixed feet (shoulder→ankle in leg lengths × leg length).
@@ -201,6 +202,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
   }
   const settle = (v, t, minRange = def.minRange) => { const u = unglitch(v, t, minRange); return Number.isFinite(u) ? euro.filter(u, t) : NaN; };
   let shown = null; // the lifter's landmarks this frame (left and right put right), for drawing
+  let shownWorld = null; // the same lifter's world landmarks (point-path speed: features/velocity/services/pointPath.js)
   const facings = [], palmHist = { L: [], R: [] }, palmRef = { L: preset?.palmRef?.L ?? null, R: preset?.palmRef?.R ?? null };
   const visOf = (f, s) => (def.limb === 'leg' ? f.legVis[s] : def.limb === 'hip' ? f.hipVis[s] : def.limb === 'body' ? f.hipsVis[s] : f.vis[s]);
   const spread = (xs) => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length > 5 ? v[Math.floor(v.length * 0.95)] - v[Math.floor(v.length * 0.05)] : 0; };
@@ -257,7 +259,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       const path = !r.ok ? NaN : mode === 'palm' ? -r.value / 100 : def.travel ? (Number.isFinite(tv) ? travelFilter(tv, t) : NaN) : -r.value * def.per;
       // switched: it had been following someone else (the lifter only showed who they are by lifting):
       // anything counted until now was that other person, so the count should start again.
-      return { ...r, path, switched, lm: shown, view: viewScore(def, r.f) };
+      return { ...r, path, switched, lm: shown, world: shownWorld, view: viewScore(def, r.f) };
     },
   };
   // Who is lifting: everyone in the picture is followed (by where they are), with this lift's value
@@ -450,7 +452,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       const list = (poses || []).map((lm, i) => ({ lm, w: (worlds || [])[i] || null }));
       const p = chooseLifter(t, list, vw, vh, hands);
       const f = p ? p.f : null;
-      shown = p ? p.lm : null;
+      shown = p ? p.lm : null; shownWorld = p ? p.w : null;
       if (!f) return { ok: false, value: NaN, f: null };
       // Someone between the lifter and the phone (bigger in the picture than the lifter, so nearer the
       // lens) overlapping them: the model guesses the hidden joints with full confidence, so these frames
