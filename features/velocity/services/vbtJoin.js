@@ -224,11 +224,92 @@ export function repRows(entry, record, exercise = '') {
       calibration: record ? record.calibration?.version || record.calibration?.method || record.source || '' : '',
       viewScore: a && a.cameraView ? a.cameraView.score : '', estimate: a ? !!(a.estimate || (a.cameraView && a.cameraView.ok === false)) : '',
       accepted: record ? !!record.quality?.accepted : '', rejected: a && a.velocity !== 'ok' ? a.why || 'no speed' : '',
+      // How far the rep's speed could be trusted when it was measured (measurementQuality.js), and the feed it came from.
+      quality: a?.measurementQuality?.class || '', fps: record ? record.timing?.fps ?? record.fps ?? '' : '', model: record?.timing?.model || '',
     });
   });
   return rows;
 }
-export const REP_COLUMNS = ['code', 'exercise', 'kg', 'session', 'split', 'rep', 'vitruve', 'arete', 'vitruveRom', 'areteRom', 'aretePeak', 'concentricS', 'angle', 'distance', 'height', 'side', 'lens', 'calibration', 'viewScore', 'estimate', 'accepted', 'rejected'];
+export const REP_COLUMNS = ['code', 'exercise', 'kg', 'session', 'split', 'rep', 'vitruve', 'arete', 'vitruveRom', 'areteRom', 'aretePeak', 'concentricS', 'angle', 'distance', 'height', 'side', 'lens', 'calibration', 'viewScore', 'estimate', 'accepted', 'rejected', 'quality', 'fps', 'model'];
+// ── Systematic errors (stage 8): what kind of error, and what it goes with ──
+// 97.5% point of Student's t (a close fit for df ≥ 3; 1.96 in the limit).
+const t975 = (df) => (df >= 1 ? 1.959964 + 2.37 / df + 2.8 / (df * df) : NaN);
+const SPEED_BANDS = [[0, 0.5, 'under 0.5 m/s'], [0.5, 0.8, '0.5–0.8 m/s'], [0.8, 1.1, '0.8–1.1 m/s'], [1.1, Infinity, 'over 1.1 m/s']];
+/** The factors a rep's error is split by (repRows' columns), with how each value is named. */
+export const ERROR_FACTORS = {
+  exercise: (r) => r.exercise || null,
+  angle: (r) => r.angle || null, distance: (r) => r.distance || null, height: (r) => r.height || null, side: (r) => r.side || null,
+  lens: (r) => r.lens || null, calibration: (r) => r.calibration || null, quality: (r) => r.quality || null, model: (r) => r.model || null,
+  fps: (r) => { const f = Number(r.fps); return f > 0 ? (f < 24 ? 'under 24 fps' : f < 50 ? '24–49 fps' : '50+ fps') : null; },
+  speed: (r) => { const v = Number(r.vitruve); const b = SPEED_BANDS.find(([lo, hi]) => v >= lo && v < hi); return v > 0 && b ? b[2] : null; },
+};
+
+/**
+ * What kind of error the paired reps show, and what it goes with. rows: repRows() rows (or { vitruve, arete } in
+ * m/s, with any of ERROR_FACTORS' columns, vitruveRom/areteRom for the distance/timing split). Diagnose on tuning
+ * sessions: the held-out sessions judge the result, never choose it.
+ *   fit: Arete = intercept + slope × Vitruve (least squares; the Vitruve taken as the reference), with 95% intervals.
+ *     A slope away from 1 is proportional error (a scale: plate size, height, lens field of view, camera distance);
+ *     an intercept away from 0 with the slope near 1 is a constant offset (where reps start and end).
+ *   split: of the % error, how much is distance (ROM) and how much timing (duration), when both ROMs are known.
+ *   factors: each factor's share of the variance of the % error (η²), its groups' bias and MAE in %, ranked.
+ *   findings: plain sentences, most important first. kind: 'proportional' | 'constant' | 'both' | 'bias' (a mean
+ *     error the fit can't attribute, often a narrow speed range) | 'none' | 'few'.
+ */
+export function diagnoseErrors(rows, { minPairs = 10, minGroup = 5 } = {}) {
+  const p = rows.map((r) => ({ ...r, vitruve: Number(r.vitruve), arete: Number(r.arete) })).filter((r) => r.vitruve > 0 && r.arete > 0);
+  const n = p.length;
+  if (n < minPairs) return { n, kind: 'few', fit: null, split: null, factors: [], findings: [`${n} paired reps: ${minPairs} are needed before errors can be told apart`] };
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const x = p.map((r) => r.vitruve), y = p.map((r) => r.arete), mx = avg(x), my = avg(y);
+  const sxx = x.reduce((a, v) => a + (v - mx) ** 2, 0), sxy = x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0);
+  const slope = sxx > 0 ? sxy / sxx : NaN, intercept = my - slope * mx;
+  const res = y.map((v, i) => v - (intercept + slope * x[i])), s2 = res.reduce((a, e) => a + e * e, 0) / Math.max(1, n - 2), t = t975(n - 2);
+  const seSlope = Math.sqrt(s2 / sxx), seInt = Math.sqrt(s2 * (1 / n + (mx * mx) / sxx));
+  const fit = { slope, slopeCi: [slope - t * seSlope, slope + t * seSlope], intercept, interceptCi: [intercept - t * seInt, intercept + t * seInt], residualSd: Math.sqrt(s2), speedRange: [Math.min(...x), Math.max(...x)] };
+  // Proportional only when the speeds span enough to tell a slope from an offset (0.25 m/s between the slowest and fastest).
+  const spread = fit.speedRange[1] - fit.speedRange[0] >= 0.25;
+  const proportional = spread && (fit.slopeCi[0] > 1 || fit.slopeCi[1] < 1) && Math.abs(slope - 1) >= 0.02;
+  const constant = (fit.interceptCi[0] > 0 || fit.interceptCi[1] < 0) && Math.abs(intercept) >= 0.01;
+  // The mean % error and its 95% interval: systematic even when the fit can't say which kind.
+  const pct = p.map((r) => (r.arete / r.vitruve - 1) * 100), mp = avg(pct);
+  const sdp = Math.sqrt(pct.reduce((a, v) => a + (v - mp) ** 2, 0) / Math.max(1, n - 1)), cip = t975(n - 1) * sdp / Math.sqrt(n);
+  const biased = Math.abs(mp) >= 1 && Math.abs(mp) > cip;
+  const kind = proportional && constant ? 'both' : proportional ? 'proportional' : constant ? 'constant' : biased ? 'bias' : 'none';
+  // Distance vs timing: ln(Arete/Vitruve) = ln(ROM ratio) − ln(duration ratio).
+  const roms = p.filter((r) => Number(r.vitruveRom) > 0 && Number(r.areteRom) > 0);
+  let split = null;
+  if (roms.length >= minGroup) {
+    const tot = avg(roms.map((r) => Math.log(r.arete / r.vitruve))), dist = avg(roms.map((r) => Math.log(Number(r.areteRom) / Number(r.vitruveRom))));
+    split = { n: roms.length, totalPct: (Math.exp(tot) - 1) * 100, distancePct: (Math.exp(dist) - 1) * 100, timingPct: (Math.exp(tot - dist) - 1) * 100 };
+  }
+  // Each factor's groups, and its share of the % error's variance (between-group sum of squares / total).
+  const sst = pct.reduce((a, v) => a + (v - mp) ** 2, 0);
+  const factors = [];
+  for (const [name, key] of Object.entries(ERROR_FACTORS)) {
+    const m = new Map();
+    p.forEach((r, i) => { const k = key(r); if (k == null || k === '') return; if (!m.has(k)) m.set(k, []); m.get(k).push(pct[i]); });
+    const groups = [...m].filter(([, v]) => v.length >= minGroup).map(([value, v]) => ({ value, n: v.length, biasPct: avg(v), maePct: avg(v.map(Math.abs)) }));
+    if (groups.length < 2) continue;
+    const used = groups.reduce((a, g) => a + g.n, 0);
+    const ssb = groups.reduce((a, g) => a + g.n * (g.biasPct - mp) ** 2, 0);
+    factors.push({ factor: name, eta2: sst > 0 ? ssb / sst : 0, covered: used / n, groups: groups.sort((a, b) => Math.abs(b.biasPct) - Math.abs(a.biasPct)) });
+  }
+  factors.sort((a, b) => b.eta2 - a.eta2);
+  const f1 = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`, f3 = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(3)}`;
+  const findings = [];
+  if (proportional) findings.push(`Proportional error: Arete reads ${f1((slope - 1) * 100)} per unit of speed (slope ${slope.toFixed(3)}, 95% ${fit.slopeCi[0].toFixed(3)}–${fit.slopeCi[1].toFixed(3)}): a scale problem (plate size, height, lens field of view, camera distance)`);
+  if (constant) findings.push(`Constant offset: ${f3(intercept)} m/s at every speed (95% ${f3(fit.interceptCi[0])} to ${f3(fit.interceptCi[1])}): where reps start and end (see the rule table)`);
+  if (kind === 'bias') findings.push(`Overall bias ${f1(mp)} (95% ±${cip.toFixed(1)}%): systematic, but ${spread ? 'neither clearly a scale error nor an offset' : `the speeds span only ${fit.speedRange[0].toFixed(2)}–${fit.speedRange[1].toFixed(2)} m/s, too little to tell a scale error from an offset: film lighter and heavier sets`}`);
+  if (split && Math.max(Math.abs(split.distancePct), Math.abs(split.timingPct)) >= 1) findings.push(Math.abs(split.distancePct) >= Math.abs(split.timingPct) ? `Most of the error is distance: ROM reads ${f1(split.distancePct)} (timing ${f1(split.timingPct)})` : `Most of the error is timing: durations make speed read ${f1(split.timingPct)} (distance ${f1(split.distancePct)})`);
+  for (const fx of factors.filter((q) => q.eta2 >= 0.1).slice(0, 3)) {
+    const g = fx.groups[0];
+    findings.push(`${fx.factor} explains ${Math.round(fx.eta2 * 100)}% of the error's spread: ${g.value} reads ${f1(g.biasPct)} (${g.n} reps)`);
+  }
+  if (!findings.length) findings.push('No systematic error stands out: what remains is rep-to-rep scatter');
+  return { n, kind, fit, biasPct: mp, biasCiPct: cip, split, factors, findings };
+}
+
 /** Rows → CSV text (quoted where needed). */
 export const toCsv = (rows, cols = REP_COLUMNS) => [cols.join(','), ...rows.map((r) => cols.map((c) => { const v = String(r[c] ?? ''); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(','))].join('\n') + '\n';
 

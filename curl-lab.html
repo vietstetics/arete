@@ -128,6 +128,16 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .vbt-res{margin-top:10px;padding:12px;border-radius:12px;background:var(--wash);font-size:13px;line-height:1.5;color:var(--ink2)}
 .vbt-res b{color:var(--ink)}
 .field input{width:100%;height:44px;border-radius:12px;border:0;background:var(--wash);padding:0 12px;font:inherit;font-size:16px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+/* The plate's size: the ruler for plate speed, confirmed once (a tap for the standard 45 cm) */
+.plate-size{border:0;margin:12px 0 0;padding:0}
+.plate-size legend{padding:0;margin-bottom:4px}
+.ps-row{display:flex;gap:8px;align-items:flex-end}
+.ps-b{flex:1;height:44px;border-radius:12px;border:2px solid transparent;background:var(--wash);font:inherit;font-size:16px;font-weight:700;color:var(--ink);cursor:pointer}
+.ps-b small{font-size:12px;font-weight:600;color:var(--ink2)}
+.ps-b[aria-pressed="true"]{border-color:var(--ink)}
+.ps-o{flex:1;display:flex;flex-direction:column;gap:4px}
+.ps-o input.on{box-shadow:inset 0 0 0 2px var(--ink)}
+.plate-size.need .ps-b,.plate-size.need input{box-shadow:inset 0 0 0 2px #E8A33A}
 .verdict{margin-top:12px;padding:14px;border-radius:16px;background:var(--wash)}
 .verdict b{display:block;font-size:18px;font-weight:800;letter-spacing:-.01em}
 .verdict p{font-size:13px;line-height:1.5;margin-top:4px;color:var(--ink)}
@@ -309,8 +319,14 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       </div>
       <label class="field">Equipment / setup ID<input id="equipment-in" type="text" maxlength="160" placeholder="Optional, e.g. home bench + straight bar"></label>
       <p class="hint">Use the same setup ID across sessions to build a personal profile. Different machines or exercise variations need separate IDs.</p>
-      <label class="field" id="diameter-field" hidden>Outer plate diameter (cm)<input id="diameter-in" type="number" inputmode="decimal" min="5" max="100" step="0.1" placeholder="45"></label>
-      <p class="hint" id="fields-hint">With a plate in view, bar speed is measured from the plate in m/s (a standard 45 cm plate unless you enter another size). Without one, your height turns camera movement into m/s. The weight lets you compare sets at the same load.</p>
+      <fieldset class="field plate-size" id="diameter-field" hidden>
+        <legend>Outer plate size on the bar</legend>
+        <div class="ps-row">
+          <button type="button" class="ps-b" id="plate-45" aria-pressed="false">45 cm <small>full-size</small></button>
+          <label class="ps-o"><span>Other (cm)</span><input id="diameter-in" type="number" inputmode="decimal" min="5" max="100" step="0.1" placeholder="e.g. 38"></label>
+        </div>
+      </fieldset>
+      <p class="hint" id="fields-hint">With a plate in view, bar speed is measured from the plate in m/s: its size is the ruler, so confirm it once (it’s remembered). Bumper and full-size iron plates are 45 cm; measure smaller plates across the outside edge. Without a plate, your height turns camera movement into m/s. The weight lets you compare sets at the same load.</p>
       <section class="guide" id="guide" aria-labelledby="guide-h"></section>
       <p class="hint">Gym clutter in the background is fine. Video is processed on your phone and never uploaded.</p>
       <div class="acts">
@@ -453,6 +469,9 @@ import { recordProfile } from './features/velocity/services/trackingCoverage.js'
 import { createPointPath } from './features/velocity/services/pointPath.js';
 import { createPhaseTracker } from './features/velocity/services/phaseMachine.js';
 import { profileFor } from './features/velocity/services/trackingProfile.js';
+import { createFrameStats } from './features/velocity/services/live/frameStats.js';
+import { repQuality, setQuality } from './features/velocity/services/measurementQuality.js';
+import { diagPoints, fallbackProfile, primaryConfidence, speedNow, DIAG_COLORS } from './features/velocity/services/diagOverlay.js';
 import { getPackage, savePackage, putBlob } from './features/validation/labStore.js';
 import { browserAlgorithmVersion } from './features/validation/version.js';
 
@@ -799,7 +818,11 @@ function renderGuide() {
 }
 
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+// The pose model: full by default; ?model=lite|heavy for benchmarking (developers: speed on the phone against
+// tracking quality). Saved with each set (record.timing.model) with the processor it ran on.
+const MODEL_NAME = (() => { const m = new URLSearchParams(location.search).get('model'); return m === 'lite' || m === 'heavy' ? m : 'full'; })();
+const MODEL = `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${MODEL_NAME}/float16/1/pose_landmarker_${MODEL_NAME}.task`;
+let modelDelegate = null; // 'GPU' or 'CPU', once loaded
 let LAST_KEY = EXK === 'curl' ? 'arete_curl_lab_last' : `arete_${EXK}_lab_last`;
 const BODY = [[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]];
 const MIN_VIS = 0.55;      // joints below this are treated as unseen
@@ -849,8 +872,12 @@ let audio = null, wakeLock = null, current = NaN;
 // measured from it; metresPerUnit() turns that into m/s from your height.
 const HEIGHT_KEY = 'arete_lab_height_cm', KG_KEY = `arete_${EXK}_lab_kg`, HIST_KEY = `arete_${EXK}_lab_history`;
 let barTrace = [], pendingVel = null;
-let diameterCm = null, setLoadKg = null, liveRecordId = null, liveRecordAt = Date.now(), savedTypedRir, sourceURL = null, starting = false, startGeneration = 0;
+let diameterCm = null, diameterConfirmed = false, setLoadKg = null, liveRecordId = null, liveRecordAt = Date.now(), savedTypedRir, sourceURL = null, starting = false, startGeneration = 0;
 const frameClock = createFrameClock();
+// Frame timing of the set (live/frameStats.js): frames analysed per second, dropped and refused frames, the pose
+// model's time per frame and how far the analysis ran behind the camera. Saved with the set (record.timing).
+const fstats = createFrameStats();
+let lastInferMs = null, lastLagMs = null, captureAt = null;
 const workoutContext = parseWorkoutContext(location.search);
 // Chain mode: the camera stays on for every set of the exercise (features/velocity/services/setChain.js).
 const CHAIN_ID = (() => { const c = new URLSearchParams(location.search).get('chain'); return workoutContext && c && /^[\w-]{1,200}$/.test(c) ? c : null; })();
@@ -868,6 +895,10 @@ let chainRestAt = NaN, chainRestSec = null, chainEndedAt = null, chainEnding = f
 // faces, the camera's focal length) for the numbers that are kept. Without
 // a plate in view, speed falls back to the body — an estimate, and labelled.
 const PLATE_ON = (AUTO || !!EX.height) && requestedSource !== 'hand' && !/dumbbell|goblet/i.test(requestedName);
+const PLATE_ASK = PLATE_ON && (!PLAN_MEASURED || PLAN_MEASURED === 'plate'); // a plate is expected: its size is asked for
+const PLATE_KEY = 'arete_plate_cm';
+// diameterCm: the plate's confirmed outer size; until it's confirmed the plate isn't used (plateSizeMissing).
+{ try { const s = JSON.parse(localStorage.getItem(PLATE_KEY) || 'null'); if (s && s.cm >= 5 && s.cm <= 100) { diameterCm = s.cm; diameterConfirmed = true; } } catch {} }
 let plateSess = null, grabber = null, motion = null, motionAsk = null, plateRes = null, plateFrame = 0, barSource = 'pose', plateFinal = null, plateNote = '';
 let viewNote = '', viewWarnDue = false; // a lift seen from the wrong side for its speed (measureRep): said once a set
 let plateOkT = -Infinity, plateRecent = [], platePrior = null, armMs = 0, armT = NaN, plateBroke = false, plateMoved = false, plateInvalid = false;
@@ -999,6 +1030,8 @@ function bodyVel(cv) {
 /** When a rep's bar must have moved: a deadlift up to its lockout; squat and bench from the bottom back up. */
 const stillWindow = (r, end) => (EX.concentricFirst ? [r.topT - 1.5, r.topT + 0.3] : [r.topT, Math.max(end ?? r.topT + 2, r.topT + 0.5)]);
 // ?debug=1: the plate session's workings, for checking a set by hand (or from a test).
+// ?debug (tests): the set record as it would be saved, built on demand.
+if (new URLSearchParams(location.search).has('debug')) window.__setRecord = () => (counter?.reps.length ? currentLiveRecord() : null);
 if (new URLSearchParams(location.search).has('debug')) window.__plateDebug = () => ({ source: barSource, note: plateNote, quality: plateFinal && plateFinal.quality, reps: plateFinal && plateFinal.metrics && plateFinal.metrics.reps, trace: barTrace.map((q) => [+q.t.toFixed(3), Number.isFinite(q.y) ? +q.y.toFixed(4) : null]), poseReps: counter && counter.reps.map((r) => ({ n: r.n, result: r.result, topT: r.topT, vel: r.vel, point: r.point })), phase: typeof phaseTr !== 'undefined' && phaseTr ? phaseTr.summary() : null });
 /**
  * After the set: every frame again in 3D with what the whole set showed; the reps' numbers come from that.
@@ -1309,6 +1342,7 @@ function show(view) {
   $('bigc').hidden = !EX.pullup || view === 'pre';
 }
 function resetSet() {
+  fstats.reset(); diagTrail = { plate: [], raw: [], filt: [] }; diagFx = medianEuro(); diagFy = medianEuro();
   liveRecordId = null;
   liveRecordAt = Date.now(); savedTypedRir = undefined;
   setLoadKg = kg;
@@ -1357,8 +1391,8 @@ async function loadTracker() {
   const { PoseLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
   const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
   const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
-  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); }
-  catch { landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); }
+  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); modelDelegate = 'GPU'; }
+  catch { landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); modelDelegate = 'CPU'; }
   // Pushes and pulls filmed from in front are read from the hands' size: the hand model too (only for
   // those lifts, and only until the camera angle says it isn't needed). Never blocks the set if it fails.
   if (EX.lift && (LIFTS[EX.lift].depth || LIFTS[EX.lift].handPath) && !handLandmarker) {
@@ -1467,13 +1501,13 @@ const RVFC = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallba
 // source's own clock; a frame that doesn't move it on (a repeat) is skipped.
 let lastTs = -1, tsShift = 0, setLastMs = -Infinity, rvfcId = 0;
 function processFrame(tMs) {
-  if (!(tMs > setLastMs)) return;
+  if (!(tMs > setLastMs)) { fstats.refuse(); return; }
   setLastMs = tMs;
   if (tMs + tsShift <= lastTs) tsShift = lastTs + 1 - tMs;
   lastTs = tMs + tsShift;
   let res;
   const inferT0 = performance.now();
-  try { res = landmarker.detectForVideo(video, lastTs); if (LAB) LAB.inferMs = performance.now() - inferT0; }
+  try { res = landmarker.detectForVideo(video, lastTs); lastInferMs = performance.now() - inferT0; if (LAB) LAB.inferMs = lastInferMs; }
   catch (e) { endSet(); setStatus('Tracking stopped. Your completed reps were kept. Try again with better light or another video.', 'warn'); return; }
   lastHands = null;
   if (handLandmarker && liftSess && liftSess.needsHands) {
@@ -1486,6 +1520,7 @@ function processFrame(tMs) {
     try { plateStep(tMs / 1000, res.landmarks || []); }
     catch (err) { console.error('plate tracking stopped:', err); plateSess = null; plateRes = null; if (barSource === 'plate') plateBroke = true; showSource(); }
   }
+  lastLagMs = captureAt !== null ? performance.now() - captureAt : null; captureAt = null; // camera: capture → analysed
   frame(res.landmarks || [], tMs / 1000, video.videoWidth, video.videoHeight, res.worldLandmarks || []);
 }
 function stopFrames() { if (rvfcId && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(rvfcId); rvfcId = 0; }
@@ -1495,7 +1530,9 @@ function onVideoFrame(now, md) {
   rvfcId = video.requestVideoFrameCallback(onVideoFrame);
   if (!landmarker) return;
   const t = frameClock.time(md.mediaTime, now, { file: source === 'file', captureTime: md.captureTime });
-  if (t !== null) processFrame(t);
+  if (t === null) { fstats.refuse(); return; }
+  captureAt = source === 'camera' ? (md.captureTime > 0 ? md.captureTime : now) : null;
+  processFrame(t);
 }
 function loop() {
   raf = requestAnimationFrame(loop);
@@ -1504,7 +1541,9 @@ function loop() {
   if (video.currentTime === lastVideoT) return;
   lastVideoT = video.currentTime;
   const t = frameClock.time(video.currentTime, performance.now(), { file: source === 'file' });
-  if (t !== null) processFrame(t);
+  if (t === null) { fstats.refuse(); return; }
+  captureAt = null;
+  processFrame(t);
 }
 
 // ── One frame of pose data ───────────────────────────────
@@ -1512,6 +1551,7 @@ let curT = 0; // time of the frame being processed (rep timing for the coach vie
 function frame(poses, t, vw, vh, worlds = []) {
   curT = t;
   if (phase === 'idle' || phase === 'done') return;
+  fstats.frame(t, { inferMs: lastInferMs, lagMs: lastLagMs }); lastInferMs = null; lastLagMs = null;
   if (LAB) LAB.rec.record(t, poses, worlds, lastHands, { inferMs: LAB.inferMs, vw, vh });
   // Lifts: every frame, with every body in it, goes to the lift session, which keeps to the lifter by
   // itself. (Choosing one body here first dropped the lifter's frames whenever they moved more than a
@@ -1632,32 +1672,118 @@ function exportDiag() {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 if (DIAG) { window.__liftDiag = { diag: DIAG, export: exportDiag }; $('diag-btn').hidden = false; $('diag-btn').onclick = exportDiag; }
-// ?diag, live: what the rep counter is doing on each side, four times a second — the exercise and the
-// point it follows, each side's lifecycle state (with the direction it implies), the concentric's cycle
-// number, armed or locked, whether its rep was given, where the concentric began and how far it got, the
-// range now against the standard's, the line it rearms at, its last changes of state and every decision
-// (counted, short, unclear, ignored, merged, refused) with its time and reason. Reads only.
-const DIAG_LIVE = DIAG ? $('diag-live') : null;
+// ?diag (developers only, never shown otherwise): the live panel and the colour overlay (VBT 2.0 brief §25).
+// The panel, four times a second: the exercise, its ID and registry profile, the tracking mode, the point measured
+// and the side; the phase, the measure now (joint angle or height), the physical scale and how it was calibrated,
+// the speed now, the reps and the standard's range; frames analysed per second, the pose model's time, how far
+// behind the camera, dropped and refused frames, how sure the tracker is of the measured point, the last reason
+// something wasn't used. Lift sessions add each side's rep lifecycle: its state (and the direction it implies),
+// the concentric's cycle number, armed or locked, whether its rep was given, where the concentric began and how
+// far it got, the range against the standard's, the line it rearms at, its last changes of state and every
+// decision (counted, short, unclear, ignored, merged, refused) with its time and reason. Reads only.
+const DIAG_ON = new URLSearchParams(location.search).has('diag');
+const DIAG_TRAJ = DIAG_ON && new URLSearchParams(location.search).get('traj') === '1';
+const DIAG_LIVE = DIAG_ON ? $('diag-live') : null;
 let diagShownAt = -Infinity;
-function renderDiagLive(t) {
-  if (!DIAG_LIVE || !liftSess || !(t - diagShownAt >= 0.25)) return;
-  diagShownAt = t;
-  const d = liftSess.diagnostics(), def = liftSess.tracker && liftSess.tracker.def;
-  const f = (v, k = 1) => (Number.isFinite(v) ? v.toFixed(k) : '–');
-  const dir = (st) => (st === 'concentric' ? '+1 lifting' : st === 'eccentric' ? '−1 lowering' : ' 0 still');
-  const target = POINT_PROFILE ? `${POINT_PROFILE.primary}${POINT_PROFILE.quantity ? ` · ${POINT_PROFILE.quantity}` : ''}` : def ? `${def.end} (${EX.measure || def.action})` : '–';
-  const out = [`${EX.name || EX.lift} · target ${target} · counted ${d.counted} · t ${f(t, 2)} s`];
-  for (const s of d.sides) {
-    const rom = Number.isFinite(s.start) && Number.isFinite(s.value) ? s.start - s.value : NaN;
-    out.push(`${s.side || 'both'}  ${String(s.state).padEnd(10)} ${dir(s.state)}  cycle ${s.cycle}  ${s.locked ? 'LOCKED' : s.armed ? 'armed' : 'not armed'}  rep given ${s.emitted ? 'yes' : 'no'}`);
-    out.push(`    now ${f(s.value)}  began ${f(s.start)}  furthest ${f(s.finish)}  ROM ${f(rom)} of ${f(s.rom)}${Number.isFinite(s.progress) ? ` (${Math.round(100 * s.progress)}%)` : ''}  rearms at ${f(s.rearmAt)}`);
-    for (const x of s.transitions.slice(-3)) out.push(`    ${f(x.t, 2)} s  ${x.from} → ${x.to}  (cycle ${x.cycle}) ${x.why || ''}`);
-    for (const x of s.decisions.slice(-2)) out.push(`    ${f(x.t, 2)} s  ${x.kind}: ${x.reason}`);
+// The overlay's profile: the camera plan's, else the registry's for this exercise, else the lift tracker's own end.
+let diagProf = { key: undefined, p: null };
+function diagProfile() {
+  if (diagProf.key === EXK) return diagProf.p;
+  const p = POINT_PROFILE || profileFor(diagName(), { variant: PLAN_VARIANT, useDefault: true }) || (EX.lift ? fallbackProfile(LIFTS[EX.lift]) : null);
+  diagProf = { key: EXK, p };
+  return p;
+}
+const diagName = () => requestedName || (DEFAULT_NAMES[EXK] || [EX.name || EXK])[0];
+function diagReject() {
+  if (liftSess) {
+    const x = liftSess.diagnostics().decisions.filter((q) => q.kind !== 'counted' && q.kind !== 'merged').pop(); // merged: both sides, one rep
+    if (x) return `${x.kind}: ${x.reason}`;
   }
-  for (const x of d.decisions.slice(-4)) out.push(`${f(x.t, 2)} s  ${x.kind}: ${x.reason}`);
+  const r = counter && counter.reps.filter((q) => q.result !== 'counted').pop();
+  if (r) return `rep ${r.n} ${r.result}${r.why ? ': ' + r.why : ''}`;
+  return plateNote || viewNote || 'none';
+}
+function renderDiagLive(t) {
+  if (!DIAG_LIVE || !(t - diagShownAt >= 0.25)) return;
+  diagShownAt = t;
+  const f = (v, k = 1) => (Number.isFinite(v) ? v.toFixed(k) : '–');
+  const fmt = (v) => (Number.isFinite(v) ? (typeof EX.fmt === 'function' ? EX.fmt(v) : f(v, 2)) : '–');
+  const prof = diagProfile(), name = diagName(), k = mpu(), scaled = Number.isFinite(k);
+  const plate = barSource === 'plate';
+  const cal = plate ? `plate ${diameterCm || 45} cm (${diameterConfirmed ? 'confirmed' : 'assumed'})` : heightCm ? `height ${heightCm} cm (body proportions)` : 'none: relative speed';
+  const mode = plate ? 'plate 3D' : liftTr?.mode ? `pose · ${liftTr.mode}` : PLATE_ON ? 'pose (no plate yet)' : 'pose';
+  const target = prof ? `${prof.primaryLabel || prof.primary}${prof.quantity ? ` · ${prof.quantity}` : ''}` : liftSess?.tracker?.def ? `${liftSess.tracker.def.end}` : '–';
+  const sideNow = liftSess ? barSide || '–' : side || '–';
+  const st = counter && counter.standard, v = speedNow(barTrace, { secs: 0.2, scale: scaled ? k : 1 });
+  const r = fstats.recent(2), conf = plate ? (plateRes ? (plateRes.ok ? 'plate followed' : 'plate lost this frame') : 'plate not found')
+    : prof?.primary === 'plate' ? 'no plate in use: body estimate' : f(primaryConfidence(diagPts), 2);
+  const counted = counter ? counter.reps.filter((q) => q.result === 'counted').length : liftSess ? liftSess.diagnostics().counted : 0;
+  const out = [
+    `${name} · id ${canonicalExerciseId(name) || '–'} · profile ${prof?.profileKey || (prof?.fallback ? 'lift default (not in the registry)' : 'none')} · mode ${prof?.mode || '–'} · tracking ${mode}`,
+    `target ${target} · side ${sideNow} · phase ${phase} · now ${fmt(current)} · reps ${counted}${st ? ` · standard ${fmt(st.start)} → ${fmt(st.finish)}` : ''}`,
+    `scale ${scaled ? `${f(k, 4)} m/unit` : 'none'} · calibration ${cal} · speed now ${f(v, 2)} ${scaled ? 'm/s' : 'units/s'}`,
+    `${f(r.fps, 0)} fps · model ${MODEL_NAME}${modelDelegate ? ` (${modelDelegate})` : ''} ${f(r.inferMs, 0)} ms · lag ${f(r.lagMs, 0)} ms · longest gap ${f(r.maxGap, 2)} s · refused ${r.refused} · confidence ${conf}`,
+    `last not used: ${diagReject()}`,
+    `● green measured  ● blue movement  ● orange reference  ● red missing${DIAG_TRAJ ? '  · paths: thin raw, thick filtered' : ''}`,
+  ];
+  if (liftSess) {
+    const d = liftSess.diagnostics();
+    const dir = (s) => (s === 'concentric' ? '+1 lifting' : s === 'eccentric' ? '−1 lowering' : ' 0 still');
+    for (const s of d.sides) {
+      const rom = Number.isFinite(s.start) && Number.isFinite(s.value) ? s.start - s.value : NaN;
+      out.push(`${s.side || 'both'}  ${String(s.state).padEnd(10)} ${dir(s.state)}  cycle ${s.cycle}  ${s.locked ? 'LOCKED' : s.armed ? 'armed' : 'not armed'}  rep given ${s.emitted ? 'yes' : 'no'}`);
+      out.push(`    now ${f(s.value)}  began ${f(s.start)}  furthest ${f(s.finish)}  ROM ${f(rom)} of ${f(s.rom)}${Number.isFinite(s.progress) ? ` (${Math.round(100 * s.progress)}%)` : ''}  rearms at ${f(s.rearmAt)}`);
+      for (const x of s.transitions.slice(-3)) out.push(`    ${f(x.t, 2)} s  ${x.from} → ${x.to}  (cycle ${x.cycle}) ${x.why || ''}`);
+      for (const x of s.decisions.slice(-2)) out.push(`    ${f(x.t, 2)} s  ${x.kind}: ${x.reason}`);
+    }
+    for (const x of d.decisions.slice(-4)) out.push(`${f(x.t, 2)} s  ${x.kind}: ${x.reason}`);
+  }
   DIAG_LIVE.textContent = out.join(String.fromCharCode(10));
 }
 if (DIAG_LIVE) DIAG_LIVE.hidden = false;
+// The colour overlay: the profile's points on the body, the plate's centre and path, and with &traj=1 the measured
+// point's raw and filtered paths (the last 3 s). window.__diagDrawn says what the last frame drew (tests).
+let diagTrail = { plate: [], raw: [], filt: [] }, diagFx = medianEuro(), diagFy = medianEuro(), diagPts = [];
+function drawDiag(d, vw, vh) {
+  if (!vw) return;
+  const { cw, ch, dpr } = fit();
+  const sc = Math.max(cw / vw, ch / vh), ox = (cw - vw * sc) / 2, oy = (ch - vh * sc) / 2;
+  const mirror = source === 'camera' && facing === 'user' && !demo;
+  const m = (x, y) => ({ x: mirror ? cw - (x * sc + ox) : x * sc + ox, y: y * sc + oy });
+  const t = curT, prof = diagProfile();
+  diagPts = d && d.p && prof ? diagPoints(prof, d.p, { minVis: MIN_VIS }) : [];
+  const keep = (a) => { while (a.length && t - a[0].t > 3) a.shift(); };
+  const path = (a, color, w) => { if (a.length < 2) return; ctx.strokeStyle = color; ctx.lineWidth = w * dpr; ctx.beginPath(); a.forEach((q, i) => { const P = m(q.x, q.y); i ? ctx.lineTo(P.x, P.y) : ctx.moveTo(P.x, P.y); }); ctx.stroke(); };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // The plate (squat, bench, deadlift): its centre and path, green while the speed comes from it, red when lost.
+  const e = plateRes && plateRes.e;
+  if (e) { diagTrail.plate.push({ t, x: e.cx, y: e.cy }); keep(diagTrail.plate); }
+  if (diagTrail.plate.length) {
+    path(diagTrail.plate, 'rgba(52,199,89,.75)', 3);
+    const last = diagTrail.plate[diagTrail.plate.length - 1], P = m(last.x, last.y), ok = !!(plateRes && plateRes.ok) && t - last.t < 0.2;
+    ctx.fillStyle = ok ? DIAG_COLORS.primary : DIAG_COLORS.missing; ctx.beginPath(); ctx.arc(P.x, P.y, 8 * dpr, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * dpr; ctx.stroke();
+  }
+  // The measured point's path (one side when one side is lifting; the midpoint of both otherwise).
+  if (DIAG_TRAJ) {
+    const oneSide = barSide && diagPts.some((q) => q.role === 'primary' && q.side === barSide);
+    const prim = diagPts.filter((q) => q.role === 'primary' && q.ok && (!oneSide || q.side === barSide));
+    if (prim.length) {
+      const x = (prim.reduce((a, q) => a + q.x, 0) / prim.length) * vw, y = (prim.reduce((a, q) => a + q.y, 0) / prim.length) * vh;
+      diagTrail.raw.push({ t, x, y }); diagTrail.filt.push({ t, x: diagFx.filter(x, t), y: diagFy.filter(y, t) });
+    }
+    keep(diagTrail.raw); keep(diagTrail.filt);
+    path(diagTrail.raw, 'rgba(255,255,255,.55)', 1.5); path(diagTrail.filt, DIAG_COLORS.primary, 4);
+  }
+  for (const q of diagPts) {
+    if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+    const P = m(q.x * vw, q.y * vh), big = q.role === 'primary';
+    ctx.fillStyle = q.color; ctx.beginPath(); ctx.arc(P.x, P.y, (big ? 8 : 5) * dpr, 0, Math.PI * 2); ctx.fill();
+    if (big || !q.ok) { ctx.strokeStyle = q.ok ? '#fff' : DIAG_COLORS.missing; ctx.lineWidth = 2 * dpr; ctx.stroke(); }
+  }
+  window.__diagDrawn = { t, profile: prof ? prof.profileKey || (prof.fallback ? 'fallback' : null) : null, primary: prof ? prof.primary : null,
+    points: diagPts.map((q) => ({ id: q.id, role: q.role, ok: q.ok, color: q.color })), plate: !!e, plateTrail: diagTrail.plate.length, raw: diagTrail.raw.length, filtered: diagTrail.filt.length };
+}
 
 // ── Validation Lab recording (?lab=<session id>, opened from validation-lab.html) ──
 // Keeps every pose frame on the video's clock, the original video and (plate lifts) the full bar trace, and
@@ -1678,13 +1804,23 @@ async function labFinish() {
   const off = LAB.rec.offset, k = mpu(), metres = Number.isFinite(k);
   const reps = counter ? counter.reps.slice().sort((a, b) => a.topT - b.topT) : [];
   const vt = (t) => (Number.isFinite(t) ? Math.round((t - off) * 1e4) / 1e4 : null);
+  // How far each rep's speed can be trusted (measurementQuality.js): a rejected or unsupported speed says why.
+  const ftiming = fstats.summary();
+  const tp = trackingProfileNow();
+  const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: tp ? tp.matches !== false : true, scaled: metres, source: barSource === 'plate' ? 'plate' : 'body', timing: ftiming,
+    calibration: { status: barSource === 'plate' ? (diameterConfirmed ? 'confirmed' : 'assumed') : heightCm ? 'assumed' : 'missing',
+      note: barSource === 'plate' ? (diameterConfirmed ? null : 'plate size not confirmed: a 45 cm plate assumed') : 'scaled from your height through average body proportions' },
+    plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke };
   const live = reps.map((r, i) => {
     const v = r.vel || null, next = reps[i + 1];
     const cs = v ? v.start ?? v.tStart : null, ce = v ? v.end ?? v.tEnd : null;
+    const quality = repQuality({ result: r.result, hasSpeed: !!v, mps: v && metres ? v.mv * k : null, cameraView: v?.view,
+      gap: Number.isFinite(cs) && Number.isFinite(ce) && ce > cs ? fstats.maxGapIn(cs, ce) : null, estimate: !!v?.estimate, why: r.why }, qctx);
+    const refused = quality.reasons.find((x) => x.level === 'rejected' || x.level === 'unsupported');
     const before = Number.isFinite(r.liftT) && r.liftT - r.startT > 0.1;   // lowered first (squat, bench)
     const es = before ? r.startT : r.topT, ee = before ? r.liftT : next ? next.startT : null;
     return { id: crypto.randomUUID(), rep_index: i, side: r.both ? 'both' : r.side === 'L' ? 'left' : r.side === 'R' ? 'right' : null,
-      classification: r.result === 'counted' ? 'counted' : r.result === 'unclear' ? 'unclear' : 'short', rejection_reason: v ? null : 'no speed measured',
+      classification: r.result === 'counted' ? 'counted' : r.result === 'unclear' ? 'unclear' : 'short', rejection_reason: refused ? refused.why : null, quality,
       con_start: vt(cs ?? r.liftT ?? r.startT), con_end: vt(ce ?? r.topT), ecc_start: vt(es), ecc_end: vt(ee),
       mcv: v && metres ? v.mv * k : v ? v.mv : null, pcv: v && Number.isFinite(v.pv) ? v.pv * (metres ? k : 1) : null,
       rom_m: v && metres ? (v.range ?? v.dist) * k : null, con_dur: v ? v.dur ?? v.T ?? null : null, ecc_dur: Number.isFinite(es) && Number.isFinite(ee) ? ee - es : null,
@@ -1704,9 +1840,10 @@ async function labFinish() {
   let commit = null; try { commit = (await (await fetch('/__dev/lab-info', { cache: 'no-store' })).json()).commit || null; } catch {}
   const s = pkg.session || {};
   pkg.session = { ...s, fps_effective: timing.fps ? Math.round(timing.fps * 100) / 100 : null, frames: timing.frames, dropped_frames: timing.dropped, duplicate_frames: timing.duplicates,
-    camera: { ...(s.camera || {}), lens: source === 'camera' ? lensUsed : s.camera?.lens ?? null, source, settings: LAB.camera },
-    calibration: { ...(s.calibration || {}), method: barSource === 'plate' ? 'plate-diameter' : 'height-proportions', heightCm: heightCm || null, metresPerUnit: metres ? k : null, plateDiameterCm: barSource === 'plate' ? diameterCm || 45 : null, trackerMode: liftTr?.mode || null, inferMs: timing.inferMs },
-    device: { userAgent: navigator.userAgent, platform: navigator.userAgentData?.platform || navigator.platform || null, screen: [screen.width, screen.height], dpr: devicePixelRatio },
+    camera: { ...(s.camera || {}), lens: source === 'camera' ? lensUsed : s.camera?.lens ?? null, source, settings: LAB.camera, timing: ftiming },
+    calibration: { ...(s.calibration || {}), method: barSource === 'plate' ? 'plate-diameter' : 'height-proportions', heightCm: heightCm || null, metresPerUnit: metres ? k : null, plateDiameterCm: barSource === 'plate' ? diameterCm || 45 : null, plateDiameterConfirmed: barSource === 'plate' ? diameterConfirmed : null, status: barSource === 'plate' ? (diameterConfirmed ? 'confirmed' : 'assumed') : heightCm ? 'assumed' : 'missing', trackerMode: liftTr?.mode || null, inferMs: timing.inferMs, plateCamera: barSource === 'plate' ? plateCamera() : null,
+      measurementQuality: setQuality(live.map((x, i) => ({ result: reps[i].result, quality: x.quality })), qctx) },
+    device: { userAgent: navigator.userAgent, platform: navigator.userAgentData?.platform || navigator.platform || null, screen: [screen.width, screen.height], dpr: devicePixelRatio, poseModel: MODEL_NAME, delegate: modelDelegate },
     algorithm_version: LAB.version, git_commit: commit, app_version: `${window.Capacitor?.isNativePlatform?.() ? 'app' : 'web'}@${commit ? commit.slice(0, 7) : 'unknown'}`,
     recorded_at: new Date(liveRecordAt || Date.now()).toISOString(), status: 'recorded', failure_reason: reps.length ? null : 'ARETE found no reps' };
   Object.assign(pkg, { live, files, sent: {}, recordedAt: Date.now(), viewNote: viewNote || null });
@@ -1722,7 +1859,6 @@ function liftFrame(poses, t, vw, vh, worlds) {
   if (pointPath) pointPath.push(t, out.lm, out.world);
   if (phaseTr && out.world) phaseTr.push(t, out.world, out.lm);
   if (DIAG) DIAG.record(t, out, { bodies: poses.length });
-  if (DIAG_LIVE) renderDiagLive(t);
   liftTr = liftSess.tracker;
   if (chainDet && chainTick(t, poses.length > 0)) return;
   const ok = out.ok;
@@ -2010,7 +2146,12 @@ function fit() {
   }
   return { cw: canvas.width, ch: canvas.height, dpr };
 }
+// One frame's drawing: the scene lifters see, then (?diag) the developer overlay and panel on top.
 function draw(d, vw, vh) {
+  drawScene(d, vw, vh);
+  if (DIAG_ON) { drawDiag(d, vw, vh); renderDiagLive(curT); }
+}
+function drawScene(d, vw, vh) {
   const { cw, ch, dpr } = fit();
   ctx.clearRect(0, 0, cw, ch);
   if (!d || !vw) return;
@@ -2177,16 +2318,28 @@ function drawPullup(d, lm, sc, oy, cw, dpr) {
 }
 
 // ── Summary ──────────────────────────────────────────────
+// The camera geometry the plate tracker worked out for this set (stage 6): the lens's assumed field of view, the
+// focal length's refinement, how far off the plate's axis the phone stood, the bar's tilt, how clear the rim was
+// and how much of the set the plate was lost. Saved so a scale error can be traced to the camera (stage 8).
+function plateCamera() {
+  const q = plateFinal?.quality, r = (v, k = 3) => (Number.isFinite(v) ? Math.round(v * 10 ** k) / 10 ** k : null);
+  return { lens: source === 'camera' ? lensUsed : '1x', hfovDeg: hfovFor(source === 'camera' ? lensUsed : '1x'), focalScale: r(q?.focalScale), offAxisDeg: r(q?.offAxisDeg, 1),
+    tiltDeg: r(q?.tiltDeg, 1), spreadDeg: r(q?.spreadDeg, 1), rimFit: r(q?.rimFit), lostShare: r(q?.lost), upFrom: q?.upFrom || null };
+}
+// The registry's target for the exercise against the point this set was actually measured at (the plate, or the body
+// when no plate was followed): set records and Validation Lab packages alike.
+const trackingProfileNow = (exerciseName = diagName()) => recordProfile(exerciseName, { variant: PLAN_VARIANT, measured: barSource === 'plate' ? 'plate' : EX.height ? ({ squat: 'hipMid', bench: 'wrist', deadlift: 'wrist' })[EXK] : PLAN_MEASURED });
+// The exercise each page mode records when it wasn't opened with a name (the registry knows these names).
+const DEFAULT_NAMES = { curl: ['Dumbbell Curl', 'Dumbbell'], squat: ['Back Squat', 'Barbell'], bench: ['Bench Press', 'Barbell'], lateral: ['Lateral Raise', 'Dumbbell'], deadlift: ['Deadlift', 'Barbell'], auto: ['Barbell lift', 'Barbell'], row: ['T-bar Row', 'T-bar'], press: ['Chest Press', 'Machine'], tbar: ['T-bar Row', 'T-bar'], pullup: ['Pull-up', 'Bodyweight'],
+  triceps: ['Triceps Extension', 'Cable'], shoulderPress: ['Shoulder Press', 'Dumbbell'], pulldown: ['Lat Pulldown', 'Cable'], dip: ['Dip', 'Bodyweight'],
+  fly: ['Chest Fly', 'Machine'], legExtension: ['Leg Extension', 'Machine'], legCurl: ['Leg Curl', 'Machine'], calfRaise: ['Calf Raise', 'Machine'], hipAbduction: ['Hip Abduction', 'Machine'], hipAdduction: ['Hip Adduction', 'Machine'], pullUp: ['Pull-up', 'Bodyweight'], hackSquat: ['Hack Squat', 'Machine'], backExtension: ['Back Extension', 'Bodyweight'], hipThrust: ['Hip Thrust', 'Barbell'] };
+Object.assign(DEFAULT_NAMES, { lateralWrist: ['Dumbbell Lateral Raise', 'Dumbbell'], pullUpShoulders: ['Pull-Up', 'Bodyweight'], hackSquatShoulders: ['Hack Squat', 'Machine'] });
 // Construct once per completed-set edit, never in the frame loop.
 function currentLiveRecord() {
   const params = new URLSearchParams(location.search);
   const typed = (id, lo, hi) => { const v = parseFloat($(id).value); return Number.isFinite(v) && v >= lo && v <= hi ? v : null; };
   const reportedRir = typed('rir-in', 0, 10), reportedRpe = typed('rpe-in', 1, 10);
-  const defaults = { curl: ['Dumbbell Curl', 'Dumbbell'], squat: ['Back Squat', 'Barbell'], bench: ['Bench Press', 'Barbell'], lateral: ['Lateral Raise', 'Dumbbell'], deadlift: ['Deadlift', 'Barbell'], auto: ['Barbell lift', 'Barbell'], row: ['T-bar Row', 'T-bar'], press: ['Chest Press', 'Machine'], tbar: ['T-bar Row', 'T-bar'], pullup: ['Pull-up', 'Bodyweight'],
-    triceps: ['Triceps Extension', 'Cable'], shoulderPress: ['Shoulder Press', 'Dumbbell'], pulldown: ['Lat Pulldown', 'Cable'], dip: ['Dip', 'Bodyweight'],
-    fly: ['Chest Fly', 'Machine'], legExtension: ['Leg Extension', 'Machine'], legCurl: ['Leg Curl', 'Machine'], calfRaise: ['Calf Raise', 'Machine'], hipAbduction: ['Hip Abduction', 'Machine'], hipAdduction: ['Hip Adduction', 'Machine'], pullUp: ['Pull-up', 'Bodyweight'], hackSquat: ['Hack Squat', 'Machine'], backExtension: ['Back Extension', 'Bodyweight'], hipThrust: ['Hip Thrust', 'Barbell'] };
-  Object.assign(defaults, { lateralWrist: ['Dumbbell Lateral Raise', 'Dumbbell'], pullUpShoulders: ['Pull-Up', 'Bodyweight'], hackSquatShoulders: ['Hack Squat', 'Machine'] });
-  const [name, equipment] = defaults[EXK] || [EX.name || EXK, ''];
+  const [name, equipment] = DEFAULT_NAMES[EXK] || [EX.name || EXK, ''];
   const exerciseName = params.get('exerciseName') || name;
   let userId = params.get('userId') || null;
   try { userId ||= window.Auth?.localSession()?.email || null; } catch {}
@@ -2201,7 +2354,8 @@ function currentLiveRecord() {
     lens: source === 'camera' ? lensUsed : null,
     source:barSource==='plate'?'plate':'pose-baseline', scaled:Number.isFinite(mpu()), velocityScale:Number.isFinite(mpu())?mpu():1, fps,
     nativeUnits:barSource==='plate'?'metres':EX.lift?(liftTr&&liftTr.mode==='palm'?'hand-size':'limb-lengths'):EX.height?'body-lengths':EX.row?'arm-lengths':EX.press||requestedSource==='hand'?'pixels':'radians',
-    calibration:barSource==='plate'?{version:'plate-diameter-v1',diameterM:(diameterCm||45)/100,cameraIntrinsics:'assumed',validated:false}:{version:'height-proportions-v1',heightCm:heightCm||null,validated:false},
+    calibration:barSource==='plate'?{version:'plate-diameter-v1',diameterM:(diameterCm||45)/100,diameterConfirmed,status:diameterConfirmed?'confirmed':'assumed',note:diameterConfirmed?null:'plate size not confirmed: a 45 cm plate assumed',cameraIntrinsics:'assumed',validated:false,camera:plateCamera()}
+      :{version:'height-proportions-v1',heightCm:heightCm||null,status:heightCm?'assumed':'missing',note:heightCm?'scaled from your height through average body proportions':'no height: relative speed only',validated:false},
     quality:{accepted,estimate:true,note:demo?'Synthetic demonstration; excluded from personal calibration':plateNote || viewNote || (barSource==='plate'?'Bar speed measured from the plate, in 3D':Number.isFinite(mpu())?'Speed from your body, scaled by your height (an estimate)':'Body tracking: relative speed only')},
   });
   Object.assign(record,{userId:userId?.trim().toLowerCase()||null,exerciseId:canonicalExerciseId(exerciseName),equipmentKey:$('equipment-in').value.trim().toLowerCase()||null,
@@ -2218,11 +2372,25 @@ function currentLiveRecord() {
   }
   // The registry's target for this exercise (docs/exercise-tracking-registry.md) vs the point this set was
   // actually measured at, so calibration pairs are only compared like with like.
-  record.trackingProfile = recordProfile(exerciseName, { variant: PLAN_VARIANT, measured: barSource === 'plate' ? 'plate' : EX.height ? ({ squat: 'hipMid', bench: 'wrist', deadlift: 'wrist' })[EXK] : PLAN_MEASURED });
+  record.trackingProfile = trackingProfileNow(exerciseName);
   if (record.trackingProfile) record.trackingProfile.speedOff = SPEED_OFF;
   // Measured somewhere other than the exercise's point (plate lost, or a setup that reads another point):
   // kept, but never used as this exercise's speed for calibration or history.
   if (record.trackingProfile && !record.trackingProfile.matches && record.quality) { record.quality.accepted = false; record.quality.note = SPEED_OFF ? SPEED_WHY : `Measured at ${record.trackingProfile.measured || 'another point'}, not ${record.trackingProfile.target}: not this exercise's speed`; }
+  // Frame timing as the camera delivered it, and how far each rep's speed can be trusted (VBT 2.0 §24): reliable,
+  // elevated uncertainty, rejected or unsupported, every reason kept. Separate from the rep count (result) and from
+  // accuracy against a reference device (calibration.validated stays false until the Validation Lab says so).
+  record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? 'video-media-time' : 'camera-capture-time' };
+  const scaledSpeed = record.units === 'm/s';
+  const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: record.trackingProfile ? record.trackingProfile.matches !== false : true,
+    scaled: scaledSpeed, source: barSource === 'plate' ? 'plate' : 'body', calibration: record.calibration, timing: record.timing,
+    plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke };
+  for (const row of record.reps || []) {
+    const gap = Number.isFinite(row.tStart) && Number.isFinite(row.tEnd) && row.tEnd > row.tStart ? fstats.maxGapIn(row.tStart, row.tEnd) : null;
+    row.measurementQuality = repQuality({ result: row.result, hasSpeed: row.velocity === 'ok', mps: scaledSpeed ? row.mcv : null,
+      cameraView: row.cameraView?.score, gap, estimate: !!row.estimate, why: row.why }, qctx);
+  }
+  record.measurementQuality = setQuality((record.reps || []).map((r) => ({ result: r.result, quality: r.measurementQuality })), qctx);
   const rest = params.get('restSec');
   if (rest !== null && Number.isFinite(+rest) && +rest>=0) record.restSec=+rest;
   if (params.get('restMethod')) record.restMethod=params.get('restMethod');
@@ -2594,12 +2762,13 @@ $('coach-btn').onclick = () => openCoach();
 
 // ── Controls ─────────────────────────────────────────────
 $('start-btn').onclick = () => {
+  if (plateSizeMissing()) return;
   audioInit();
   // iPhone: motion data needs permission from this tap, before anything is awaited.
   if (PLATE_ON && !demo && !motionAsk) motionAsk = requestMotionPermission();
   demo ? startDemo() : startCamera();
 };
-$('file-btn').onclick = () => { audioInit(); $('file').click(); };
+$('file-btn').onclick = () => { if (plateSizeMissing()) return; audioInit(); $('file').click(); };
 $('file').onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) startFile(f); };
 $('end-btn').onclick = () => {
   if (!chainCtx) return endSet();
@@ -2629,8 +2798,40 @@ $('height-in').value = heightCm || '';
 $('kg-in').value = kg || '';
 const launchLoad = new URLSearchParams(location.search).get('loadKg');
 if (launchLoad !== null && Number.isFinite(+launchLoad) && +launchLoad >= 0) { kg = +launchLoad; $('kg-in').value = launchLoad; }
-$('diameter-field').hidden = !PLATE_ON;
-$('diameter-in').oninput = (e) => { const v = parseFloat(e.target.value); diameterCm = v >= 5 && v <= 100 ? v : null; };
+// The plate's outer size is the ruler for plate speed (VBT 2.0 brief §9), so it's never assumed silently: one
+// tap for the standard 45 cm, or the size typed, remembered on this phone (arete_plate_cm). A plate lift's
+// camera or video doesn't start until it's confirmed (the demo excepted). Not asked when the camera plan
+// measures another point than the plate.
+$('diameter-field').hidden = !PLATE_ASK;
+function showPlateSize() {
+  $('plate-45').setAttribute('aria-pressed', String(diameterConfirmed && diameterCm === 45));
+  $('diameter-in').classList.toggle('on', diameterConfirmed && diameterCm !== 45);
+  if (diameterConfirmed) $('diameter-field').classList.remove('need');
+}
+function confirmPlate(cm, typed = false) {
+  diameterCm = cm; diameterConfirmed = true;
+  try { localStorage.setItem(PLATE_KEY, JSON.stringify({ cm, at: Date.now() })); } catch {}
+  if (!typed) $('diameter-in').value = '';
+  showPlateSize();
+}
+if (diameterConfirmed && diameterCm !== 45) $('diameter-in').value = diameterCm;
+showPlateSize();
+$('plate-45').onclick = () => confirmPlate(45);
+$('diameter-in').oninput = (e) => {
+  const v = parseFloat(e.target.value);
+  if (v >= 5 && v <= 100) { confirmPlate(v, true); return; }
+  diameterConfirmed = false; diameterCm = null;
+  try { localStorage.removeItem(PLATE_KEY); } catch {}
+  showPlateSize();
+};
+/** A plate lift doesn't start until the plate's size is confirmed: true (with the reason shown) while it isn't. */
+function plateSizeMissing() {
+  if (!PLATE_ASK || demo || diameterConfirmed) return false;
+  const f = $('diameter-field');
+  f.classList.add('need'); f.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  setStatus('First confirm the plate’s size: tap 45 cm for a full-size plate, or type yours', 'warn');
+  return true;
+}
 for (const id of ['rpe-in','rir-in','failure-endpoint','failure-verified','maximal-intent','tested-max','epley-supported']) {
   $(id).onchange = () => {
     if (phase !== 'done') return;

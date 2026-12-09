@@ -8,6 +8,9 @@
 //   node scripts/extract-poses.mjs --force curl     redo even if cached
 //   node scripts/extract-poses.mjs --fps 30         samples per second (default 30)
 //   node scripts/extract-poses.mjs --out f.json v.mp4  one video anywhere, landmarks to f.json (Validation Lab replays)
+//   node scripts/extract-poses.mjs --model lite curl    another pose model (lite | full | heavy) into its own cache,
+//                                                    test-videos/.poses-lite (full stays in .poses); each frame
+//                                                    keeps the pose model's time (ms), for the model benchmark
 //
 // Output: test-videos/.poses/<folder>/<clip>.json and test-videos/.poses/sheets/<folder> - <clip>.jpg
 // test-videos is private and gitignored: these files never leave the computer.
@@ -18,10 +21,12 @@ import { resolve, extname, sep, join, basename, dirname, relative } from 'node:p
 import { tmpdir } from 'node:os';
 import puppeteer from 'puppeteer-core';
 
-const root = resolve('.'), videosDir = resolve('test-videos'), outDir = join(videosDir, '.poses');
 const VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm']);
 const args = process.argv.slice(2);
 const flag = (f) => { const i = args.indexOf(f); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v; };
+const MODEL = flag('--model') ?? 'full';
+if (!['lite', 'full', 'heavy'].includes(MODEL)) throw new Error('--model is lite, full or heavy');
+const root = resolve('.'), videosDir = resolve('test-videos'), outDir = join(videosDir, MODEL === 'full' ? '.poses' : `.poses-${MODEL}`);
 const FPS = Math.max(10, Math.min(60, +(flag('--fps') ?? 30) || 30));
 const OUT = flag('--out');
 const force = args.includes('--force') || !!OUT; if (args.includes('--force')) args.splice(args.indexOf('--force'), 1);
@@ -70,14 +75,15 @@ try {
   page.on('console', (m) => { if (m.type() === 'log') console.log('  ' + m.text()); });
   await page.goto(origin + '/__blank');
   console.log('Loading the pose and hand models…');
-  await page.evaluate(async () => {
+  console.log(`Pose model: ${MODEL}`);
+  await page.evaluate(async (model) => {
     const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
     const { PoseLandmarker, HandLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
     const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
-    window.lm = await PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 2 });
+    window.lm = await PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${model}/float16/1/pose_landmarker_${model}.task`, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 2 });
     window.hl = await HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2 });
     window.ts = 0;
-  });
+  }, MODEL);
   for (const clip of clips) {
     const rel = relative(videosDir, clip);
     const t0 = Date.now();
@@ -98,7 +104,7 @@ try {
         {
           cx.drawImage(v, 0, 0, cv.width, cv.height);
           window.ts = Math.max(window.ts + 1, Math.round(mt * 1000) + window.base);
-          const p = window.lm.detectForVideo(cv, window.ts), h = window.hl.detectForVideo(cv, window.ts);
+          const m0 = performance.now(), p = window.lm.detectForVideo(cv, window.ts), ms = Math.round((performance.now() - m0) * 100) / 100, h = window.hl.detectForVideo(cv, window.ts);
           const poses = (p.landmarks || []).map((lmk, i) => ({
             lm: lmk.map((q) => [r4(q.x), r4(q.y), r4(q.z), r4(q.visibility ?? 0)]),
             w: ((p.worldLandmarks || [])[i] || []).map((q) => [r4(q.x), r4(q.y), r4(q.z)]),
@@ -107,7 +113,7 @@ try {
             lm: lmk.map((q) => [r4(q.x), r4(q.y), r4(q.z)]),
             side: h.handedness?.[i]?.[0]?.categoryName || '', score: r4(h.handedness?.[i]?.[0]?.score || 0),
           }));
-          frames.push({ t: r4(mt), poses, hands });
+          frames.push({ t: r4(mt), poses, hands, ms });
           if (sheet.length < sheetAt.length && mt >= sheetAt[sheet.length]) {
             // A small frame with the skeleton for the contact sheet.
             const s = document.createElement('canvas'); s.width = 360; s.height = Math.round((360 * cv.height) / cv.width);

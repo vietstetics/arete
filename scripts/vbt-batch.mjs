@@ -12,7 +12,7 @@
 import { readFile, writeFile, readdir, stat, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve, extname, sep, relative } from 'node:path';
-import { trackerEntries, joinAll, intakeChecks, compareRules, decodeTrace, agreementPct, pairsOf, isMissed, velocityStats, countStats, rejectedStats, splitOf, repRows, toCsv, MAE_TARGET, MIN_VERDICT_PAIRS } from '../features/velocity/services/vbtJoin.js';
+import { trackerEntries, joinAll, intakeChecks, compareRules, decodeTrace, agreementPct, pairsOf, isMissed, velocityStats, countStats, rejectedStats, splitOf, repRows, toCsv, diagnoseErrors, MAE_TARGET, MIN_VERDICT_PAIRS } from '../features/velocity/services/vbtJoin.js';
 import { vbtExercise } from '../features/velocity/data/vbtExercises.js';
 import { minRomFor } from '../features/velocity/services/machineSet.js';
 
@@ -138,8 +138,19 @@ export async function runBatch({ rerun = RERUN } = {}) {
   else L.push('No saved traces yet: they come with sets filmed after this update (the code field on the camera pages).');
   if (reruns.length) { L.push('', '## Machine clips re-run from their saved taps', '', row(['Video', 'Reps (set → re-run)', 'Same answer (max diff)', 'Re-run vs Vitruve']), row(Array(4).fill('---'))); for (const r of reruns) L.push(row([r.code, `${r.setReps} → ${r.rerunReps}`, r.maxDiff, r.vsVitruve])); }
 
+  // Systematic errors (stage 8), diagnosed on tuning sessions only: the held-out sessions judge a fix, never choose it.
+  const diag = diagnoseErrors(own.filter((a) => splitOf(a.entry) === 'tuning').flatMap((a) => repRows(a.entry, a.record, a.ex?.name)));
+  L.push('', '## Systematic errors (tuning sessions only)', '', ...diag.findings.map((x) => `- ${x}`), '');
+  if (diag.fit) L.push(`Arete = ${diag.fit.intercept.toFixed(3)} + ${diag.fit.slope.toFixed(3)} × Vitruve over ${diag.n} reps (${diag.fit.speedRange[0].toFixed(2)}–${diag.fit.speedRange[1].toFixed(2)} m/s), residual SD ${diag.fit.residualSd.toFixed(3)} m/s.`, '');
+  if (diag.factors.length) {
+    L.push(row(['Factor', 'Share of the spread (η²)', 'Groups (bias · MAE · reps)']), row(Array(3).fill('---')));
+    for (const fx of diag.factors) L.push(row([fx.factor, `${Math.round(fx.eta2 * 100)}%`, fx.groups.map((g) => `${g.value}: ${f1(g.biasPct)} · ${g.maePct.toFixed(1)}% · ${g.n}`).join('; ')]));
+    L.push('', 'A factor only counts once its groups have 5+ reps each. A big share with few sessions can still be chance: confirm on the validation sessions.');
+  }
+
   // What to fix next, from the numbers.
   const fixes = [];
+  if (['proportional', 'constant', 'both', 'bias'].includes(diag.kind)) fixes.push(diag.findings[0]);
   const all = agreementPct(own.flatMap((a) => pairsOf(a.entry)));
   const sAll = split(own.flatMap((a) => pairsOf(a.entry)));
   if (sAll && Math.max(Math.abs(sAll.dist), Math.abs(sAll.time)) >= 0.5) fixes.push(Math.abs(sAll.dist) >= Math.abs(sAll.time) ? `Distance reads ${f1(sAll.dist)}: scale (plate size, lens field of view, tap distance)` : `Timing reads ${f1(sAll.time)}: where reps start and end (see the rule table)`);

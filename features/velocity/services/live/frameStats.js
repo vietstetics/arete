@@ -1,0 +1,67 @@
+// The frame timing of one set as the camera delivered it, on the video's own clock (never the time the model
+// happened to finish): frames analysed per second, frames dropped (gaps over 1.5× the usual interval, as the
+// Validation Lab counts them: features/validation/landmarks.js frameTiming), frames refused as repeats or out
+// of order, the longest gap, how even the intervals were, the pose model's time per frame and, live, how far
+// behind the camera the analysis ran. Shown in curl-lab ?diag, saved with each set (record.timing) and used by
+// the measurement quality check (measurementQuality.js). Times in seconds; model and lag times in ms.
+import { frameTiming } from '../../../validation/landmarks.js';
+
+const pct = (xs, q) => {
+  if (!xs.length) return null;
+  const s = xs.slice().sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))];
+};
+const r = (v, k = 3) => (Number.isFinite(v) ? Math.round(v * 10 ** k) / 10 ** k : null);
+
+export function createFrameStats({ keepSecs = 900 } = {}) {
+  let frames = [], refused = 0, lags = [];
+  return {
+    /** One analysed frame: its video time (s), the pose model's time for it (ms), how far behind the camera it ran (ms). */
+    frame(t, { inferMs = null, lagMs = null } = {}) {
+      if (!Number.isFinite(t)) return;
+      frames.push(Number.isFinite(inferMs) ? { t, ms: inferMs } : { t });
+      if (Number.isFinite(lagMs) && lagMs >= 0) { lags.push(lagMs); if (lags.length > 5000) lags.shift(); }
+      while (frames.length > 1 && t - frames[0].t > keepSecs) frames.shift();
+    },
+    /** A frame the clock refused: a repeat of the last one, or earlier than it. */
+    refuse() { refused++; },
+    /** The longest wait between analysed frames over [t0, t1] (s), the frames either side included. */
+    maxGapIn(t0, t1) {
+      let last = null, gap = 0;
+      for (const f of frames) {
+        if (f.t < t0) { last = f.t; continue; }
+        if (last !== null) gap = Math.max(gap, f.t - last);
+        if (f.t > t1) break;
+        last = f.t;
+      }
+      return gap;
+    },
+    get frames() { return frames.length; },
+    /** The last `secs` only, cheap enough for a live readout: frames per second, the pose model's time (median), the longest gap. */
+    recent(secs = 2) {
+      const n = frames.length;
+      if (n < 2) return { fps: null, inferMs: null, maxGap: null, refused, lagMs: lags.length ? lags[lags.length - 1] : null };
+      const tEnd = frames[n - 1].t, ms = [];
+      let i = n - 1, gap = 0;
+      for (; i > 0 && tEnd - frames[i - 1].t <= secs; i--) { gap = Math.max(gap, frames[i].t - frames[i - 1].t); if (Number.isFinite(frames[i].ms)) ms.push(frames[i].ms); }
+      const span = tEnd - frames[i].t;
+      return { fps: span > 0 ? r((n - 1 - i) / span, 1) : null, inferMs: ms.length ? r(pct(ms, 0.5), 1) : null, maxGap: r(gap), refused, lagMs: lags.length ? r(lags[lags.length - 1], 1) : null };
+    },
+    summary() {
+      const s = frameTiming(frames);
+      const dts = [];
+      for (let i = 1; i < frames.length; i++) { const d = frames[i].t - frames[i - 1].t; if (d > 0) dts.push(d); }
+      const mean = dts.length ? dts.reduce((a, b) => a + b, 0) / dts.length : 0;
+      const sd = dts.length > 1 ? Math.sqrt(dts.reduce((a, b) => a + (b - mean) ** 2, 0) / (dts.length - 1)) : 0;
+      const seen = s.frames + refused;
+      return {
+        frames: s.frames, duration: r(s.duration), fps: r(s.fps, 2), medianDt: r(s.medianDt, 4), dropped: s.dropped,
+        refused, refusedShare: seen ? r(refused / seen, 4) : 0, maxGap: Number.isFinite(s.maxGap) ? r(s.maxGap) : null,
+        intervalCv: mean > 0 ? r(sd / mean, 3) : null,
+        inferMs: s.inferMs ? { median: r(s.inferMs.median, 1), p95: r(s.inferMs.p95, 1) } : null,
+        lagMs: lags.length ? { median: r(pct(lags, 0.5), 1), p95: r(pct(lags, 0.95), 1) } : null,
+      };
+    },
+    reset() { frames = []; refused = 0; lags = []; },
+  };
+}

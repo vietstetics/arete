@@ -180,3 +180,65 @@ test('per-rep export rows line the record’s reps up with the tracker’s, skip
   assert.equal(csv.split('\n')[0], REP_COLUMNS.join(','));
   assert.equal(csv.trim().split('\n').length, 4);
 });
+
+// ── Stage 8: systematic errors, recovered from planted ones ──
+{
+  const rnd = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+  const gauss = (r) => () => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r());
+  const make = (n, f, seed = 7) => { const r = rnd(seed), g = gauss(r); return Array.from({ length: n }, (_, i) => { const v = 0.3 + (0.9 * i) / (n - 1); return f(v, g, i); }); };
+
+  test('diagnoseErrors: a planted 8% scale error is proportional, with the slope recovered', async () => {
+    const { diagnoseErrors } = await import('../services/vbtJoin.js');
+    const d = diagnoseErrors(make(60, (v, g) => ({ vitruve: v, arete: 1.08 * v + 0.008 * g() })));
+    assert.equal(d.kind, 'proportional');
+    assert.ok(Math.abs(d.fit.slope - 1.08) < 0.02, String(d.fit.slope));
+    assert.ok(d.fit.slopeCi[0] < 1.08 && d.fit.slopeCi[1] > 1.08);
+    assert.match(d.findings[0], /Proportional error.*scale problem/);
+  });
+
+  test('diagnoseErrors: a planted −0.04 m/s offset is constant, not proportional', async () => {
+    const { diagnoseErrors } = await import('../services/vbtJoin.js');
+    const d = diagnoseErrors(make(60, (v, g) => ({ vitruve: v, arete: v - 0.04 + 0.008 * g() })));
+    assert.equal(d.kind, 'constant');
+    assert.ok(Math.abs(d.fit.intercept + 0.04) < 0.01, String(d.fit.intercept));
+    assert.match(d.findings[0], /Constant offset.*start and end/);
+  });
+
+  test('diagnoseErrors: scatter alone shows no systematic error; too few pairs gives no diagnosis', async () => {
+    const { diagnoseErrors } = await import('../services/vbtJoin.js');
+    const d = diagnoseErrors(make(60, (v, g) => ({ vitruve: v, arete: v + 0.01 * g() })));
+    assert.equal(d.kind, 'none', JSON.stringify(d.fit));
+    assert.match(d.findings[0], /No systematic error/);
+    assert.equal(diagnoseErrors(make(6, (v) => ({ vitruve: v, arete: v }))).kind, 'few');
+  });
+
+  test('diagnoseErrors: a steady +3% over a narrow speed range is reported as bias, with what to film next', async () => {
+    const { diagnoseErrors } = await import('../services/vbtJoin.js');
+    const d = diagnoseErrors(make(60, (v, g, i) => { const w = 0.6 + (0.15 * i) / 59; return { vitruve: w, arete: w * 1.03 + 0.008 * g() }; }));
+    assert.equal(d.kind, 'bias', JSON.stringify(d.fit));
+    assert.ok(Math.abs(d.biasPct - 3) < 0.5, String(d.biasPct));
+    assert.match(d.findings[0], /Overall bias \+3\.\d%.*film lighter and heavier sets/);
+  });
+
+  test('diagnoseErrors: distance vs timing, and the camera spot that carries the error', async () => {
+    const { diagnoseErrors } = await import('../services/vbtJoin.js');
+    // ROM reads 5% long; durations right: the error is distance.
+    const d1 = diagnoseErrors(make(40, (v, g) => ({ vitruve: v, arete: v * 1.05, vitruveRom: 0.5, areteRom: 0.525 })));
+    assert.ok(Math.abs(d1.split.distancePct - 5) < 0.01 && Math.abs(d1.split.timingPct) < 0.01, JSON.stringify(d1.split));
+    assert.ok(d1.findings.some((f) => /Most of the error is distance/.test(f)));
+    // Filmed side-on, speed reads 10% high; from the front it's right: the angle explains the error.
+    const d2 = diagnoseErrors(make(60, (v, g, i) => ({ vitruve: v, arete: v * (i % 2 ? 1.1 : 1) * (1 + 0.005 * g()), angle: i % 2 ? 'side' : 'front', lens: '1x' })));
+    assert.equal(d2.factors[0].factor, 'angle');
+    assert.ok(d2.factors[0].eta2 > 0.8, String(d2.factors[0].eta2));
+    assert.equal(d2.factors[0].groups[0].value, 'side');
+    assert.ok(Math.abs(d2.factors[0].groups[0].biasPct - 10) < 0.5);
+    assert.ok(!d2.factors.some((f) => f.factor === 'lens'), 'a factor with one value explains nothing');
+    assert.ok(d2.findings.some((f) => /angle explains \d+% of the error's spread: side reads \+10/.test(f)), d2.findings.join(' | '));
+  });
+
+  test('repRows carries each rep’s measurement quality and the feed it came from', async () => {
+    const { repRows } = await import('../services/vbtJoin.js');
+    const rows = repRows({ code: 'LPU-1207-1', reps: [{ vitruve: 0.6, arete: 0.62 }] }, { timing: { fps: 59.9, model: 'full' }, reps: [{ result: 'counted', velocity: 'ok', measurementQuality: { class: 'elevated', reasons: [] } }] });
+    assert.equal(rows[0].quality, 'elevated'); assert.equal(rows[0].fps, 59.9); assert.equal(rows[0].model, 'full');
+  });
+}

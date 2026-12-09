@@ -45,6 +45,17 @@ try {
       summary: document.getElementById('verdict').textContent }));
     assert.equal(errors.length, 0, `${mode}: ${errors.join('; ')}`);
     assert.equal(result.counted, 5, `${mode}: ${JSON.stringify(result)}`);
+    {
+      // Stage 6: frame timing and measurement quality saved with the set; each rep's speed judged with its reasons.
+      const rec = await page.evaluate(() => window.__setRecord());
+      assert.ok(rec.timing && rec.timing.fps > 20 && rec.timing.frames > 100 && rec.timing.model === 'full', `${mode}: timing ${JSON.stringify(rec.timing)}`);
+      const classes = ['reliable', 'elevated', 'rejected', 'unsupported'];
+      assert.ok(classes.includes(rec.measurementQuality?.class), `${mode}: set quality ${JSON.stringify(rec.measurementQuality)}`);
+      assert.ok(rec.reps.every((r) => classes.includes(r.measurementQuality?.class) && Array.isArray(r.measurementQuality.reasons)), `${mode}: rep quality missing`);
+      assert.ok(rec.reps.filter((r) => r.measurementQuality.class !== 'reliable').every((r) => r.measurementQuality.reasons.length), `${mode}: a rep below reliable has no reason`);
+      if (rec.units !== 'm/s') assert.equal(rec.measurementQuality.class, 'unsupported', `${mode}: relative speed judged ${rec.measurementQuality.class}`);
+      assert.ok(['assumed', 'missing', 'confirmed'].includes(rec.calibration?.status), `${mode}: calibration status ${JSON.stringify(rec.calibration)}`);
+    }
     if (mode.includes('profile=hammer-curl')) {
       // Stage 4: each counted rep also carries the registry point's own path speed (the wrist round the shoulder).
       const pts = result.reps.filter((r) => r.result === 'counted').map((r) => r.point);
@@ -131,7 +142,7 @@ try {
       const original = window.setTimeout;
       window.setTimeout = (fn, ms, ...args) => original(fn, ms > 30 && ms < 35 ? 0 : ms, ...args);
     });
-    await page.goto(`${base}/curl-lab.html?demo=1&debug=1&diag=1&ex=curl`);
+    await page.goto(`${base}/curl-lab.html?demo=1&debug=1&diag=1&traj=1&ex=curl`);
     await page.$eval('#kg-in', (el) => { el.value='80'; el.dispatchEvent(new Event('input')); });
     await page.click('#start-btn');
     await page.waitForFunction(() => !document.getElementById('done').hidden, { timeout: 25000 });
@@ -146,7 +157,56 @@ try {
     for (const k of ['state', 'cycle', 'armed', 'locked', 'rearmAt']) assert.ok(k in d.side.phase, `diag phase lacks ${k}`);
     assert.ok(d.transitions > 5, `diag: ${d.transitions} lifecycle transitions recorded`);
     assert.ok(/target/.test(d.live) && /cycle \d+/.test(d.live) && /(armed|LOCKED)/.test(d.live) && /→/.test(d.live), `diag overlay: ${d.live.slice(0, 300)}`);
-    console.log(`diag=1: ${d.frames} frames, ${d.events} events and ${d.transitions} lifecycle transitions recorded, export and live overlay shown`);
+    // Stage 7: the panel's setup lines and the colour overlay (the curl has no registry entry: the lift tracker's wrist).
+    for (const re of [/Dumbbell Curl · id dumbbell curl · profile lift default/, /target Wrist · side [LR]/, /fps · model full/, /calibration /, /speed now/, /last not used:/, /green measured/]) assert.match(d.live, re, `diag panel: ${d.live.slice(0, 600)}`);
+    const drawn = await page.evaluate(() => window.__diagDrawn);
+    assert.equal(drawn.primary, 'wrist', JSON.stringify(drawn));
+    assert.ok(drawn.points.some((q) => q.role === 'primary' && q.ok && q.color === '#34C759'), `no green measured point: ${JSON.stringify(drawn.points)}`);
+    assert.ok(drawn.points.some((q) => q.role === 'secondary' && q.color === '#0A84FF') && drawn.points.some((q) => q.role === 'reference'), JSON.stringify(drawn.points));
+    assert.ok(drawn.raw > 10 && drawn.filtered > 10, `traj=1 paths: ${drawn.raw} raw, ${drawn.filtered} filtered`);
+    console.log(`diag=1: ${d.frames} frames, ${d.events} events and ${d.transitions} lifecycle transitions recorded, export and live overlay shown; ${drawn.points.length} overlay points, measured ${drawn.primary}`);
+    await page.close();
+  }
+  {
+    // Stage 7, plate lifts: the overlay's measured point is the plate (drawn by the page); the body's points are blue
+    // and orange. Stage 6: outside the demo, a plate lift waits for the plate's size before the camera starts.
+    const page = await browser.newPage(), errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+    await page.setRequestInterception(true);
+    page.on('request', (r) => r.url().startsWith(base) ? r.continue() : r.abort());
+    await page.evaluateOnNewDocument(() => {
+      let auth; Object.defineProperty(window, 'Auth', { configurable: true, get: () => auth, set: (v) => { auth = v; if (v?.CFG) { v.CFG.url = ''; v.CFG.anonKey = ''; } } });
+      localStorage.setItem('arete_session', JSON.stringify({ email: 'velocity-test@example.test' }));
+      const original = window.setTimeout;
+      window.setTimeout = (fn, ms, ...args) => original(fn, ms > 30 && ms < 35 ? 0 : ms, ...args);
+    });
+    await page.goto(`${base}/curl-lab.html?demo=1&debug=1&diag=1&ex=squat`);
+    await page.click('#start-btn');
+    await page.waitForFunction(() => !document.getElementById('done').hidden, { timeout: 25000 });
+    const drawn = await page.evaluate(() => window.__diagDrawn), live = await page.$eval('#diag-live', (el) => el.textContent);
+    assert.equal(drawn.primary, 'plate', JSON.stringify(drawn));
+    assert.ok(!drawn.points.some((q) => q.role === 'primary'), 'the plate is not a body landmark');
+    assert.ok(drawn.points.filter((q) => q.role === 'secondary').every((q) => q.color === '#0A84FF' || q.color === '#FF3B30'), JSON.stringify(drawn.points));
+    assert.match(live, /Back Squat · id back squat · profile squat\/barbell@/, live.slice(0, 400));
+    assert.match(live, /confidence no plate in use/, live.slice(0, 600));
+    await page.goto(`${base}/curl-lab.html?ex=squat`);
+    assert.equal(await page.$eval('#diameter-field', (el) => el.hidden), false, 'plate size not asked');
+    await page.evaluate(() => localStorage.removeItem('arete_plate_cm'));
+    await page.reload();
+    await page.click('#start-btn');
+    assert.match(await page.$eval('#status', (el) => el.textContent), /plate’s size/);
+    assert.equal(await page.$eval('#diameter-field', (el) => el.classList.contains('need')), true);
+    await page.click('#plate-45');
+    assert.equal(await page.$eval('#plate-45', (el) => el.getAttribute('aria-pressed')), 'true');
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('arete_plate_cm'))).cm, 45);
+    await page.reload();
+    assert.equal(await page.$eval('#plate-45', (el) => el.getAttribute('aria-pressed')), 'true', 'the plate size is remembered');
+    await page.$eval('#diameter-in', (el) => { el.value = '38'; el.dispatchEvent(new Event('input')); });
+    assert.equal(await page.$eval('#plate-45', (el) => el.getAttribute('aria-pressed')), 'false');
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('arete_plate_cm'))).cm, 38);
+    assert.equal(errs.length, 0, `plate size: ${errs.join('; ')}`);
+    console.log('plate lifts: overlay measures the plate; the camera waits for the plate size, one tap for 45 cm, remembered');
     await page.close();
   }
   const lab = await browser.newPage();

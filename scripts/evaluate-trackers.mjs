@@ -15,10 +15,13 @@ import { createLiftSession } from '../features/standard/services/liftSession.js'
 import { concentricVelocity } from '../features/standard/services/velocity.js';
 import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
 
-const dir = resolve('test-videos/.poses');
+const truthDir = resolve('test-videos/.poses');
 const args = process.argv.slice(2);
+// --poses <dir>: the landmarks of another pose model (scripts/extract-poses.mjs --model lite|heavy writes
+// test-videos/.poses-lite, .poses-heavy); the truth always comes from test-videos/.poses/truth.json.
+const posesAt = args.indexOf('--poses'), dir = posesAt >= 0 ? resolve(args.splice(posesAt, 2)[1]) : truthDir;
 const verbose = args.includes('-v'); const filters = args.filter((a) => a !== '-v');
-const truth = JSON.parse(await readFile(join(dir, 'truth.json'), 'utf8'));
+const truth = JSON.parse(await readFile(join(truthDir, 'truth.json'), 'utf8'));
 const TOL = 1.2; // s: a rep found within this of a real rep's top is that rep
 
 /** Reps found in one cached clip by one lift's session, as the camera page would show them at the set's end. */

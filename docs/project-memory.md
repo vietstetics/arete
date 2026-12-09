@@ -84,6 +84,18 @@ Arete is a personal fitness app built around training plans, workout logging, ca
     - the last transitions and decisions, with times and reasons.
 
     The export (`liftDiag.js` version 2) adds the lifecycle fields per frame, the transitions and `session.diagnostics()`. Shown reps carry an `id` and the side `cycles` they came from.
+- VBT 2.0 stages 6–8 (10 December 2026; details and the calibration procedure in [velocity-2-audit.md](velocity-2-audit.md)):
+  - **Plate size.** A plate lift asks for the plate's outer size before it starts: one tap for 45 cm, or type another. It is remembered on the phone (`arete_plate_cm`). Start camera and Analyse a video wait for it; the demo doesn't. Records save `calibration.diameterConfirmed` and `calibration.status` (`confirmed`, `assumed` or `missing`).
+  - **Frame timing.** `live/frameStats.js` measures, for each set: fps analysed, dropped and refused frames, longest gap, the pose model's time, and the lag from capture to analysis. Saved as `record.timing`, with the model and whether it ran on GPU or CPU. `curl-lab ?model=lite|heavy` switches the pose model (full by default).
+  - **Measurement quality.** `measurementQuality.js` grades each rep's speed (`rep.measurementQuality`) and the set (`record.measurementQuality`) as reliable, elevated uncertainty, rejected or unsupported, with every reason. It covers speed only, apart from the rep count. It is separate from `quality.accepted` and from `calibration.validated`. "Reliable" is not accuracy.
+  - **Developer overlay** (`?diag`, any exercise; `diagOverlay.js`):
+    - colours: green the measured point, blue movement points, orange reference points, red missing;
+    - the plate's centre and path on plate lifts;
+    - `&traj=1` adds the raw and filtered paths;
+    - the panel shows the exercise, ID, profile, mode, target, side, scale, calibration, speed now, fps, model time, lag, confidence and the last reason something wasn't used.
+  - **Systematic errors.** `vbtJoin.js diagnoseErrors` separates proportional (scale), constant (rep edges) and unattributed bias, splits the error into distance and timing, and ranks factors by η². The batch report shows it for tuning sessions only, and `reps.csv` gains the quality, fps and model columns.
+  - **Supported conditions.** `npm run validation:conditions` regenerates [supported-conditions.md](supported-conditions.md); `--check` fails if it is out of date. Every setup is unverified.
+  - **No accuracy claimed.** On 10 December 2026 the lab had 0 sessions; calibration waits for real Vitruve recordings.
 - Workout readiness in `features/velocity/services/readiness.js` compares today's first tracked set with the same exercise and load from earlier sessions, matching equipment where known. It requires clean m/s values and at least two comparable sessions. The coaching prototype keeps captured metrics, estimates, and entered effort distinct.
 - The lab and automated tests cover synthetic motion and software behavior. Claims about agreement with a transducer require real paired measurements and device testing. See [tracking plan](velocity-tracking-plan.md), [implementation status](velocity-implementation-status.md), [accuracy protocol](velocity-accuracy.md), [prediction methods](velocity-prediction-methods.md), and [coach prototype testing](coach-prototype-testing.md). [Coach plan](coach-plan.md) describes a wider product roadmap, including a real multi-account backend and coach/client review workflow.
 
