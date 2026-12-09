@@ -135,11 +135,18 @@ try {
     await page.$eval('#kg-in', (el) => { el.value='80'; el.dispatchEvent(new Event('input')); });
     await page.click('#start-btn');
     await page.waitForFunction(() => !document.getElementById('done').hidden, { timeout: 25000 });
-    const d = await page.evaluate(() => { const x = window.__liftDiag.diag.export(); return { frames: x.frames.length, events: x.events.length, side: x.frames[x.frames.length - 1].sides[0], shown: !document.getElementById('diag-btn').hidden }; });
+    const d = await page.evaluate(() => {
+      const x = window.__liftDiag.diag.export(), live = document.getElementById('diag-live');
+      return { frames: x.frames.length, events: x.events.length, transitions: x.transitions.length, side: x.frames[x.frames.length - 1].sides[0], shown: !document.getElementById('diag-btn').hidden, live: live && !live.hidden ? live.textContent : '' };
+    });
     assert.equal(errs.length, 0, `diag: ${errs.join('; ')}`);
     assert.ok(d.shown && d.frames > 100 && d.events >= 5, `diag: ${JSON.stringify(d)}`);
     for (const k of ['value', 'path', 'view', 'phase', 'standard', 'why']) assert.ok(k in d.side, `diag frame lacks ${k}`);
-    console.log(`diag=1: ${d.frames} frames and ${d.events} events recorded, export shown`);
+    // The rep lifecycle, recorded and shown live: each side's state, cycle, armed / locked, and its changes of state.
+    for (const k of ['state', 'cycle', 'armed', 'locked', 'rearmAt']) assert.ok(k in d.side.phase, `diag phase lacks ${k}`);
+    assert.ok(d.transitions > 5, `diag: ${d.transitions} lifecycle transitions recorded`);
+    assert.ok(/target/.test(d.live) && /cycle \d+/.test(d.live) && /(armed|LOCKED)/.test(d.live) && /→/.test(d.live), `diag overlay: ${d.live.slice(0, 300)}`);
+    console.log(`diag=1: ${d.frames} frames, ${d.events} events and ${d.transitions} lifecycle transitions recorded, export and live overlay shown`);
     await page.close();
   }
   const lab = await browser.newPage();

@@ -20,10 +20,17 @@
 //   const out = s.push(t, poses, worlds, vw, vh, hands);
 //   out.events: { type: 'standard' | 'rep' | 'update' | 'settled' | 'restandard' | 'rejudged' | 'restart', rep?, ... }
 //     standard: the set's first standard (merged: true when its rep was already shown, given by the other side);
-//     update: a rep both sides did, judged again with the other side's view of it;
+//     update: a rep both sides did, judged again with the other side's view of it (or a rep given while held
+//       part way that went on to its finish);
 //     restandard / rejudged: reps judged again ({ changed, counted }: their numbers);
 //     restart: the count started again ({ why: 'switched' | 'remeasured' }).
 //   s.reps / s.summary() / s.standard / s.relock() / s.override(n, result), like a rep counter.
+//   s.diagnostics(): each side's rep lifecycle (state, cycle, armed / locked, where it rearms, the last
+//     decisions and transitions with their times) and the session's own decisions (reps shown, merged, refused).
+//
+// The count shown is the number of shown reps judged 'counted' (summary): one place, never an increment.
+// Each shown rep has an id unique in the set (rep.id) and the side cycles it came from (rep.cycles): one
+// concentric gives one shown rep, and a side's rep already shown is never shown again.
 
 import { LIFTS, createLiftTracker, VIEW_MIN, VIEW_ADVICE } from './liftTrackers.js';
 import { createRepCounter } from './repEngine.js';
@@ -55,6 +62,9 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
   // is still taken while the near arm rests (a copy of the near arm can't rest while it moves).
   const make = (side, preset = null) => createLiftTracker(lift, { ...(side ? { side, otherRest: def.both ? 0 : 25 } : {}), preset });
   let chans, merged, std, lastSide, locked, act, inputs;
+  // Session decisions (shown, merged, refused), with times; rep ids never repeat within the session.
+  let seq = 0, decisions = [], nowT = NaN;
+  const decide = (kind, reason, extra = {}) => { decisions.push({ t: nowT, kind, reason, ...extra }); if (decisions.length > 300) decisions.shift(); };
   function reset() {
     chans = sides.map((side) => { const tr = make(side); return { side, tr, warm: tr.warming, rc: null, minRange: null, trace: [], m: null }; });
     merged = []; std = null; lastSide = null; locked = false; act = null; inputs = [];
@@ -89,20 +99,31 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       if (v) { const before = v.result; sync(v); events.push({ type: 'settled', rep: v, ...(v.result !== before ? { changed: true } : {}) }); }
       return;
     }
+    // A rep given while held part way, judged again as the lift went on: the same shown rep, never a new one.
+    if (ev.type === 'rejudge') {
+      const v = viewOf(ev.rep);
+      if (v) { const before = v.result; sync(v); if (v.result !== before) { decide('rejudged', `rep ${v.n}: ${before} → ${v.result} (the lift went on)`, { id: v.id }); events.push({ type: 'update', rep: v }); } }
+      return;
+    }
     const rep = ev.rep;
     if (!rep) return;
+    // One concentric, one shown rep: a side's rep that is already shown is never shown again.
+    if (viewOf(rep)) { decide('refused', `side ${c.side ?? '-'} cycle ${rep.cycle}: already shown`, { id: viewOf(rep).id }); return; }
     // The other side's rep at the same time: one rep, done with both.
     const twin = sides.length > 1 ? merged.slice(-3).reverse().find((v) => v.parts.some((p) => p.side !== c.side && sameRep(p.rep, rep, slack)) && (slack > 0 || !v.parts.some((p) => p.side === c.side))) : null;
     if (twin) {
       twin.parts.push({ side: c.side, rep });
+      twin.cycles.push({ side: c.side, cycle: rep.cycle ?? null });
+      decide('merged', `side ${c.side} cycle ${rep.cycle}: the same rep as ${twin.id} (both sides at once)`, { id: twin.id });
       const before = twin.result; sync(twin);
       // The set's first standard, set by a rep the other side had already given (it saw it only in part):
       // the page is still told, on that rep.
       if (ev.type === 'standard' && !std) { std = { side: c.side }; events.push({ type: 'standard', standard: ev.standard, rep: twin, merged: true }); }
       else if (twin.result !== before) events.push({ type: 'update', rep: twin });
     } else {
-      const v = sync({ n: merged.length + 1, parts: [{ side: c.side, rep }] });
+      const v = sync({ n: merged.length + 1, id: `rep-${++seq}`, cycles: [{ side: c.side, cycle: rep.cycle ?? null }], parts: [{ side: c.side, rep }] });
       merged.push(v);
+      decide(v.result === 'counted' ? 'counted' : v.result, `side ${c.side ?? '-'} cycle ${rep.cycle}: shown as rep ${v.n}`, { id: v.id, n: v.n });
       lastSide = c.side;
       if (ev.type === 'standard' && !std) { std = { side: c.side }; events.push({ type: 'standard', standard: ev.standard, rep: v }); }
       else events.push({ type: 'rep', rep: v });
@@ -129,6 +150,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
   function push(t, poses, worlds, vw, vh, hands = null) {
     const events = [];
     let restart = null;
+    nowT = t;
     if (chans.some((c) => c.warm)) { inputs.push({ t, poses, worlds, vw, vh, hands }); while (inputs.length > 1 && t - inputs[0].t > WARM_SECS) inputs.shift(); }
     else if (inputs.length) inputs = [];
     for (const c of chans) {
@@ -142,6 +164,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       const had = merged.length > 0;
       for (const c of chans) { counterFor(c); c.trace = []; }
       merged = []; std = null; lastSide = null;
+      decide('restart', restart === 'switched' ? 'someone else turned out to be the lifter: the count started again' : 'the measure changed: the count started again');
       if (had) events.push({ type: 'restart', why: restart });
     }
     for (const c of chans) {
@@ -253,7 +276,29 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       v.result = result;
       return v;
     },
+    /**
+     * The rep lifecycle, for the diagnostics overlay: per side its state, cycle, armed / locked, where it rearms,
+     * the reading now and how far along its standard that is, the standard's range (the ROM each rep is held
+     * to), and its last decisions and transitions; plus the session's decisions. Read-only.
+     */
+    diagnostics() {
+      return {
+        lift, counted: merged.filter((r) => r.result === 'counted').length,
+        sides: chans.map((c) => {
+          const ph = c.rc.phase, st = c.rc.standard, v = c.m && c.m.ok ? c.m.value : NaN, log = c.rc.log;
+          const span = st ? st.start - st.finish : NaN;
+          return {
+            side: c.side, state: ph.state, cycle: ph.cycle, armed: ph.armed, locked: ph.locked, emitted: ph.emitted, why: ph.why,
+            rearmAt: ph.rearmAt, value: v, start: ph.peak, finish: ph.trough, standard: st, rom: span,
+            progress: Number.isFinite(span) && span > 0 && Number.isFinite(v) ? (st.start - v) / span : NaN,
+            transitions: log.transitions.slice(-12), decisions: log.decisions.slice(-12),
+          };
+        }),
+        decisions: decisions.slice(-20),
+        reps: merged.map((v) => ({ id: v.id, n: v.n, result: v.result, side: v.side, both: v.both, cycles: v.cycles.slice(), startT: v.startT, liftT: v.liftT, topT: v.topT })),
+      };
+    },
     /** Start the set again (new trackers too). */
-    reset() { reset(); for (const c of chans) counterFor(c); },
+    reset() { reset(); for (const c of chans) counterFor(c); decisions = []; },
   };
 }

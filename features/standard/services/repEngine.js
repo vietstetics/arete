@@ -38,6 +38,28 @@ export function oneEuro({ minCutoff = 1.5, beta = 0.05, dCutoff = 1.0 } = {}) {
   };
 }
 
+/**
+ * A running median of the last `secs` of readings, then the One Euro filter: the first stage of the lift
+ * trackers' smoothing (liftTrackers.js createLiftTracker), for the paths that read a value straight from the
+ * pose (the squat, bench and deadlift heights; offline, pipeline.js). A reading the model put somewhere else
+ * for a frame or two never gets through, so it can't become the top or the bottom of a rep that never
+ * happened; anything held longer than half the window passes whole (a real turn at the bottom takes far
+ * longer). A length of time, not of frames, so every phone filters the same.
+ */
+export function medianEuro({ secs = 0.15, ...euroOpts } = {}) {
+  const smooth = oneEuro(euroOpts);
+  let win = [];
+  return {
+    filter(value, t) {
+      win.push({ t, v: value });
+      while (win.length > 1 && t - win[0].t > secs - 1e-6) win.shift();
+      const s = win.map((q) => q.v).sort((a, b) => a - b);
+      return smooth.filter(s[(s.length - 1) >> 1], t);
+    },
+    reset() { win = []; smooth.reset(); },
+  };
+}
+
 export const DEFAULTS = {
   minRange: 40,        // degrees a movement must cover to be a rep at all
   hysteresis: 20,      // degrees past a turning point before it's confirmed
@@ -50,16 +72,67 @@ export const DEFAULTS = {
   restartGap: 1.0,     // seconds unseen at rest before the next reading starts afresh (longer: they may have moved off)
   startHoldSecs: 0.2,  // seconds a just-found reading must hold still, at the furthest back it has been, to show the limb was at its start
   startHoldShare: 0.25, // how still: within this share of the hysteresis (a limb found mid-lift moves further than that in 0.1 s)
+  // The rep lifecycle (createLifecycle):
+  rearmShare: 0.5,     // after a rep, the counter rearms only once the limb is back past this share of the range from the finish
+  holdSecs: 0.75,      // a lift held this long at its furthest point is complete (no waiting for it to be lowered)
+  holdShare: 0.35,     // held: within this share of the lift's hysteresis over holdSecs
+  minLiftSecs: 0.1,    // a concentric takes at least this long (the fastest real ones take 0.25 s or more): faster is
+                       // the model snapping a limb somewhere for a frame or two, never a rep
 };
 
 // Squat and bench measure height in body-length percent (§ height measures
 // below), not degrees, so they get their own thresholds.
 export const HEIGHT_DEFAULTS = { minRange: 20, hysteresis: 10, tolFloor: 4 };
 
+// ── The rep lifecycle ─────────────────────────────────────
+// One counted event per concentric, whatever happens after it:
+//   ready → concentric → complete (the rep is given once, under its cycle number) → hold → eccentric →
+//   back in the start region → ready (rearmed).
+// Between the rep and the return the counter is locked: a hold of any length, shaking, a squeeze, a sag and
+// re-curl, a fast lowering and its bounce are that rep's own hold and eccentric, and none of them can start
+// a rep. A concentric can only begin once the limb is back in the start region: past the middle of the
+// range (the standard's; before rep 1 sets it, the locked rep's own). Each concentric's rep is given once:
+// a second completion of the same cycle is refused, and logged. Every state change and every decision
+// (counted, short, unclear, ignored, refused) is kept with its time and reason, for the diagnostics.
+export const LIFECYCLE_STATES = ['ready', 'concentric', 'complete', 'hold', 'eccentric'];
+export function createLifecycle({ keep = 300 } = {}) {
+  let state = 'ready', cycle = 0, why = '';
+  const emitted = new Set(), transitions = [], decisions = [];
+  const remember = (list, x) => { list.push(x); if (list.length > keep) list.shift(); };
+  const go = (t, to, reason) => { if (state !== to) { remember(transitions, { t, from: state, to, why: reason, cycle }); state = to; } };
+  const decide = (t, kind, reason, rep = null) => { why = reason; remember(decisions, { t, cycle, kind, reason, ...(rep ? { n: rep.n, result: rep.result } : {}) }); };
+  return {
+    get state() { return state; },
+    get cycle() { return cycle; },
+    get why() { return why; },
+    /** Has this concentric's rep been given? */
+    get emitted() { return emitted.has(cycle); },
+    go, decide,
+    /** A concentric begins: a new cycle. */
+    begin(t, reason) { cycle += 1; go(t, 'concentric', reason); return cycle; },
+    /** This cycle's rep event, once. A second completion of the same cycle is refused (null) and logged. */
+    give(t, ev, reason) {
+      if (!ev || !ev.rep) return ev;
+      if (emitted.has(cycle)) { decide(t, 'refused', 'this concentric already gave its rep (a second completion)'); return null; }
+      emitted.add(cycle); ev.rep.cycle = cycle; decide(t, ev.rep.result, reason, ev.rep);
+      return ev;
+    },
+    log() { return { transitions: transitions.slice(), decisions: decisions.slice() }; },
+  };
+}
+const rnd = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : v);
+
 /**
  * Rep counter for a flexion movement (angle falls during the lift).
  *   const rc = createRepCounter(); rc.push(t, angle, confident) → event|null
  * Events: { type: 'standard', standard } then { type: 'rep', rep } per rep.
+ * Lifecycle (above): a rep is given once per concentric, the counter then stays locked through the hold and
+ *   the eccentric, and rearms only back in the start region (rearmShare of the range from the finish).
+ * A concentric is complete when it turns back (by the hysteresis) or is held still at its furthest point
+ *   for holdSecs (a set that ends at the top: every eccentric-first lift's last rep; a long hold before
+ *   lowering). A rep given while held part way (a sticking point) that goes on after all is the same rep:
+ *   it follows the lift and is judged again ({ type: 'rejudge', rep } if its result changes; rep 1's
+ *   standard goes with it).
  * early: true — once the standard exists, a rep is given the moment it reaches the standard's
  *   Finish (no waiting for the weight to come back down, or for the next rep when you rest at
  *   the finish, as on dips). Its top keeps deepening until it turns, then { type: 'settled', rep }
@@ -80,7 +153,8 @@ export const HEIGHT_DEFAULTS = { minRange: 20, hysteresis: 10, tolFloor: 4 };
  *   sets it, each earlier unclear rep whose seen part already reached both of its ends counts (what was
  *   hidden could only have made it bigger; one over twice rep 1's size stays unclear). The standard
  *   event then carries rejudged: [rep numbers].
- * Every rep carries liftT: when it left the start (the value passed the turn threshold).
+ * Every rep carries liftT: when it left the start (the value passed the turn threshold), and cycle: its
+ *   concentric's number (unique in the set).
  */
 export function createRepCounter(opts = {}) {
   const o = { ...DEFAULTS, ...opts };
@@ -89,16 +163,20 @@ export function createRepCounter(opts = {}) {
   // Turning-point tracking. dir 'extend' = angle rising (lowering the weight).
   let dir = 'extend', peak = null, peakT = 0, trough = null, troughT = 0;
   let repFrames = 0, repLow = 0, lastConfT = null, gap = 0, started = false, lastT = -Infinity;
-  let given = null; // early: this lift's rep, already given at the Finish line
+  let given = null; // this lift's rep, already given (at the Finish line, or held at its top) before it turned
   let restandardised = false;
   // liftT: when this lift left the start. startHidden: the start was found again after the camera lost
   // the limb (it may have been further out than seen); repStartHidden: that, for the lift under way.
-  let liftT = 0, startHidden = false, repStartHidden = false;
+  let liftT = 0, liftFromT = 0, startHidden = false, repStartHidden = false;
   // fresh: the reading was only just found (first of the set, or again after a long loss), and nothing
   // has yet shown the limb at its start.
   let fresh = null; // { t: when found, at: the reading then, hist: the readings since, back to startHoldSecs ago }
   // Stretches of this lift the camera lost the limb for (over 0.12 s): [value before, value after].
   let gaps = [], lastConfV = NaN;
+  // The lifecycle. lock: after a rep, through its hold and eccentric, until back in the start region.
+  // still: the lift's readings over the last holdSecs (held at its furthest point: complete).
+  const lc = createLifecycle();
+  let lock = null, still = [];
   // After a judged rep: was rep 1 the odd one out? (see `restandard` above)
   function review(ev) {
     if (restandardised || o.restandard === false || !standard || !ev || !ev.rep) return ev;
@@ -167,6 +245,58 @@ export function createRepCounter(opts = {}) {
     if ((shortFinish && hiddenTop) || (shortStart && hiddenStart)) return { result: 'unclear', shortStart: false, shortFinish: false };
     return { result: shortStart || shortFinish ? 'short' : 'counted', shortStart, shortFinish };
   }
+  const unclearNow = () => repFrames > 0 && (repLow / repFrames > o.unclearShare || gap > o.maxGap);
+  // The start region: the limb is back past this (the middle of the standard's range; before rep 1 sets it,
+  // of the locked rep's own range). The counter rearms there, never before.
+  function rearmLine() {
+    if (standard) return standard.finish + o.rearmShare * (standard.start - standard.finish);
+    const r = lock && lock.rep;
+    return r ? r.top + o.rearmShare * (r.bottom - r.top) : -Infinity;
+  }
+  const startFresh = (t, angle) => ({ t, at: angle, hist: [{ t, v: angle }] });
+
+  // The lift from `peak` to `trough` is over (it turned back, or is held at its furthest point): its rep
+  // event and why, or only why it isn't a rep (too small: a twitch).
+  function finishLift(how) {
+    const bottom = peak, top = trough, startT = peakT;
+    // Its real top may have been missed if much of the lift went unseen, or the deepest point seen sits at
+    // the edge of a stretch the camera lost the limb for (it may have gone further in there).
+    const unclear = unclearNow();
+    const topHidden = unclear || gaps.some(([a, b]) => Math.min(a, b) <= top + H() / 2);
+    if (bottom - top < o.minRange) return { why: `${how}: moved ${rnd(bottom - top)}, under the smallest rep (${o.minRange}): not a rep` };
+    if (troughT - liftFromT < o.minLiftSecs) return { why: `${how}: lifted in ${Math.round(1000 * (troughT - liftFromT))} ms — faster than any limb (a glitch of the model): not a rep` };
+    if (standard && bottom - top < o.twitchPct * (standard.start - standard.finish)) return { why: `${how}: ${Math.round((100 * (bottom - top)) / (standard.start - standard.finish))}% of the standard range: not a rep` };
+    if (!standard) {
+      // Rep 1 sets the standard: only from a rep seen whole.
+      if (unclear || repStartHidden) {
+        const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, result: 'unclear', shortStart: false, shortFinish: false, isStandard: false };
+        reps.push(rep);
+        return { ev: { type: 'rep', rep }, why: `${how}: unclear (${repStartHidden ? 'its start was not seen' : 'the camera lost the limb'})` };
+      }
+      standard = { start: bottom, finish: top };
+      const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, result: 'counted', shortStart: false, shortFinish: false, isStandard: true };
+      // Reps before it the camera partly lost: judged now by what was seen of them. (Not one over twice
+      // its size: next to a rep 1 that small, it says more about rep 1 than about itself, as in review().)
+      const rejudged = [], span = standard.start - standard.finish;
+      for (const r of reps) {
+        const size = r.bottom - r.top;
+        if (r.result === 'unclear' && size >= o.twitchPct * span && size < 2 * span && judge(r.bottom, r.top).result === 'counted') { r.result = 'counted'; rejudged.push(r.n); }
+      }
+      reps.push(rep);
+      return { ev: { type: 'standard', standard: { ...standard, tol: tol() }, rep, ...(rejudged.length ? { rejudged } : {}) }, why: `${how}: rep 1, sets the standard` };
+    }
+    const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, ...judge(bottom, top, topHidden, repStartHidden), isStandard: false };
+    reps.push(rep);
+    const why = rep.result === 'short' ? `missed the ${[rep.shortStart && 'start', rep.shortFinish && 'finish'].filter(Boolean).join(' and the ')}` : rep.result;
+    return { ev: review({ type: 'rep', rep }), why: `${how}: ${why}` };
+  }
+  // The rep is in: locked through its hold and eccentric until the limb is back in the start region.
+  function lockOn(t, rep, why, found = false) {
+    // found: the limb was only just found again after a long loss (its next start may be out of sight).
+    lock = { rep, top: trough, high: trough, found };
+    dir = 'extend';
+    lc.go(t, 'hold', why);
+  }
 
   function push(t, angle, confident = true) {
     if (!Number.isFinite(t) || t <= lastT) return null;
@@ -179,13 +309,33 @@ export function createRepCounter(opts = {}) {
     // shorter loss is the same lift going on: seen at the start, then seen at the finish, it's a rep.)
     // Either way, the next rep's start wasn't seen (see startHidden).
     const found = lastConfT !== null && t - lastConfT > o.restartGap;
-    if (found && dir === 'extend') { peak = angle; peakT = t; startHidden = true; fresh = { t, at: angle, hist: [{ t, v: angle }] }; }
+    if (found && dir === 'extend' && !lock) { peak = angle; peakT = t; startHidden = true; fresh = startFresh(t, angle); }
+    const seenBefore = lastConfT; // the last moment the limb was seen before this reading
     lastConfT = t; lastConfV = angle;
 
     // The very first reading: what came before it wasn't seen, so it can't be taken as where the rep
     // started (found half way up a lift, that lift would set the standard at half its size). The start
     // counts as seen once the reading moves back towards it, or holds near it (the extend branch below).
-    if (peak === null) { peak = angle; peakT = t; startHidden = true; fresh = { t, at: angle, hist: [{ t, v: angle }] }; return null; }
+    if (peak === null) { peak = angle; peakT = t; startHidden = true; fresh = startFresh(t, angle); return null; }
+
+    if (lock) {
+      if (found) lock.found = true;
+      // Back in the start region: rearmed. The next rep's start is the furthest back it goes from here.
+      if (angle >= rearmLine()) {
+        // Found again during this rep's lowering (or only now): the next start may have been out of sight.
+        const hidden = found || lock.found;
+        lock = null; dir = 'extend'; peak = angle; peakT = t;
+        startHidden = hidden; fresh = hidden ? startFresh(t, angle) : null;
+        lc.go(t, 'ready', 'back in the start region: rearmed');
+        return null;
+      }
+      if (angle > lock.high) lock.high = angle;
+      // Back towards the finish before getting there (a squeeze, a sag and re-curl, shaking, a bounce of the
+      // weight): this rep's own hold or lowering, never a rep.
+      if (lock.high - angle >= H()) { lc.decide(t, 'ignored', 'moved back towards the finish before returning to the start region: the same rep'); lock.high = angle; }
+      lc.go(t, angle <= lock.top + H() ? 'hold' : 'eccentric', angle <= lock.top + H() ? 'at the top' : 'lowering');
+      return null;
+    }
 
     if (dir === 'extend') {
       // Seen at (or past) the start: not hidden. (Not on the frame it was found again: that reading is
@@ -212,60 +362,80 @@ export function createRepCounter(opts = {}) {
         }
       }
       if (angle < peak - H()) {
-        // Left the stretch: a lift has begun. The rep's Start is `peak`.
+        // Left the stretch: a lift (a concentric) has begun. The rep's Start is `peak`.
         dir = 'flex'; trough = angle; troughT = t; repFrames = 1; repLow = 0; gap = 0; liftT = t; repStartHidden = startHidden; gaps = [];
+        // The lift's time is counted from the last moment the limb was seen at the start: a lift the camera
+        // missed part of (seen at the start, found again at the top) is not "faster than any limb".
+        liftFromT = seenBefore ?? t;
+        still = [{ t, v: angle }];
+        lc.begin(t, `left the start by ${rnd(peak - angle)}`);
       }
       return null;
     }
 
-    // dir === 'flex' (lifting)
-    const unclearNow = () => repFrames > 0 && (repLow / repFrames > o.unclearShare || gap > o.maxGap);
+    // dir === 'flex' (lifting: the concentric)
+    still.push({ t, v: angle });
+    while (still.length > 1 && t - still[1].t >= o.holdSecs - 1e-6) still.shift();
     if (angle < trough) {
       trough = angle; troughT = t;
-      if (given) { given.top = trough; given.topT = troughT; return null; }
+      if (given) {
+        given.top = trough; given.topT = troughT;
+        // Given while held part way, and the lift went on after all (a sticking point): the same rep, followed
+        // to its real top and judged again (rep 1: its standard's finish goes with it).
+        if (given.byHold && given.result !== 'unclear') {
+          if (given.isStandard) standard.finish = Math.min(standard.finish, trough);
+          else {
+            const was = given.result;
+            Object.assign(given, judge(given.bottom, given.top, false, repStartHidden));
+            if (given.result !== was) { lc.decide(t, given.result, 'the lift went on after a stop: the same rep, judged again', given); return { type: 'rejudge', rep: given }; }
+          }
+        }
+        return null;
+      }
       // Reached the standard's Finish: the rep is done as far as judging goes. Give it now.
-      if (o.early && standard && trough <= standard.finish + tol() && peak - trough >= o.minRange) {
+      if (o.early && standard && trough <= standard.finish + tol() && peak - trough >= o.minRange && troughT - liftFromT >= o.minLiftSecs) {
         given = { n: reps.length + 1, bottom: peak, top: trough, startT: peakT, liftT, topT: troughT, ...judge(peak, trough, false, repStartHidden), isStandard: false };
         reps.push(given);
-        return review({ type: 'rep', rep: given });
+        lc.go(t, 'complete', "reached the standard's finish");
+        const out = lc.give(t, review({ type: 'rep', rep: given }), "reached the standard's finish");
+        lc.go(t, 'hold', 'the rep is in: locked at its finish');
+        return out;
       }
       return null;
     }
-    if (angle <= trough + H()) return null;
-
-    // Turned back down: the rep's top was `trough`. Judge it now. Its real top may have been missed if
-    // much of the lift went unseen, or the deepest point seen sits at the edge of a stretch the camera
-    // lost the limb for (it may have gone further in there).
-    const bottom = peak, top = trough, startT = peakT;
-    const unclear = unclearNow();
-    const topHidden = unclear || gaps.some(([a, b]) => Math.min(a, b) <= top + H() / 2);
-    dir = 'extend'; peak = angle; peakT = t; startHidden = found; fresh = found ? { t, at: angle, hist: [{ t, v: angle }] } : null; // found again only now: the next start was out of sight
-    if (given) { const rep = given; given = null; return { type: 'settled', rep }; }
-    if (bottom - top < o.minRange) return null; // a twitch, not a rep
-    if (standard && bottom - top < o.twitchPct * (standard.start - standard.finish)) return null; // a fraction of a rep: a twitch too
-
-    if (!standard) {
-      // Rep 1 sets the standard: only from a rep seen whole.
-      if (unclear || repStartHidden) {
-        const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, result: 'unclear', shortStart: false, shortFinish: false, isStandard: false };
-        reps.push(rep);
-        return { type: 'rep', rep };
+    if (angle > trough + H()) {
+      // Turned back: the concentric is over. A rep already given only settles (its top is final now).
+      if (given) { const rep = given; given = null; lockOn(t, rep, 'turned back: its top is final', found); return { type: 'settled', rep }; }
+      const done = finishLift('turned back');
+      if (!done.ev) {
+        // Too small to be a rep (a twitch): never counted, and the counter is still at its start.
+        lc.decide(t, 'ignored', done.why);
+        dir = 'extend'; peak = angle; peakT = t; startHidden = found; fresh = found ? startFresh(t, angle) : null;
+        lc.go(t, 'ready', 'not a rep');
+        return null;
       }
-      standard = { start: bottom, finish: top };
-      const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, result: 'counted', shortStart: false, shortFinish: false, isStandard: true };
-      // Reps before it the camera partly lost: judged now by what was seen of them. (Not one over twice
-      // its size: next to a rep 1 that small, it says more about rep 1 than about itself, as in review().)
-      const rejudged = [], span = standard.start - standard.finish;
-      for (const r of reps) {
-        const size = r.bottom - r.top;
-        if (r.result === 'unclear' && size >= o.twitchPct * span && size < 2 * span && judge(r.bottom, r.top).result === 'counted') { r.result = 'counted'; rejudged.push(r.n); }
-      }
-      reps.push(rep);
-      return { type: 'standard', standard: { ...standard, tol: tol() }, rep, ...(rejudged.length ? { rejudged } : {}) };
+      lc.go(t, 'complete', 'turned back');
+      lockOn(t, done.ev.rep, 'locked: hold and eccentric', found);
+      return lc.give(t, done.ev, done.why);
     }
-    const rep = { n: reps.length + 1, bottom, top, startT, liftT, topT: troughT, ...judge(bottom, top, topHidden, repStartHidden), isStandard: false };
-    reps.push(rep);
-    return review({ type: 'rep', rep });
+    // Held still at its furthest point for holdSecs: the concentric is over (a set that ends at the top, or a
+    // hold before lowering). Its rep is given now; if the lift goes on after all, the same rep follows it.
+    if (!given && o.holdSecs > 0 && t - still[0].t >= o.holdSecs - 1e-6) {
+      let lo = Infinity, hi = -Infinity;
+      for (const q of still) { lo = Math.min(lo, q.v); hi = Math.max(hi, q.v); }
+      const band = o.holdShare * o.hysteresis;
+      if (hi - trough <= band) {
+        const done = finishLift(`held ${o.holdSecs} s`);
+        if (done.ev) {
+          given = done.ev.rep; given.byHold = true;
+          lc.go(t, 'complete', 'held at its furthest point');
+          const out = lc.give(t, done.ev, done.why);
+          lc.go(t, 'hold', 'the rep is in: locked where it was held');
+          return out;
+        }
+      }
+    }
+    return null;
   }
 
   return {
@@ -279,9 +449,20 @@ export function createRepCounter(opts = {}) {
     /**
      * Where the counter is, for diagnostics: dir 'extend' (at or going back to the start) or 'flex' (lifting),
      * the start and furthest-in reading of the lift under way, whether its start was seen, and the
-     * hysteresis now (the movement that counts as a turn).
+     * hysteresis now (the movement that counts as a turn). Lifecycle: state (ready, concentric, complete,
+     * hold, eccentric), cycle (this concentric's number), armed (a concentric can begin), locked (the
+     * cycle's rep is in; waiting for the return), rearmAt (the reading that rearms it), emitted (this
+     * cycle's rep was given) and why (the last decision).
      */
-    get phase() { return { dir, peak, trough: dir === 'flex' ? trough : null, startSeen: !(dir === 'flex' ? repStartHidden : startHidden), fresh: !!fresh, H: H() }; },
+    get phase() {
+      return {
+        dir, peak, trough: dir === 'flex' ? trough : null, startSeen: !(dir === 'flex' ? repStartHidden : startHidden), fresh: !!fresh, H: H(),
+        state: lc.state, cycle: lc.cycle, armed: !lock && dir === 'extend', locked: !!lock || !!given, rearmAt: lock ? rearmLine() : null,
+        emitted: lc.emitted, why: lc.why,
+      };
+    },
+    /** Every lifecycle transition and decision so far (the last 300 of each): { t, from, to, why, cycle } / { t, cycle, kind, reason }. */
+    get log() { return lc.log(); },
     summary() {
       return {
         counted: reps.filter((r) => r.result === 'counted').length,
@@ -299,12 +480,13 @@ export function createRepCounter(opts = {}) {
  * The value is a height: high at lockout, low at depth.
  * A rep is judged when you are back up, not at the bottom: it counts the
  * moment you return to the locked-out height, or it is judged short if you
- * turn back down before getting there.
+ * turn back down before getting there after getting at least rearmShare of
+ * the way up (less is a bounce at the bottom: still the same rep).
  *   const rc = createReturnCounter(HEIGHT_DEFAULTS); rc.push(t, height, confident)
  * Same events, API and rep shape as createRepCounter, with Start = lockout
  * and Finish = depth: rep.bottom is the lockout reached at the end of the
  * rep, rep.top the depth; shortStart = missed lockout, shortFinish = missed
- * depth.
+ * depth. Every rep carries its cycle (createLifecycle): one rep per cycle.
  * Options for pull-ups (off unless set):
  *   swayTol    — push(t, value, confident, sway) with sway a number or an
  *                array (e.g. hip position in torso lengths). Rep 1 records how
@@ -317,27 +499,41 @@ export function createRepCounter(opts = {}) {
  *                down). The counter runs on the height upside down; every
  *                value it gives back (bottom, top, the standard) is the
  *                height itself. Start = the floor, Finish = lockout.
+ *                Such a lift (concentricFirst, on by default with invert) is
+ *                complete at its top — turned back down by the hysteresis, or
+ *                held there for holdSecs — not back on the floor, and stays
+ *                locked through the hold and the lowering until the bar is back
+ *                past the middle of the range: a lockout held any length, a
+ *                sag and re-lift, a fast lowering never make another rep.
+ *                rep.bottom is then where the lift began.
  */
 export function createReturnCounter(opts = {}) {
   const o = { ...DEFAULTS, ...opts };
   const sg = o.invert ? -1 : 1;
+  const cf = o.concentricFirst ?? !!o.invert;
   let standard = null;
   let reps = [];
   // 'top' = at lockout (tracking how high it gets), 'down' = descending
-  // (tracking the deepest point), 'up' = coming back up.
+  // (tracking the deepest point), 'up' = coming back up; concentric first:
+  // 'top' = on the floor, 'down' = the lift, 'locked' = its hold and lowering.
   let phase = 'top', peak = null, startTop = 0, trough = 0, troughT = 0, rise = 0;
   let repFrames = 0, repLow = 0, lastConfT = null, gap = 0, started = false, lastT = -Infinity;
   // A rep counts the moment it passes the lockout line; its recorded lockout
   // keeps rising to the real top until the next descent starts.
   let finishing = null;
   let swayLo = null, swayHi = null, ticked = false;
+  const lc = createLifecycle();
+  let lock = null, still = [];
 
   const H = () => (standard ? Math.max(o.hysteresis * 0.75, o.hysteresisPct * (standard.start - standard.finish)) : o.hysteresis);
   const tol = () => (standard ? Math.max(o.tolFloor, o.tolPct * (standard.start - standard.finish)) : o.tolFloor);
 
-  function beginDescent(from, v, t) {
-    phase = 'down'; startTop = from; trough = v; troughT = t; repFrames = 1; repLow = 0; gap = 0; finishing = null;
-    swayLo = null; swayHi = null; ticked = false;
+  let downT = 0; // when this descent (concentric first: this lift) began: the last moment seen before it
+  function beginDescent(from, v, t, seenT = t) {
+    phase = 'down'; startTop = from; trough = v; troughT = t; repFrames = 1; repLow = 0; gap = 0; finishing = null; downT = seenT;
+    swayLo = null; swayHi = null; ticked = false; still = [{ t, v }];
+    lc.begin(t, cf ? 'the lift began' : 'the descent began');
+    if (!cf) lc.go(t, 'eccentric', 'going down');
   }
   function trackSway(sway) {
     if (sway == null) return;
@@ -347,11 +543,12 @@ export function createReturnCounter(opts = {}) {
     xs.forEach((x, i) => { if (x < swayLo[i]) swayLo[i] = x; if (x > swayHi[i]) swayHi[i] = x; });
   }
   const swayRange = () => (swayLo ? Math.max(...swayHi.map((h, i) => h - swayLo[i])) : null);
+  const unclearNow = () => repFrames > 0 && (repLow / repFrames > o.unclearShare || gap > o.maxGap);
 
   // The rep is over: `lockout` is how high it came back. `turnedDown` means
   // it never reached the lockout and the next rep's descent has begun.
   function complete(lockout, t, v, turnedDown) {
-    const unclear = repFrames > 0 && (repLow / repFrames > o.unclearShare || gap > o.maxGap);
+    const unclear = unclearNow();
     const sway = swayRange();
     const base = { n: reps.length + 1, bottom: sg * lockout, top: sg * trough, topT: troughT, sway, shortSwing: false };
     let event;
@@ -377,9 +574,47 @@ export function createReturnCounter(opts = {}) {
       const rep = { ...base, result, shortStart: unclear ? false : shortStart, shortFinish: unclear ? false : shortFinish, shortSwing: unclear ? false : shortSwing, isStandard: false };
       reps.push(rep); event = { type: 'rep', rep };
     }
+    lc.go(t, 'complete', turnedDown ? 'sank back before the lockout' : 'back at the lockout');
+    const out = lc.give(t, event, turnedDown ? 'turned back down before the lockout: short' : `back at the lockout: ${event.rep.result}`);
     if (turnedDown) beginDescent(lockout, v, t);
-    else { phase = 'top'; peak = v; finishing = event.rep; }
-    return event;
+    else { phase = 'top'; peak = v; finishing = event.rep; lc.go(t, 'hold', 'at the lockout'); }
+    return out;
+  }
+
+  // Concentric first: the lift reached its top (turned back down, or held there). The rep is judged now,
+  // from where it began (startTop) to its top (trough), then locked until the bar is back down.
+  function completeTop(t, how) {
+    if (startTop - trough < o.minRange) return null; // a tug, not a rep (the caller goes back to the floor)
+    if (troughT - downT < o.minLiftSecs) return null; // faster than any lift: a glitch of the model
+    const unclear = unclearNow(), sway = swayRange();
+    const base = { n: reps.length + 1, bottom: sg * startTop, top: sg * trough, topT: troughT, sway, shortSwing: false };
+    let event;
+    if (!standard) {
+      if (unclear) { const rep = { ...base, result: 'unclear', shortStart: false, shortFinish: false, isStandard: false }; reps.push(rep); event = { type: 'rep', rep }; }
+      else {
+        standard = { start: startTop, finish: trough, sway };
+        const rep = { ...base, result: 'counted', shortStart: false, shortFinish: false, isStandard: true };
+        reps.push(rep); event = { type: 'standard', standard: outward(), rep };
+      }
+    } else {
+      const shortStart = startTop < standard.start - tol();
+      const shortFinish = trough > standard.finish + tol();
+      const shortSwing = o.swayTol != null && standard.sway != null && sway != null && sway > standard.sway + o.swayTol;
+      const result = unclear ? 'unclear' : shortStart || shortFinish || shortSwing ? 'short' : 'counted';
+      const rep = { ...base, result, shortStart: unclear ? false : shortStart, shortFinish: unclear ? false : shortFinish, shortSwing: unclear ? false : shortSwing, isStandard: false };
+      reps.push(rep); event = { type: 'rep', rep };
+    }
+    lock = { rep: event.rep, top: trough, bottom: startTop, high: trough };
+    phase = 'locked';
+    lc.go(t, 'complete', how);
+    const out = lc.give(t, event, `${how}: ${event.rep.result}`);
+    lc.go(t, 'hold', 'locked: hold and lowering');
+    return out;
+  }
+  // Concentric first: back past the middle of the range (the standard's; before it, the locked rep's own).
+  function rearmLine() {
+    if (standard) return standard.finish + o.rearmShare * (standard.start - standard.finish);
+    return lock ? lock.top + o.rearmShare * (lock.bottom - lock.top) : -Infinity;
   }
 
   const outward = () => ({ ...standard, start: sg * standard.start, finish: sg * standard.finish, tol: tol() });
@@ -390,30 +625,71 @@ export function createReturnCounter(opts = {}) {
     const value = sg * raw;
     const good = confident && Number.isFinite(value);
     if (!started) { lastConfT = t; started = true; }
-    const inRep = phase !== 'top';
+    const inRep = phase === 'down' || phase === 'up';
     if (inRep) { repFrames++; if (!good) repLow++; }
     if (!good) { if (inRep) gap = Math.max(gap, t - (lastConfT ?? t)); return null; }
     if (inRep) { gap = Math.max(gap, t - lastConfT); trackSway(sway); }
-    if (!inRep && lastConfT !== null && t - lastConfT > o.maxGap) { peak = value; finishing = null; }
+    if (phase === 'top' && lastConfT !== null && t - lastConfT > o.maxGap) { peak = value; finishing = null; }
+    const seenBefore = lastConfT;
     lastConfT = t;
 
     if (peak === null) { peak = value; return null; }
 
+    if (phase === 'locked') {
+      // Concentric first, the rep is in: its hold (the top may still rise a little) and its lowering, until
+      // the bar is back past the middle of the range. Nothing here starts a rep.
+      if (value >= rearmLine()) {
+        lock = null; phase = 'top'; peak = value;
+        lc.go(t, 'ready', 'back in the start region: rearmed');
+        return null;
+      }
+      if (value < lock.top && value <= lock.high) { lock.top = value; lock.rep.top = sg * value; lock.rep.topT = t; }
+      if (value > lock.high) lock.high = value;
+      if (lock.high - value >= H()) { lc.decide(t, 'ignored', 'lifted again before the bar was back down: the same rep'); lock.high = value; }
+      lc.go(t, value <= lock.top + H() ? 'hold' : 'eccentric', value <= lock.top + H() ? 'at the top' : 'lowering');
+      return null;
+    }
+
     if (phase === 'top') {
       if (value > peak) { peak = value; if (finishing && peak > sg * finishing.bottom) finishing.bottom = sg * peak; }
-      else if (value < peak - H()) beginDescent(peak, value, t);
+      else if (value < peak - H()) beginDescent(peak, value, t, seenBefore ?? t);
       return null;
     }
 
     if (phase === 'down') {
+      if (cf) {
+        still.push({ t, v: value });
+        while (still.length > 1 && t - still[1].t >= o.holdSecs - 1e-6) still.shift();
+      }
       if (value < trough) {
         trough = value; troughT = t;
         if (o.emitFinish && standard && !ticked && value <= standard.finish + tol()) { ticked = true; return { type: 'finish', t }; }
         return null;
       }
+      if (cf) {
+        // Concentric first: the lift is over when it turns back down, or is held at its top.
+        let how = null;
+        if (value > trough + H()) how = 'turned back down';
+        else if (o.holdSecs > 0 && t - still[0].t >= o.holdSecs - 1e-6) {
+          let lo = Infinity, hi = -Infinity;
+          for (const q of still) { lo = Math.min(lo, q.v); hi = Math.max(hi, q.v); }
+          if (hi - trough <= o.holdShare * o.hysteresis) how = `held ${o.holdSecs} s at the top`;
+        }
+        if (!how) return null;
+        const ev = completeTop(t, how);
+        if (ev === null && !lock) {
+          if (how === 'turned back down') {
+            lc.decide(t, 'ignored', startTop - trough < o.minRange ? `${how}: moved ${Math.round(startTop - trough)}, under the smallest rep (${o.minRange})` : `${how}: lifted in ${Math.round(1000 * (troughT - downT))} ms — a glitch of the model: not a rep`);
+            phase = 'top'; peak = Math.max(value, startTop); lc.go(t, 'ready', 'not a rep');
+          }
+          return null;
+        }
+        return ev;
+      }
       if (value <= trough + H()) return null;
-      if (startTop - trough < o.minRange) { phase = 'top'; peak = value; return null; } // a dip, not a rep
+      if (startTop - trough < o.minRange) { lc.decide(t, 'ignored', `a dip of ${Math.round(startTop - trough)}, under the smallest rep (${o.minRange})`); phase = 'top'; peak = value; lc.go(t, 'ready', 'not a rep'); return null; } // a dip, not a rep
       phase = 'up'; rise = value;
+      lc.go(t, 'concentric', 'coming back up');
       return null;
     }
 
@@ -422,8 +698,24 @@ export function createReturnCounter(opts = {}) {
     const lockedOut = standard
       ? value >= standard.start - tol()
       : value >= startTop - Math.max(o.tolFloor, o.tolPct * (startTop - trough)); // rep 1: back where it began
-    if (lockedOut) return complete(value, t, value, false);
-    if (value < rise - H()) return complete(rise, t, value, true);
+    if (lockedOut) {
+      // From the bottom back to the lockout faster than any body moves: the model put the body somewhere for a
+      // frame or two (a glitch), not a rep. Back at the top as if nothing happened.
+      if (t - troughT < o.minLiftSecs) { lc.decide(t, 'ignored', `back up in ${Math.round(1000 * (t - troughT))} ms — a glitch of the model: not a rep`); phase = 'top'; peak = Math.max(value, startTop); lc.go(t, 'ready', 'not a rep'); return null; }
+      return complete(value, t, value, false);
+    }
+    if (value < rise - H()) {
+      // Sank back before the lockout. Only an attempt that got rearmShare of the way up is a rep of its own (a
+      // failed one: short); less is a bounce or a stall at the bottom, and the rep under way goes on.
+      const span = standard ? standard.start - standard.finish : startTop - trough;
+      if (rise - trough < o.rearmShare * span) {
+        lc.decide(t, 'ignored', 'a bounce at the bottom: the same rep goes on');
+        phase = 'down'; if (value < trough) { trough = value; troughT = t; }
+        lc.go(t, 'eccentric', 'back down');
+        return null;
+      }
+      return complete(rise, t, value, true);
+    }
     return null;
   }
 
@@ -440,9 +732,19 @@ export function createReturnCounter(opts = {}) {
       reps.forEach((x, k) => { x.n = k + 1; });
       if (r.isStandard) standard = null;
       if (finishing === r) finishing = null;
+      lc.decide(lastT, 'discarded', 'taken back out: the bar never moved');
       return r;
     },
     get reps() { return reps.slice(); },
+    /** Where the counter is, for diagnostics (as createRepCounter's phase; dir is this counter's phase). */
+    get phase() {
+      return {
+        dir: phase, peak: phase === 'top' ? peak : startTop, trough: phase === 'down' || phase === 'up' || phase === 'locked' ? trough : null, startSeen: true, fresh: false, H: H(),
+        state: lc.state, cycle: lc.cycle, armed: phase === 'top', locked: phase === 'locked', rearmAt: phase === 'locked' ? sg * rearmLine() : null,
+        emitted: lc.emitted, why: lc.why,
+      };
+    },
+    get log() { return lc.log(); },
     summary() {
       return {
         counted: reps.filter((r) => r.result === 'counted').length,

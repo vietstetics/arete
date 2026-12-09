@@ -22,7 +22,7 @@
 
 import {
   createRepCounter, createReturnCounter, createHeightTracker, createStillGate,
-  HEIGHT_DEFAULTS, jointAngle, oneEuro, pickPerson,
+  HEIGHT_DEFAULTS, jointAngle, medianEuro, pickPerson,
 } from '../../standard/services/repEngine.js';
 import { metresPerUnit, concentricVelocity } from '../../standard/services/velocity.js';
 import { velocitySourceFor } from './sources.js';
@@ -74,7 +74,8 @@ export function trackerFor(lift, id = LIFTS[lift].weight3d ? 'plate3d' : LIFTS[l
  *   mpu: metres per unit (NaN without a height), armedAt, quality }.
  */
 export function runPose(frames, { lift, vw, vh, heightCm = null }) {
-  const euro = oneEuro(), gate = createStillGate({ secs: 1, bands: STILL_BANDS[lift] });
+  // As the camera page: a 0.15 s running median, then the One Euro filter (a one-frame glitch is never a rep).
+  const euro = medianEuro(), gate = createStillGate({ secs: 1, bands: STILL_BANDS[lift] });
   const counter = lift === 'curl' ? createRepCounter() : createReturnCounter({ ...HEIGHT_DEFAULTS, invert: !!CONCENTRIC_FIRST[lift] });
   const tracker = lift === 'curl' ? null : createHeightTracker(lift, { minVis: MIN_VIS });
   // Offline, the curl's working arm is simply the one the camera sees best over the whole video.

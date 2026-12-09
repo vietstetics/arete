@@ -245,6 +245,8 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
 .pop{animation:pop .35s cubic-bezier(.34,1.56,.64,1)}
 #n-count{display:inline-block;transform-origin:left bottom}
 @media (prefers-reduced-motion:reduce){.vp-ring .arc{transition:none}.pop{animation:none}}
+/* ?diag (developers only): the rep lifecycle, live, over the camera */
+#diag-live{position:fixed;left:8px;bottom:8px;z-index:60;margin:0;max-width:min(600px,calc(100vw - 16px));max-height:48vh;overflow:auto;padding:8px 10px;border-radius:10px;background:rgba(17,20,14,.88);color:#E8ECE2;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;font-variant-numeric:tabular-nums}
 </style>
 <script src="js/feel.js" defer></script>
 <link rel="stylesheet" href="css/motion.css">
@@ -421,7 +423,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
 
 <link rel="stylesheet" href="css/velocity-coach.css">
 <script type="module" blocking="render">
-import { createRepCounter, createReturnCounter, createHeightTracker, HEIGHT_DEFAULTS, createPullupTracker, PULLUP_DEFAULTS, createStillGate, armExtension, REACH_DEFAULTS, jointAngle, oneEuro, pickPerson } from './features/standard/services/repEngine.js';
+import { createRepCounter, createReturnCounter, createHeightTracker, HEIGHT_DEFAULTS, createPullupTracker, PULLUP_DEFAULTS, createStillGate, armExtension, REACH_DEFAULTS, jointAngle, medianEuro, pickPerson } from './features/standard/services/repEngine.js';
 import { concentricVelocity, metresPerUnit, lossBand, BODY as PROPORTIONS } from './features/standard/services/velocity.js';
 import { createPlateSession } from './features/velocity/services/live/plateSession.js';
 import { findUltraWide, lensConstraints, zoomOut, ultraWideAvailable, hfovFor, savedLens, saveLens } from './features/velocity/services/live/lens.js';
@@ -827,7 +829,10 @@ let landmarker = null, stream = null, facing = EX.facing || 'user', source = 'ca
 // Lens on the back camera: what was asked for (kept between visits) and what the camera is actually using.
 let lens = savedLens(localStorage), lensUsed = '1x', lensAvail = false;
 let armMode = 'auto', side = null, visSum = { left: 0, right: 0 };
-let counter = null, euro = oneEuro(), center = null;
+// The value read straight from the pose (squat, bench and deadlift heights; the older single-counter paths):
+// a 0.15 s running median first, as every lift tracker does, so a one-frame glitch can't become a rep's top or
+// bottom, then the One Euro filter (repEngine.js medianEuro).
+let counter = null, euro = medianEuro(), center = null;
 let tracker = EX.height ? createHeightTracker(EX.height, { minVis: MIN_VIS }) : null;
 const detector = AUTO ? createLiftDetector() : null;
 let candidates = null; // ?ex=auto: each lift's tracker, calibrating while the lift is recognised
@@ -1620,13 +1625,39 @@ function exportDiag() {
   const k = mpu();
   const reps = (liftSess ? liftSess.reps : []).map((x) => ({ ...diagRep(x), view: liftSess.viewCheck(x),
     vel: x.vel ? { mv: x.vel.mv, dur: x.vel.dur, ms: Number.isFinite(k) ? x.vel.mv * k : null, estimate: !!x.vel.estimate } : null }));
-  const data = DIAG.export({ reps, heightCm: heightCm || null, metresPerUnit: Number.isFinite(k) ? k : null, source, lens: source === 'camera' ? lensUsed : null, viewNote });
+  const data = DIAG.export({ reps, lifecycle: liftSess ? liftSess.diagnostics() : null, heightCm: heightCm || null, metresPerUnit: Number.isFinite(k) ? k : null, source, lens: source === 'camera' ? lensUsed : null, viewNote });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `arete-diag-${EX.lift}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 if (DIAG) { window.__liftDiag = { diag: DIAG, export: exportDiag }; $('diag-btn').hidden = false; $('diag-btn').onclick = exportDiag; }
+// ?diag, live: what the rep counter is doing on each side, four times a second — the exercise and the
+// point it follows, each side's lifecycle state (with the direction it implies), the concentric's cycle
+// number, armed or locked, whether its rep was given, where the concentric began and how far it got, the
+// range now against the standard's, the line it rearms at, its last changes of state and every decision
+// (counted, short, unclear, ignored, merged, refused) with its time and reason. Reads only.
+const DIAG_LIVE = DIAG ? $('diag-live') : null;
+let diagShownAt = -Infinity;
+function renderDiagLive(t) {
+  if (!DIAG_LIVE || !liftSess || !(t - diagShownAt >= 0.25)) return;
+  diagShownAt = t;
+  const d = liftSess.diagnostics(), def = liftSess.tracker && liftSess.tracker.def;
+  const f = (v, k = 1) => (Number.isFinite(v) ? v.toFixed(k) : '–');
+  const dir = (st) => (st === 'concentric' ? '+1 lifting' : st === 'eccentric' ? '−1 lowering' : ' 0 still');
+  const target = POINT_PROFILE ? `${POINT_PROFILE.primary}${POINT_PROFILE.quantity ? ` · ${POINT_PROFILE.quantity}` : ''}` : def ? `${def.end} (${EX.measure || def.action})` : '–';
+  const out = [`${EX.name || EX.lift} · target ${target} · counted ${d.counted} · t ${f(t, 2)} s`];
+  for (const s of d.sides) {
+    const rom = Number.isFinite(s.start) && Number.isFinite(s.value) ? s.start - s.value : NaN;
+    out.push(`${s.side || 'both'}  ${String(s.state).padEnd(10)} ${dir(s.state)}  cycle ${s.cycle}  ${s.locked ? 'LOCKED' : s.armed ? 'armed' : 'not armed'}  rep given ${s.emitted ? 'yes' : 'no'}`);
+    out.push(`    now ${f(s.value)}  began ${f(s.start)}  furthest ${f(s.finish)}  ROM ${f(rom)} of ${f(s.rom)}${Number.isFinite(s.progress) ? ` (${Math.round(100 * s.progress)}%)` : ''}  rearms at ${f(s.rearmAt)}`);
+    for (const x of s.transitions.slice(-3)) out.push(`    ${f(x.t, 2)} s  ${x.from} → ${x.to}  (cycle ${x.cycle}) ${x.why || ''}`);
+    for (const x of s.decisions.slice(-2)) out.push(`    ${f(x.t, 2)} s  ${x.kind}: ${x.reason}`);
+  }
+  for (const x of d.decisions.slice(-4)) out.push(`${f(x.t, 2)} s  ${x.kind}: ${x.reason}`);
+  DIAG_LIVE.textContent = out.join(String.fromCharCode(10));
+}
+if (DIAG_LIVE) DIAG_LIVE.hidden = false;
 
 // ── Validation Lab recording (?lab=<session id>, opened from validation-lab.html) ──
 // Keeps every pose frame on the video's clock, the original video and (plate lifts) the full bar trace, and
@@ -1691,6 +1722,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   if (pointPath) pointPath.push(t, out.lm, out.world);
   if (phaseTr && out.world) phaseTr.push(t, out.world, out.lm);
   if (DIAG) DIAG.record(t, out, { bodies: poses.length });
+  if (DIAG_LIVE) renderDiagLive(t);
   liftTr = liftSess.tracker;
   if (chainDet && chainTick(t, poses.length > 0)) return;
   const ok = out.ok;
@@ -1811,6 +1843,9 @@ function pullupFrame(p, t, vw, vh) {
 }
 
 function onEvent(ev) {
+  // A rep given while held part way, judged again as the lift went on (repEngine's 'rejudge'): the same
+  // rep, redrawn, never a second chip (the lift session already hands these over as 'update').
+  if (ev && ev.type === 'rejudge') ev = { ...ev, type: 'update' };
   if (ev && ev.rep && ev.rep.at == null) ev.rep.at = curT;
   if (ev.type === 'finish') { sfx('tick'); return; }
   // A rep given at the Finish line has now reached its real top: measure its speed over the whole lift.
@@ -2855,5 +2890,6 @@ function demoBody(v, vw, vh, kind = EX.height) {
   return p;
 }
 </script>
+<pre id="diag-live" hidden aria-live="off"></pre>
 </body>
 </html>

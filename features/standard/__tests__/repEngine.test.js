@@ -258,13 +258,16 @@ function deadliftTrace(reps, { floor = 30, fps = 30, noise = 0, seed = 5 } = {})
 }
 const runDeadlift = (trace) => { const rc = createReturnCounter({ ...HEIGHT_DEFAULTS, invert: true }); const events = []; for (const f of trace) { const e = rc.push(f.t, f.a, f.ok); if (e) events.push({ ...e, t: f.t, v: f.a }); } return { rc, events }; };
 
-test('deadlift: rep 1 locks the floor and lockout; each rep counts back on the floor, in height units', () => {
+test('deadlift: rep 1 locks the floor and lockout; each rep counts at its lockout (the concentric), in height units', () => {
   const { rc, events } = runDeadlift(deadliftTrace(Array(4).fill({}), { noise: 1 }));
   assert.equal(events[0].type, 'standard');
   assert.ok(Math.abs(events[0].standard.start - 30) < 2 && Math.abs(events[0].standard.finish - 88) < 2, JSON.stringify(events[0].standard));
   assert.ok(Math.abs(rc.standard.start - 30) < 2 && Math.abs(rc.standard.finish - 88) < 2);
   assert.deepEqual(results(rc), Array(4).fill('counted'));
-  for (const e of events) assert.ok(e.v < 45, `counted at ${e.v.toFixed(1)}: should be back near the floor`);
+  // A concentric-first lift is counted when its lift is over (turned back down at the top), never on the way
+  // back to the floor: what happens after the lockout can't add or change a rep.
+  // (Given as it turns back down — a hysteresis below the top — or once held there: far above the floor.)
+  for (const e of events) assert.ok(e.v > 60, `counted at ${e.v.toFixed(1)}: should be at the lockout`);
   for (const r of rc.reps) { assert.ok(r.top > 85, `lockout ${r.top.toFixed(1)}`); assert.ok(r.bottom < 33, `floor ${r.bottom.toFixed(1)}`); }
   // The rep's moment is its lockout (the lifting part comes before it).
   const tr = deadliftTrace(Array(4).fill({}));
@@ -272,19 +275,24 @@ test('deadlift: rep 1 locks the floor and lockout; each rep counts back on the f
   assert.ok(Math.abs(rc.reps[0].topT - tr[lock].t) < 0.5);
 });
 
-test('deadlift: a pull short of lockout is short (missed the finish); not setting it down is short (missed the start)', () => {
+test('deadlift: a pull short of lockout is short (missed the finish); a pull that did not start from the floor is short (missed the start)', () => {
+  // Rep 4 is lowered only to 55 (not set down): the pull after it, rep 5, starts there.
   const { rc } = runDeadlift(deadliftTrace([{}, { lockout: 70 }, {}, { down: 55 }, {}]));
-  assert.deepEqual(results(rc), ['counted', 'short', 'counted', 'short', 'counted']);
+  assert.deepEqual(results(rc), ['counted', 'short', 'counted', 'counted', 'short']);
   assert.equal(rc.reps[1].shortFinish, true); assert.equal(rc.reps[1].shortStart, false);
-  assert.equal(rc.reps[3].shortStart, true);
+  assert.equal(rc.reps[4].shortStart, true); assert.ok(Math.abs(rc.reps[4].bottom - 55) < 2, `it began at ${rc.reps[4].bottom}`);
 });
 
-test('deadlift: a pull still held at lockout when the set ends is not counted (a rep ends back on the floor)', () => {
-  const trace = deadliftTrace([{}, {}]);
-  const end = trace[trace.length - 1].t;
-  for (let i = 1; i <= 45; i++) trace.push({ t: end + i / 30, a: 30 + (58 * Math.min(i, 30)) / 30, ok: true }); // pulls and stays up
-  const { rc } = runDeadlift(trace);
-  assert.equal(rc.reps.length, 2);
+test('deadlift: a pull that only just reached lockout as the set ends is not counted; one held there is, once', () => {
+  const pullAndStay = (secs) => {
+    const trace = deadliftTrace([{}, {}]);
+    const end = trace[trace.length - 1].t;
+    for (let i = 1; i <= 30 + secs * 30; i++) trace.push({ t: end + i / 30, a: 30 + (58 * Math.min(i, 30)) / 30, ok: true }); // pulls and stays up
+    return runDeadlift(trace).rc;
+  };
+  assert.equal(pullAndStay(0.5).reps.length, 2, 'reached lockout 0.5 s before the end: not yet complete');
+  const held = pullAndStay(10);
+  assert.deepEqual(results(held), ['counted', 'counted', 'counted'], 'held at lockout 10 s: complete, and only once');
 });
 
 // Side view of a deadlift: hips back over bent knees at the set-up, standing at lockout.
