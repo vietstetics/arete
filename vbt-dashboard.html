@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Arete">
-<meta name="theme-color" content="#F2F2F7">
+<meta name="theme-color" content="#171513">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/touch.css">
 <script src="js/auth.js"></script>
@@ -20,71 +20,92 @@
   "Vitruve check" on the camera page (curl-lab.html) or in velocity-lab.html.
 -->
 <style>
-:root{--bg:#F2F2F7;--card:#fff;--t1:#1C1C1E;--t2:#6E6E73;--t3:#8E8E93;--bd:rgba(60,60,67,.12);--wash:#F2F2F7;
-  --gr:#248A3D;--gr-s:rgba(36,138,61,.12);--am:#9A6700;--am-s:rgba(176,125,40,.14);--re:#C4271D;--re-s:rgba(196,39,29,.10);--bl:#1C1C1E}
+:root{--bg:#171513;--card:#211e1b;--raise:#2a2622;--t1:#f2efe9;--t2:#b3ada4;--t3:#7f786f;--bd:rgba(242,239,233,.12);--bd2:rgba(242,239,233,.2);--wash:rgba(242,239,233,.07);
+  --gr:#4fb36c;--gr-s:rgba(79,179,108,.14);--re:#ef6a52;--re-s:rgba(239,106,82,.12);--bl:#8fb2ec}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html,body{background:var(--bg)}
-body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;color:var(--t1);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;min-height:100vh}
+html,body{background:var(--bg);color-scheme:dark}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",sans-serif;color:var(--t1);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;min-height:100vh}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 [hidden]{display:none!important}
-:focus-visible{outline:2px solid var(--gr);outline-offset:2px}
-.wrap{max-width:760px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px calc(env(safe-area-inset-bottom,0px) + 40px)}
-.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
-.top a{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--card);border:1px solid var(--bd);color:var(--t1)}
+:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+.wrap{max-width:1280px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 16px) 20px calc(env(safe-area-inset-bottom,0px) + 48px)}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.top a{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--bd);color:var(--t1)}
 .top a svg{width:18px;height:18px}
-.top h1{font-size:22px;font-weight:700;letter-spacing:-.02em}
-.top p{font-size:12.5px;color:var(--t2)}
-.card{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
-.hero-n{display:flex;align-items:baseline;gap:8px}
-.hero-n b{font-size:40px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.hero-n span{color:var(--t2);font-size:14px}
-.bar{height:8px;border-radius:8px;background:var(--wash);overflow:hidden;margin-top:10px}
-.bar i{display:block;height:100%;border-radius:8px;background:var(--gr)}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
-.kpi{background:var(--wash);border-radius:12px;padding:10px}
-.kpi b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
-.kpi span{font-size:11.5px;color:var(--t2)}
-.rule{font-size:12.5px;color:var(--t2);margin-top:12px}
-.chips{display:flex;gap:6px;overflow-x:auto;margin:4px 0 12px;padding-bottom:2px;-webkit-overflow-scrolling:touch}
-.chip{flex:none;height:34px;padding:0 12px;border-radius:17px;background:var(--card);border:1px solid var(--bd);font-size:13px;font-weight:500;color:var(--t2)}
-.chip[aria-pressed="true"]{background:var(--t1);color:#fff;border-color:var(--t1)}
-.part{font-size:13px;font-weight:600;color:var(--t2);margin:16px 4px 6px;display:flex;justify-content:space-between}
-.list{background:var(--card);border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.04)}
-.row{border-top:1px solid var(--bd)}.row:first-child{border-top:0}
-.rb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;width:100%;padding:12px 14px;text-align:left;align-items:center}
-.rn{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rn small{font-weight:500;color:var(--t3);font-size:11.5px;margin-left:6px}
-.rs{justify-self:end;font-size:11.5px;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap}
-.s-validated{background:var(--gr-s);color:var(--gr)}
-.s-collecting{background:#E8EEF9;color:#1F4FA6}
-.s-fixing{background:var(--re-s);color:var(--re)}
-.s-ready{background:var(--t1);color:#fff}
-.s-waiting{background:var(--wash);color:var(--t2)}
-.s-untracked{background:var(--wash);color:var(--t3)}
-.rp{grid-column:1/-1;display:flex;align-items:center;gap:10px}
-.rp .bar{flex:1;margin:0;height:6px}
-.rp .bar i.fix{background:var(--re)}.rp .bar i.col{background:#3B6FD1}
-.rnum{font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:92px;text-align:right}
-.det{padding:0 14px 14px;font-size:13px;color:var(--t2)}
-.det .adv{color:var(--t1);font-weight:500;margin-bottom:8px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
-.cell{background:var(--wash);border-radius:10px;padding:8px 10px}
-.cell b{display:block;color:var(--t1);font-size:14px;font-variant-numeric:tabular-nums}
-.cell span{font-size:11.5px}
-.det .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:10px;background:var(--wash);font-size:13px;font-weight:600;color:var(--t1);text-decoration:none}
-.btn.p{background:var(--t1);color:#fff}
-.foot{font-size:12.5px;color:var(--t2);margin-top:16px;line-height:1.55}
-.foot .btn{margin-top:8px}
-.empty{padding:16px;color:var(--t2);font-size:13px}
-.card h2{font-size:16px;font-weight:700;letter-spacing:-.01em}
-.card .sub{font-size:12.5px;color:var(--t2);margin-top:2px}
-.seen{list-style:none;margin-top:10px;display:grid;gap:6px}
-.seen li{font-size:12.5px;background:var(--wash);border-radius:10px;padding:8px 10px;line-height:1.45}
+.top h1{font-size:44px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.top p{font-size:16px;color:var(--t2);margin-top:2px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px 48px;margin-bottom:28px}
+.pct{display:flex;align-items:baseline;gap:6px}
+.pct b{font-size:112px;font-weight:800;letter-spacing:-.05em;line-height:.95;font-variant-numeric:tabular-nums}
+.pct span{font-size:30px;font-weight:600;color:var(--t2)}
+.bar{height:8px;border-radius:8px;background:var(--raise);overflow:hidden;margin-top:18px}
+.bar i{display:block;height:100%;border-radius:8px;background:var(--t1)}
+.kpis{display:flex;flex-wrap:wrap;gap:16px 28px;margin-top:22px}
+.kpi b{display:block;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13.5px;color:var(--t2)}
+.rule{font-size:14px;color:var(--t2);margin-top:20px;max-width:440px;line-height:1.55}
+.map{display:grid;grid-template-columns:auto 1fr;gap:12px 12px;align-items:center;align-content:start}
+.map .ml{font-size:13.5px;color:var(--t2);text-align:right;line-height:1.3}
+.sqs{display:flex;flex-wrap:wrap;gap:6px}
+.sq{width:24px;height:24px;border-radius:4px;border:1.5px solid var(--t1);background:linear-gradient(to top,var(--t1) calc(var(--f,0)*100%),transparent 0)}
+.sq.q-validated{background:var(--gr);border-color:var(--gr)}
+.sq.q-fixing{background:var(--re);border-color:var(--re)}
+.sq.q-waiting{border-color:var(--t3);background:repeating-linear-gradient(135deg,var(--t3) 0 2px,transparent 2px 6px)}
+.legend{grid-column:2;display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:13px;color:var(--t2)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:3px;border:1.5px solid var(--t1)}
+.legend .l-fill{background:var(--t1)}.legend .l-val{background:var(--gr);border-color:var(--gr)}.legend .l-fix{background:var(--re);border-color:var(--re)}
+.legend .l-wait{border-color:var(--t3);background:repeating-linear-gradient(135deg,var(--t3) 0 2px,transparent 2px 5px)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px 16px}
+.card h2{font-size:19px;font-weight:800;letter-spacing:-.01em}
+.card .sub{font-size:13.5px;color:var(--t2);margin-top:6px;line-height:1.5}
+.card .kpis{gap:12px 28px;margin-top:14px}
+.card .kpi b{font-size:18px}
+.card .kpi span{font-size:12.5px}
+.seen{list-style:none;margin-top:12px;display:grid;gap:6px}
+.seen li{font-size:13px;background:var(--wash);border-radius:10px;padding:8px 10px;line-height:1.45;color:var(--t2)}
 .seen li.bad{background:var(--re-s);color:var(--re)}
 .seen li.ok{background:var(--gr-s);color:var(--gr);font-weight:600}
-.card .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-@media (max-width:480px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.card .acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:24px 0 4px;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.chip{flex:none;height:32px;padding:0 12px;border-radius:16px;background:var(--wash);font-size:13px;font-weight:500;color:var(--t2)}
+.chip[aria-pressed="true"]{background:var(--t1);color:var(--bg);font-weight:600}
+.part{font-size:14px;font-weight:600;color:var(--t2);margin:20px 2px 8px;display:flex;justify-content:space-between}
+.part span:last-child{font-variant-numeric:tabular-nums}
+.list{background:var(--card);border:1px solid var(--bd);border-radius:14px;overflow:hidden}
+.row{border-top:1px solid var(--bd)}.row:first-child{border-top:0}
+.rb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;width:100%;padding:13px 14px;text-align:left;align-items:center}
+.rb:hover{background:var(--wash)}
+.rn{font-size:15.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rn small{font-weight:500;color:var(--t3);font-size:12.5px;margin-left:6px}
+.rs{justify-self:end;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;border:1.5px solid var(--t1);color:var(--t1)}
+.s-validated{border-color:var(--gr);color:var(--gr)}
+.s-collecting{border-color:var(--bl);color:var(--bl)}
+.s-fixing{border-color:var(--re);color:var(--re)}
+.s-waiting,.s-untracked{border-color:var(--t3);color:var(--t3)}
+.rp{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+.rp .bar{flex:1;margin:0;height:4px}
+.rp .bar i{background:var(--t1)}.rp .bar i.fix{background:var(--re)}.rp .bar i.col{background:var(--bl)}
+.rnum{font-size:12.5px;color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:92px;text-align:right}
+.det{padding:2px 14px 16px;font-size:13.5px;color:var(--t2)}
+.det b{color:var(--t1)}
+.det .adv{color:var(--t1);font-weight:500;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px;margin:8px 0 12px}
+.cell{background:var(--wash);border-radius:10px;padding:8px 10px}
+.cell b{display:block;color:var(--t1);font-size:15px;font-variant-numeric:tabular-nums}
+.cell span{font-size:12px}
+.det .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:10px;background:var(--wash);border:1px solid var(--bd);font-size:13.5px;font-weight:600;color:var(--t1);text-decoration:none}
+.btn:hover{border-color:var(--bd2)}
+.btn.p{background:var(--t1);color:var(--bg);border-color:var(--t1)}
+.btn:disabled{opacity:.5}
+.foot{font-size:13.5px;color:var(--t2);margin-top:24px;line-height:1.6;max-width:760px}
+.foot b{color:var(--t1)}
+.foot .btn{margin-top:10px}
+.empty{padding:16px;color:var(--t2);font-size:13.5px}
+@media (max-width:860px){.hero{grid-template-columns:1fr}.pct b{font-size:84px}.pct span{font-size:24px}.top h1{font-size:34px}}
+@media (max-width:480px){.pct b{font-size:64px}.pct span{font-size:20px}.kpis{gap:14px 24px}.map .ml{font-size:12.5px}.sq{width:22px;height:22px}}
 </style>
 </head>
 <body>
@@ -94,18 +115,23 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     <div><h1>Speed accuracy</h1><p>The camera against a Vitruve, on the same reps</p></div>
   </header>
 
-  <section class="card" aria-label="Overall progress">
-    <div class="hero-n"><b id="h-val">0</b><span id="h-of">of 0 exercises validated</span></div>
-    <div class="bar" aria-hidden="true"><i id="h-bar" style="width:0"></i></div>
-    <div class="kpis">
-      <div class="kpi"><b id="k-reps">0</b><span>paired reps</span></div>
-      <div class="kpi"><b id="k-col">0</b><span>in progress</span></div>
-      <div class="kpi"><b id="k-ready">0</b><span>ready to start</span></div>
-      <div class="kpi"><b id="k-wait">0</b><span>need a camera mode</span></div>
+  <section class="hero" aria-label="Overall progress">
+    <div>
+      <div class="pct"><b id="h-pct">0.00</b><span>% to 100</span></div>
+      <div class="bar" aria-hidden="true"><i id="h-bar" style="width:0"></i></div>
+      <div class="kpis">
+        <div class="kpi"><b id="h-val">0</b><span id="h-of">exercises validated</span></div>
+        <div class="kpi"><b id="k-reps">0</b><span>paired reps</span></div>
+        <div class="kpi"><b id="k-col">0</b><span>in progress</span></div>
+        <div class="kpi"><b id="k-ready">0</b><span>ready to start</span></div>
+        <div class="kpi"><b id="k-wait">0</b><span>need a camera mode</span></div>
+      </div>
+      <p class="rule" id="rule"></p>
     </div>
-    <p class="rule" id="rule"></p>
+    <div class="map" id="map" aria-label="Every exercise by body part"></div>
   </section>
 
+  <div class="cards">
   <section class="card" aria-labelledby="cal-h">
     <h2 id="cal-h">Calibrate with the Vitruve</h2>
     <p class="sub">Pick the exercise, record or upload the set, type the Vitruve’s readings and mark any false or missed reps.</p>
@@ -137,6 +163,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     <ul class="seen" id="see-list"></ul>
     <div class="acts"><button class="btn" type="button" id="see-check">Check again</button></div>
   </section>
+  </div>
 
   <div class="chips" role="group" aria-label="Show">
     <button class="chip" type="button" data-f="all" aria-pressed="true">All</button>
@@ -184,9 +211,15 @@ try { filter = sessionStorage.getItem('vbt.filter') || 'all'; } catch {}
 function render() {
   const sessions = listSessions(localStorage);
   const { rows, totals } = vbtProgress(sessions);
-  $('h-val').textContent = totals.validated;
-  $('h-of').textContent = `of ${totals.tracked} exercises validated`;
+  $('h-pct').textContent = (totals.progress * 100).toFixed(2);
+  $('h-val').textContent = `${totals.validated} / ${totals.tracked}`;
   $('h-bar').style.width = (totals.progress * 100).toFixed(1) + '%';
+  $('map').innerHTML = VBT_PARTS.map((part) => {
+    const list = rows.filter((x) => x.ex.part === part && x.status !== 'untracked');
+    if (!list.length) return '';
+    const sq = list.map((x) => `<span class="sq q-${x.status}" style="--f:${x.status === 'collecting' ? Math.min(1, x.n / x.needed).toFixed(3) : 0}" title="${esc(x.ex.name)}: ${LABEL[x.status]}${x.n ? ` · ${x.n} / ${x.needed}` : ''}"></span>`).join('');
+    return `<span class="ml">${esc(part)}</span><span class="sqs">${sq}</span>`;
+  }).join('') + '<div class="legend"><span><i class="l-fill"></i>Filled as reps come in</span><span><i class="l-val"></i>Validated</span><span><i class="l-fix"></i>Needs a fix</span><span><i></i>Ready</span><span><i class="l-wait"></i>Waiting for camera</span></div>';
   $('k-reps').textContent = totals.reps.toLocaleString();
   $('k-col').textContent = totals.collecting;
   $('k-ready').textContent = totals.ready;
