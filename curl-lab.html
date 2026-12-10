@@ -1766,10 +1766,17 @@ if (DIAG_LIVE) DIAG_LIVE.hidden = false;
 // The colour overlay: the profile's points on the body, the plate's centre and path, and with &traj=1 the measured
 // point's raw and filtered paths (the last 3 s). window.__diagDrawn says what the last frame drew (tests).
 let diagTrail = { plate: [], raw: [], filt: [] }, diagFx = medianEuro(), diagFy = medianEuro(), diagPts = [];
+// The live camera fills the stage (cropped, like object-fit: cover); an analysed video is shown whole (letterboxed,
+// like object-fit: contain) so nothing at its edges is hidden. The overlay uses the same scale.
+function fitScale(a, b) {
+  const whole = source === 'file', fit = whole ? 'contain' : 'cover';
+  if (video.style.objectFit !== fit) video.style.objectFit = fit;
+  return whole ? Math.min(a, b) : Math.max(a, b);
+}
 function drawDiag(d, vw, vh) {
   if (!vw) return;
   const { cw, ch, dpr } = fit();
-  const sc = Math.max(cw / vw, ch / vh), ox = (cw - vw * sc) / 2, oy = (ch - vh * sc) / 2;
+  const sc = fitScale(cw / vw, ch / vh), ox = (cw - vw * sc) / 2, oy = (ch - vh * sc) / 2;
   const mirror = source === 'camera' && facing === 'user' && !demo;
   const m = (x, y) => ({ x: mirror ? cw - (x * sc + ox) : x * sc + ox, y: y * sc + oy });
   const t = curT, prof = diagProfile();
@@ -2177,8 +2184,8 @@ function drawScene(d, vw, vh) {
   const { cw, ch, dpr } = fit();
   ctx.clearRect(0, 0, cw, ch);
   if (!d || !vw) return;
-  // object-fit: cover mapping, mirrored for the front camera
-  const sc = Math.max(cw / vw, ch / vh), ox = (cw - vw * sc) / 2, oy = (ch - vh * sc) / 2;
+  // the video's on-screen mapping (fitScale), mirrored for the front camera
+  const sc = fitScale(cw / vw, ch / vh), ox = (cw - vw * sc) / 2, oy = (ch - vh * sc) / 2;
   const mirror = source === 'camera' && facing === 'user' && !demo;
   const m = (pt) => ({ x: mirror ? cw - (pt.x * sc + ox) : pt.x * sc + ox, y: pt.y * sc + oy });
   const lm = (i) => m({ x: d.p[i].x * vw, y: d.p[i].y * vh });

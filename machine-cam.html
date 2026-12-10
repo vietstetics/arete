@@ -191,9 +191,15 @@ let frameW = 0, frameH = 0, still = null, stillImg = null, taps = [], dir = 'awa
 function setStatus(text, kind = '') { const el = $('status'); el.textContent = text; el.hidden = !text; el.className = 'status' + (kind ? ' ' + kind : ''); }
 function show(id) { for (const s of ['setup', 'calib', 'live', 'result']) $(s).hidden = s !== id; $('idle').hidden = id === 'setup' ? false : true; }
 
-// ── Where the picture sits on screen (the video fills the stage, cropped like object-fit: cover) ──
+// ── Where the picture sits on screen. The live camera fills the stage (cropped, like object-fit: cover); an
+// analysed video is shown whole (letterboxed, like object-fit: contain) so nothing at its edges is hidden. ──
+function fitScale(a, b) {
+  const whole = source === 'file', fit = whole ? 'contain' : 'cover';
+  if (video.style.objectFit !== fit) video.style.objectFit = fit;
+  return whole ? Math.min(a, b) : Math.max(a, b);
+}
 function view() {
-  const W = overlay.clientWidth, H = overlay.clientHeight, k = Math.max(W / frameW, H / frameH);
+  const W = overlay.clientWidth, H = overlay.clientHeight, k = fitScale(W / frameW, H / frameH);
   return { W, H, k, ox: (W - frameW * k) / 2, oy: (H - frameH * k) / 2 };
 }
 const toScreen = (p, v = view()) => [v.ox + p.x * v.k, v.oy + p.y * v.k];
