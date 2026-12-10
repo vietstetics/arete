@@ -12,12 +12,13 @@ const fmt = (value, digits = 2) => finite(value) ? value.toFixed(digits) : 'Unav
 const unavailable = (reason) => ({ status: 'unavailable', estimate: null, range: null, reason });
 
 function normalizePrediction(prediction, fallback) {
-  if (!prediction || prediction.status !== 'available' || !finite(prediction.estimate)) {
-    return { ...unavailable(prediction?.reason || fallback), ...(prediction?.method ? { method: prediction.method } : {}) };
-  }
-  const range = Array.isArray(prediction.range) && prediction.range.length === 2 && prediction.range.every(finite)
+  const range = Array.isArray(prediction?.range) && prediction.range.length === 2 && prediction.range.every(finite)
     && prediction.range[0] <= prediction.range[1] ? prediction.range.slice() : null;
-  return { ...prediction, range };
+  // A band with no single value (an RPE equivalent of 5–6) is available through its range alone.
+  if (!prediction || prediction.status !== 'available' || !(finite(prediction.estimate) || range)) {
+    return { ...unavailable(prediction?.reason || fallback), category: 'UNAVAILABLE', ...(prediction?.method ? { method: prediction.method } : {}) };
+  }
+  return { ...prediction, estimate: finite(prediction.estimate) ? prediction.estimate : null, range, category: prediction.category || null };
 }
 
 /** The numbers in summary.mean/fastest/last are m/s when scaled, otherwise % of the original valid rep. */
@@ -114,10 +115,13 @@ export function renderCoachMetrics(record = {}, options = {}) {
   const physicalReason = m.scaled ? 'Camera estimate; review calibration and tracking quality' : 'Physical scale unavailable';
   const calibration = m.calibration?.validated === true ? 'Physical calibration validated' : m.scaled ? 'Physical scale supplied; camera accuracy remains unvalidated' : 'Relative measurements only; no physical calibration';
   const quality = m.quality?.accepted === true ? 'Tracking accepted for individual modelling' : 'Tracking not accepted for individual modelling';
-  const prediction = (label, p, unit) => {
-    const estimate = p.status === 'available' ? `${fmt(p.estimate, unit === 'kg' ? 1 : 1)} ${escape(unit)}` : 'Unavailable';
-    const interval = p.range ? `Range ${fmt(p.range[0], 1)}–${fmt(p.range[1], 1)} ${unit}` : p.status === 'available' ? 'No calibrated uncertainty range supplied' : '';
-    return `<div class="coach-prediction"><span class="coach-metric-label">${escape(label)}</span><strong class="coach-metric-value">${estimate}</strong><span class="coach-status">${escape(p.status)}</span><p class="coach-metrics-note">${escape([interval, p.reason, p.method].filter(Boolean).join(' · '))}</p></div>`;
+  // ARETE Predict's display categories (spec §56): an estimate is never styled like a measurement.
+  const prediction = (label, p, unit, digits = 1) => {
+    const shown = p.status === 'available';
+    const estimate = !shown ? 'Unavailable' : finite(p.estimate) ? `${fmt(p.estimate, digits)} ${escape(unit)}` : p.range ? `${fmt(p.range[0], digits)}–${fmt(p.range[1], digits)} ${escape(unit)}` : 'Unavailable';
+    const interval = shown && finite(p.estimate) && p.range ? `Range ${fmt(p.range[0], digits)}–${fmt(p.range[1], digits)} ${unit}` : shown && !p.range ? 'No uncertainty range could be estimated' : '';
+    const category = p.category || (shown ? 'EXPERIMENTAL' : 'UNAVAILABLE');
+    return `<div class="coach-prediction" data-category="${escape(category)}"><span class="coach-metric-label">${escape(label)}</span><strong class="coach-metric-value">${estimate}</strong><span class="coach-status">${escape(category)}</span><p class="coach-metrics-note">${escape([interval, p.reason].filter(Boolean).join(' · '))}</p></div>`;
   };
   const cell = (value, digits = 2) => finite(value) ? fmt(value, digits) : '—';
   const rows = m.rows.map((r) => `<tr><td>${escape(r.n)}${r.isStandard ? ' (standard)' : ''}</td><td>${escape(r.result)}</td><td>${cell(m.scaled ? r.mcv : r.relativePct)}</td><td>${cell(r.standardizedMcv)}</td><td>${cell(r.mpv)}</td><td>${cell(r.peak)}</td><td>${cell(r.duration, 3)}</td><td>${cell(r.distance, 3)}</td><td>${cell(r.romStart, 1)} → ${cell(r.romFinish, 1)}</td><td>${cell(r.romPct, 0)}</td><td>${cell(r.lossPct, 1)}</td><td>${cell(r.originalLossPct, 1)}</td><td>${cell(r.avgPower, 0)}</td><td>${cell(r.peakPower, 0)}</td><td>${cell(r.peakForce, 0)}</td><td>${cell(r.nativeMcv)}</td><td>${cell(r.nativePeak)}</td><td>${cell(r.nativeDistance, 3)}</td><td>${escape([r.why, typeof r.estimate === 'string' ? r.estimate : r.estimate ? 'Estimate' : '', r.badges.pv && r.badges.pv !== 'reliable' ? 'Peak velocity estimate' : ''].filter(Boolean).join(' · ')) || '—'}</td></tr>`).join('');
@@ -137,7 +141,7 @@ export function renderCoachMetrics(record = {}, options = {}) {
     metric('Processing frame rate', m.fps, 'fps', 1) + metric('User-reported RIR', number(reported.rir), '', 1) + metric('User-reported RPE', number(reported.rpe), '', 1) +
     metric('Rest before set', m.restSeconds, 's', 0, m.restMethod || 'Unavailable unless recorded') +
     metric('Actual tested 1RM', number(m.tested1RM?.loadKg), 'kg', 1, m.tested1RM?.verified ? 'User-verified maximal attempt' : 'No verified maximal attempt') +
-    `</div><div class="coach-predictions">${prediction('Estimated RIR', m.predictions.rir, 'RIR')}${prediction('Estimated RPE', m.predictions.rpe, 'RPE')}${prediction('Velocity-based estimated 1RM', m.predictions.oneRm, 'kg')}${prediction('Repetition-based estimated 1RM', m.predictions.repetitionOneRm, 'kg')}</div>` +
+    `</div><div class="coach-predictions">${prediction('Estimated RIR', m.predictions.rir, 'RIR', 0)}${prediction('Estimated RPE equivalent', m.predictions.rpe, 'RPE', 0)}${prediction('Estimated 1RM', m.predictions.oneRm, 'kg')}</div>` +
     `<p class="coach-metrics-note">${escape(m.quality?.note || '')} ${escape(m.calibration?.kind || m.calibration?.method || '')} ${escape(m.failureEndpoint?.verified ? `Verified failure endpoint: ${m.failureEndpoint.type || 'unspecified'}` : 'No verified failure endpoint recorded')}. Measurement ${escape(m.measurementVersion)} · calibration ${escape(m.calibrationVersion)} · prediction ${escape(m.predictions.version || 'unavailable')}.</p>` +
     `<details><summary>Every rep: measurements, ROM and quality</summary><div class="coach-reps-wrap"><table class="coach-reps-table"><thead><tr><th>Rep</th><th>ROM verdict</th><th>MCV (${escape(m.units)})</th><th>Standard D/T (m/s)</th><th>MPV (m/s)</th><th>Peak (m/s)</th><th>Time (s)</th><th>Distance (m)</th><th>Tracked ROM</th><th>ROM (%)</th><th>Loss vs fastest (%)</th><th>Loss vs original (%)</th><th>Avg power (W)</th><th>Peak power (W)</th><th>Peak force (N)</th><th>Native mean (${escape(m.nativeUnits)}/s)</th><th>Native peak (${escape(m.nativeUnits)}/s)</th><th>Native distance (${escape(m.nativeUnits)})</th><th>Quality / unavailable reason</th></tr></thead><tbody>${rows || '<tr><td colspan="19">No repetitions recorded</td></tr>'}</tbody></table></div></details></section>`;
 }

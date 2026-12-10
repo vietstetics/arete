@@ -5,7 +5,7 @@
  *  - Never touches /api/ or cross-origin requests (Open Food Facts, fonts…)
  *  Bump VERSION to invalidate old caches on deploy.
  * ==========================================================================*/
-const VERSION = 'arete-v85';
+const VERSION = 'arete-v86';
 
 const CORE = [
   'index.html', 'workouts.html', 'nutrition.html', 'recovery.html',
@@ -66,6 +66,15 @@ const CORE = [
   'features/velocity/services/vision/plate3d.js',
   'css/velocity-coach.css', 'features/velocity/services/coachMetrics.js',
   'features/velocity/services/predictions.js', 'features/velocity/services/readiness.js', 'features/velocity/services/setChain.js',
+  // ARETE Predict (features/predict) and the shared modules it imports
+  'features/predict/services/eligibility.js', 'features/predict/services/engine.js', 'features/predict/services/fatigue.js',
+  'features/predict/services/history.js', 'features/predict/services/measurement.js', 'features/predict/services/personalModels.js',
+  'features/predict/services/progression.js', 'features/predict/services/readiness.js', 'features/predict/services/repetitions.js',
+  'features/predict/services/rpe.js', 'features/predict/services/stats.js', 'features/predict/services/store.js', 'features/predict/services/strength.js',
+  'features/predict/services/support.js', 'features/predict/services/uncertainty.js', 'features/predict/services/validation.js',
+  'features/predict/data/calibration.js', 'features/predict/data/evidence.js', 'features/predict/data/models.js', 'features/predict/data/rpeScale.js',
+  'features/predict/ui/dashboard.js', 'css/predict.css', 'features/velocity/data/trackingRegistry.js', 'features/velocity/services/trackingProfile.js',
+  'features/velocity/services/measurementQuality.js', 'features/validation/stats.js', 'features/validation/protocol.js',
 ];
 
 self.addEventListener('install', (e) => {

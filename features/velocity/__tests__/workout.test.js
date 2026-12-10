@@ -189,6 +189,17 @@ test('launch carries exercise source, load and typed RIR with encoded names', ()
   assert.equal(explicit.get('effortSource'),'rpe');
 });
 
+test('launch carries the programme velocity-loss limit only when it is a valid percentage', () => {
+  const draft = workout();
+  assert.equal(new URLSearchParams(prepareWorkoutTracking(draft, 'e-1', 's-1').split('?')[1]).has('vlStop'), false, 'no limit unless the programme sets one');
+  draft.exercises[0].vlStop = 20;
+  assert.equal(new URLSearchParams(prepareWorkoutTracking(draft, 'e-1', 's-1').split('?')[1]).get('vlStop'), '20');
+  for (const bad of [0, 100, -5, NaN, '20']) {
+    draft.exercises[0].vlStop = bad;
+    assert.equal(new URLSearchParams(prepareWorkoutTracking(draft, 'e-1', 's-1').split('?')[1]).has('vlStop'), false, `ignores ${String(bad)}`);
+  }
+});
+
 test('camera effort only replaces logger effort after an explicit edit, including clearing it', () => {
   const storage = memory(), context = launch(storage, workout());
   const take = { ...record(), typedRir: 3,reportedEffort:{rir:3,rpe:null,enteredAs:'rir',at:1000} };
@@ -264,6 +275,24 @@ test('prediction history merges records without inventing past athlete identity 
   assert.equal(history[0].failureEndpoint.type,'technical');
   const anonymous={...record('anonymous'),userId:null};saveSetRecord(storage,anonymous);
   assert.equal(gatherPredictionHistory(storage).find(r=>r.id==='anonymous').userId,null);
+});
+
+test('ARETE Predict calibration labels and set position reach the prediction history and survive a retake', () => {
+  const storage=memory(),draft=workout(); draft.userId='athlete@example.invalid';
+  draft.exercises[0].sets[0].predictCalibration={protocol:'load-velocity',rested:true,version:1,at:1000};
+  draft.exercises[0].sets[0].maximalIntent=true;
+  const context=launch(storage,draft);
+  const take={...record(),metric:'mean-concentric-velocity',userId:draft.userId};
+  saveSetRecord(storage,take);
+  attachTrackedSet(storage,context,take);
+  const stored=JSON.parse(storage.getItem(ACTIVE_WORKOUT_KEY));
+  assert.equal(stored.exercises[0].sets[0].velocity.predictCalibration.protocol,'load-velocity','the attached record carries the label');
+  const [h]=gatherPredictionHistory(storage);
+  assert.deepEqual(h.predictCalibration,{protocol:'load-velocity',rested:true,version:1,at:1000});
+  assert.equal(h.setNumber,1); assert.equal(h.setType,stored.exercises[0].sets[0].type||null);
+  const relaunch=prepareWorkoutTracking(stored,'e-1','s-1');
+  assert.ok(relaunch.includes('curl-lab.html')||relaunch.includes('camera-setup.html'));
+  assert.equal(stored.exercises[0].sets[0].predictCalibration.protocol,'load-velocity','a retake keeps the calibration intent (it describes the set, not an outcome)');
 });
 
 test('new camera take never assumes a previously verified failure or successful maximum occurred again',()=>{

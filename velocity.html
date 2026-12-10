@@ -56,6 +56,7 @@ button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
 @media(min-width:521px){.seg button{font-size:13.5px}}
 </style>
 <link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/predict.css">
 <link rel="apple-touch-icon" href="icon-180.png">
 <script src="js/feel.js" defer></script>
 <link rel="stylesheet" href="css/motion.css">
@@ -98,13 +99,8 @@ button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
       { t: 'Set-to-set decline', d: 'How much each set slows across a session', v: 'steps' },
       { t: 'Warm-up check', d: 'Today’s warm-up against your usual, the same weight every time', v: 'compare', wide: true },
     ]},
-    { id: 'predict', tab: 'Predict', title: 'Predictive analytics', lead: 'What your speed says about your strength and effort, from your own history.', items: [
-      { t: 'Estimated 1RM', d: 'Your max from speed, with how sure the estimate is', v: 'range', wide: true },
-      { t: 'Reps in reserve', d: 'How many reps were left, learned from your sets', v: 'number', unit: 'RIR' },
-      { t: 'RPE from RIR', d: 'The same effort on the 1–10 scale', v: 'number', unit: 'RPE' },
-      { t: 'Fatigue profile', d: 'How fast you slow down, by exercise', v: 'line' },
-      { t: 'Rest recommendation', d: 'How long to rest before the next set', v: 'number', unit: 'min' },
-    ]},
+    // Built: ARETE Predict (features/predict/ui/dashboard.js), mounted by the module script below.
+    { id: 'predict', tab: 'Predict', title: 'Predict', live: true, lead: 'What your own camera-tracked sets can and cannot tell you. Each result says whether it was measured, calculated or estimated, and why anything is missing.', items: [] },
     { id: 'biomech', tab: 'Biomech', title: 'Advanced biomechanics', lead: 'How the bar moved, not only how fast.', items: [
       { t: 'Bar path', d: 'The bar’s route, side-on, for each rep', v: 'path', wide: true },
       { t: 'Sticking region', d: 'Where in the lift the bar slows most', v: 'curve' },
@@ -128,7 +124,6 @@ button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
     list: function () { var b = ''; [0, 1, 2].forEach(function (i) { b += '<rect x="0" y="' + (4 + i * 24) + '" width="120" height="10" rx="5" fill="var(--ph)"/><rect x="240" y="' + (4 + i * 24) + '" width="60" height="10" rx="5" fill="currentColor"/>'; }); return S(70, b); },
     steps: function () { var b = '', hs = [70, 62, 55, 46]; hs.forEach(function (h, i) { b += '<rect x="' + (10 + i * 74) + '" y="' + (80 - h) + '" width="56" height="' + h + '" rx="6" fill="currentColor"/>'; }); return S(80, b); },
     compare: function () { return S(44, '<rect x="0" y="4" width="300" height="12" rx="6" fill="var(--ph)"/><rect x="0" y="4" width="220" height="12" rx="6" fill="currentColor"/><rect x="0" y="28" width="300" height="12" rx="6" fill="var(--ph)"/><rect x="0" y="28" width="236" height="12" rx="6" fill="var(--ph2)" opacity=".6"/>'); },
-    range: function () { return S(44, '<path d="M10 22H290" stroke="var(--ph)" stroke-width="2"/><rect x="100" y="12" width="110" height="20" rx="10" fill="var(--ph)"/><circle cx="155" cy="22" r="9" fill="currentColor"/>'); },
     path: function () { return S(120, '<path d="M150 112 C134 90 132 60 144 36 C152 20 158 12 150 6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M150 6 C140 24 144 48 154 72 C162 92 160 104 150 112" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 7"/><path d="M60 112H240" stroke="var(--ph)" stroke-width="2"/>'); },
     curve: function () { return S(80, '<path d="M4 70 C40 20 80 12 120 40 C150 60 170 58 200 30 C230 10 270 20 296 70" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="118" y="6" width="64" height="70" rx="8" fill="var(--ph)" opacity=".7"/>'); },
   };
@@ -139,6 +134,13 @@ button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
   function show(id) {
     var s = SECTIONS.filter(function (x) { return x.id === id; })[0] || SECTIONS[0];
     [].forEach.call(seg.children, function (b) { var on = b.dataset.id === s.id; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    if (s.live) {
+      box.innerHTML = '<div class="sec-head"><h2>' + esc(s.title) + '</h2><span>From your data only</span></div><p class="sec-lead">' + esc(s.lead) + '</p>'
+        + '<div id="predict-root"><p class="pd-loading">Loading your sets…</p></div>';
+      if (window.AretePredict) window.AretePredict.mount(document.getElementById('predict-root'));
+      if (location.hash !== '#' + s.id) history.replaceState(null, '', '#' + s.id);
+      return;
+    }
     box.innerHTML = '<div class="sec-head"><h2>' + esc(s.title) + '</h2><span>0 of ' + s.items.length + ' built</span></div>'
       + '<p class="sec-lead">' + esc(s.lead) + '</p><div class="grid">'
       + s.items.map(function (it) {
@@ -153,6 +155,18 @@ button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
   show(location.hash.slice(1));
   window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
 })();
+</script>
+<script type="module">
+// ARETE Predict: the person's own data from this device's storage; nothing is sent anywhere from here.
+import { mountPredict } from './features/predict/ui/dashboard.js';
+window.AretePredict = {
+  mount(root) {
+    try { mountPredict(root); }
+    catch (e) { console.error(e); root.innerHTML = '<p class="pd-loading">Predict could not load on this device. Your sets are unchanged.</p>'; }
+  },
+};
+const root = document.getElementById('predict-root');
+if (root) window.AretePredict.mount(root);
 </script>
 <script src="js/mobilenav.js" defer></script>
 </body>

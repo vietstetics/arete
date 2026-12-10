@@ -89,7 +89,7 @@ test('model output and user reports remain separate and unavailable models never
   assert.equal(m.reportedEffort.rpe, 8.5);
   assert.equal(m.predictions.oneRm.status, 'unavailable');
   assert.equal(m.predictions.repetitionOneRm.status, 'unavailable');
-  assert.match(html, /Range 1\.0–3\.0 RIR/);
+  assert.match(html, /Range 1–3 RIR/, 'RIR in whole repetitions (ARETE Predict)');
   assert.match(html, /Physical velocity is not validated/);
   assert.match(html, /User-reported RPE/);
   assert.match(html, /Estimated RPE/);

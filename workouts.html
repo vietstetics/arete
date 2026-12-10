@@ -296,7 +296,7 @@ input,select,textarea{font-family:inherit}
 .edit-name-input{flex:1;padding:8px 12px;border-radius:9px;border:1px solid var(--bd);background:#fff;color:var(--t1);font-size:13px;outline:none;transition:border-color 140ms;min-width:0}
 .edit-name-input:focus{border-color:var(--vi);box-shadow:0 0 0 3px rgba(60,60,67,.10)}
 .edit-name-input::placeholder{color:var(--t3)}
-.ed-row{display:grid;grid-template-columns:1fr 46px 14px 60px 46px 26px;gap:6px;align-items:center;padding:4px 0}
+.ed-row{display:grid;grid-template-columns:1fr 46px 14px 60px 46px 46px 26px;gap:6px;align-items:center;padding:4px 0}
 .ed-row.head{font-size:11px;font-weight:700;color:var(--t3);padding-bottom:2px}
 .ed-row.head span:nth-child(n+2){text-align:center}
 .ed-name{font-size:12.5px;font-weight:600;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -386,7 +386,7 @@ input,select,textarea{font-family:inherit}
 .coach-why{font-size:11.5px;color:var(--t2);margin-top:2px}.coach-why .lg-link,.coach-off .lg-link{font-size:11.5px;padding:0;margin-left:4px}
 .coach-off{margin:2px 0 10px;font-size:11.5px;color:var(--t2)}
 .sr{border-radius:10px;padding:8px 10px;margin:4px 0 6px;font-size:12px;line-height:1.45;background:var(--s2)}
-.sr b{margin-right:4px}.sr-low{background:rgba(255,69,58,.10)}.sr-below{background:rgba(255,159,10,.12)}.sr-high{background:rgba(52,199,89,.12)}
+.sr b{margin-right:4px}.sr-below{background:rgba(255,159,10,.10)}.sr .sr-act{display:block;margin-top:2px;color:var(--t2)}
 .sr-wait{margin:2px 0 6px}
 .set-calibration{margin:6px 0 10px;font-size:11.5px}
 .set-calibration summary{cursor:pointer;font-weight:600;padding:5px 0}
@@ -399,6 +399,7 @@ input,select,textarea{font-family:inherit}
 <link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/training.css">
 <link rel="stylesheet" href="css/velocity-coach.css">
+<link rel="stylesheet" href="css/predict.css">
 <link rel="stylesheet" href="css/machines.css">
 <link rel="stylesheet" href="css/train.css">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -1039,8 +1040,8 @@ function renderExercise(ex, nx){
     ${s.isometric&&window.IsoTracking?`<div class="set-velo">${statFold('i-'+s.id,`<b>Camera</b>${esc(window.IsoTracking.isoSummary(s.isometric))}`,'<div class="velocity-detail">Estimate: shake is compared with your own earlier pushes. It isn’t force</div>')}</div>`:''}
     ${cur&&isCur?`<button class="btn tr-cta tr-log" onclick="logSet('${ex.id}','${s.id}')">Log ${s.type==='warmup'?'warm-up':'set '+n}</button>`:''}`; }).join('');
   const tgt = ex.targetReps
-    ? `${ex.targetSets?ex.targetSets+' × ':''}${ex.targetReps}${hasRir?' · '+ex.targetRir+' RIR':''}`
-    : (hasRir ? `${ex.targetRir} RIR` : '');
+    ? `${ex.targetSets?ex.targetSets+' × ':''}${ex.targetReps}${hasRir?' · '+ex.targetRir+' RIR':''}${Number.isFinite(ex.vlStop)?' · '+ex.vlStop+'% VL limit':''}`
+    : [hasRir ? `${ex.targetRir} RIR` : '', Number.isFinite(ex.vlStop) ? `${ex.vlStop}% VL limit` : ''].filter(Boolean).join(' · ');
   const meta = [
     tgt ? `<span>Planned <b>${esc(tgt)}</b></span>` : '',
     last ? `<span>Last time${last.elsewhere?` (${last.elsewhere})`:''} <b>${last.sets.map(s=>`${s.weight!==''?esc(s.weight):'–'}×${s.reps!==''?esc(s.reps):'–'}`).join(', ')}</b> · ${esc(F.fmtDate(last.date))}</span>` : '',
@@ -1346,13 +1347,14 @@ function renderTrackedSet(ex,s){
       <label>RIR endpoint <select onchange="setCalibrationField('${ex.id}','${s.id}','endpoint',this.value)"><option value="">Not specified</option><option value="technical"${endpoint==='technical'?' selected':''}>Technical: next rep breaks the standard</option><option value="momentary"${endpoint==='momentary'?' selected':''}>Momentary: no further full rep possible</option></select></label>
       <label class="calibration-check"><input type="checkbox" ${s.failureEndpoint?.verified?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','failure',this.checked)"> I reached and verified this endpoint</label>
       <label class="calibration-check"><input type="checkbox" ${s.maximalIntent?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','maximalIntent',this.checked)"> Maximal intended concentric effort</label>
-      <label class="calibration-check"><input type="checkbox" ${s.epleySupported?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','epleySupported',this.checked)"> Enable optional Epley 1RM estimate for this exercise (assumes 1–10 reps to failure)</label>
       <label class="calibration-check"><input type="checkbox" ${s.tested1RM?.verified?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','tested1RM',this.checked)"> Successful maximal single (actual tested 1RM)</label>
+      <label class="calibration-check"><input type="checkbox" ${s.predictCalibration?.protocol==='load-velocity'?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','predictCalibration',this.checked)"> Load–velocity calibration set: rested, every rep as fast as possible (ARETE Predict)</label>
       <div class="velocity-detail">Optional labels describe this set. Training to failure or attempting a maximum is never required. Reported effort is separate from model estimates.</div>
     </details>${!s.velocity&&s.predictions&&window.VelocityCoachMetrics?window.VelocityCoachMetrics.renderCoachMetrics(loggedPredictionRecord(ex,s),{predictions:s.predictions}):''}</div>`;
 }
-// Readiness from bar speed (features/velocity/services/readiness.js): under the first tracked set of an
-// exercise today, how it moved against your usual speed at the same weight in earlier sessions.
+// Readiness from bar speed (ARETE Predict, features/predict/services/readiness.js): under the first tracked set of
+// an exercise today, how it moved against your usual speed at the same weight, judged only against your own
+// session-to-session variation (no fixed percentages, no recovery or fatigue verdicts).
 function readinessFor(ex){
   const R=window.VelocityReadiness; if(!R||!active) return null;
   const first=ex.sets.find(x=>x.velocity); if(!first) return null;
@@ -1379,7 +1381,8 @@ function speedReadinessHtml(ex,s){
   })));
   const r=R.speedReadiness({record:s.velocity,loadKg:loadOf(s),equipmentKey:s.velocity.equipmentKey||null,sessionId:active.id,at:Date.now()},history);
   if(r.status!=='ok') return `<div class="velocity-detail sr-wait">Readiness: ${esc(r.reason)}</div>`;
-  return `<div class="sr sr-${r.level}"><b>Readiness</b> ${esc(r.message)}<span class="velocity-detail"> · ${r.today.toFixed(2)} vs usual ${r.usual.toFixed(2)} m/s (${r.sessions} sessions)</span></div>`;
+  const spread=Number.isFinite(r.sdc95)?` · usual variation ±${r.sdc95.toFixed(2)} m/s`:'';
+  return `<div class="sr sr-${r.level}"><b>Readiness</b> ${esc(r.message)}<span class="velocity-detail"> · ${r.today.toFixed(2)} vs usual ${r.usual.toFixed(2)} m/s (${r.diffPct>=0?'+':''}${r.diffPct.toFixed(1)}%, ${r.sessions} session${r.sessions===1?'':'s'}${spread})</span>${r.actions&&r.actions.length?`<span class="sr-act">${esc(r.actions[0])}</span>`:''}</div>`;
 }
 function renderVelocityResult(record, chartMax){
   if(!record || !Array.isArray(record.reps)) return '';
@@ -1444,26 +1447,22 @@ function strengthAnalyticsHtml(name,srcWorkouts){
   (srcWorkouts||completed()).forEach(w=>(w.exercises||[]).filter(e=>normExName(e.name)===key).forEach(e=>(e.sets||[]).forEach((s,i)=>{
     if(s.predictions||s.velocity?.predictions||s.tested1RM) rows.push({s,e,w,set:i+1,p:s.predictions||s.velocity?.predictions});
   })));
-  if(!rows.length) return '';
+  const profile=window.AretePredictUI?window.AretePredictUI.exerciseProfileHtml(localStorage,name):'';
+  if(!rows.length&&!profile) return '';
   rows.sort((a,b)=>b.w.completedAt-a.w.completedAt);
-  const estimate=(p,unit='')=>p?.status==='available'&&Number.isFinite(p.estimate)?`${p.estimate.toFixed(1)}${unit}${Array.isArray(p.range)?' ('+p.range.map(v=>Number.isFinite(v)?v.toFixed(1):'—').join('–')+')':''}`:'Unavailable';
-  const model=rows[0].p;
-  const profiles=new Map();
-  rows.forEach(x=>{
-    const fit=x.p?.oneRm,profile=x.p?.profile;
-    if(fit?.points?.length&&profile?.key&&!profiles.has(profile.key)) profiles.set(profile.key,{fit,profile,equipment:x.e.equipmentKey||machineLabel(x.e.machine||{})});
-  });
-  const plots=[...profiles.values()].slice(0,3).map(({fit,profile,equipment})=>{
-    const pts=fit.points.filter(p=>Number.isFinite(p.velocity)&&p.velocity>0&&Number.isFinite(p.loadKg)&&p.loadKg>0);
-    if(!pts.length) return '';
-    const W=360,H=170,P={l:38,r:16,t:16,b:28},maxV=Math.max(...pts.map(p=>p.velocity))*1.1,maxL=Math.max(...pts.map(p=>p.loadKg))*1.1;
-    const X=v=>P.l+v/maxV*(W-P.l-P.r),Y=l=>H-P.b-l/maxL*(H-P.t-P.b);
-    const line=fit.fit?.status==='available'?`<line x1="${X(fit.fit.velocityRange[0])}" y1="${Y(fit.fit.intercept+fit.fit.slope*fit.fit.velocityRange[0])}" x2="${X(fit.fit.velocityRange[1])}" y2="${Y(fit.fit.intercept+fit.fit.slope*fit.fit.velocityRange[1])}" stroke="var(--vi)" stroke-width="2"/>`:'';
-    return `<div class="velocity-summary"><b>Personal load–MCV profile · ${esc(equipment||profile.equipmentId)}</b><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="Personal load against mean concentric velocity"><path d="M${P.l},${P.t} V${H-P.b} H${W-P.r}" stroke="var(--t3)" fill="none"/>${line}${pts.map(p=>`<circle cx="${X(p.velocity)}" cy="${Y(p.loadKg)}" r="4" fill="var(--vi)"><title>${p.loadKg} kg · ${p.velocity.toFixed(2)} m/s${p.maximal?' · tested maximal single':''}</title></circle>`).join('')}<text x="${P.l}" y="${P.t-3}" font-size="10" fill="currentColor">${maxL.toFixed(0)} kg</text><text x="${W-P.r}" y="${H-6}" text-anchor="end" font-size="10" fill="currentColor">Mean concentric velocity (m/s), 0–${maxV.toFixed(2)}</text></svg><div class="velocity-detail">${pts.length} usable loading points. ${esc(fit.reason||'Individual fitted line; 1RM validation is assessed separately.')}</div></div>`;
-  }).join('');
-  return `<h4 style="margin:18px 0 8px">Strength estimates &amp; actual tests</h4><div class="velocity-detail">Personal model: ${esc(model?.profile?.calibrationStatus||'unavailable')}. ${esc(model?.profile?.reason||'More suitable individual evidence is needed.')} Reported effort, actual tests, velocity estimates and conventional estimates remain separate. Small changes have not been established as real strength changes.</div>
-    ${plots||`<div class="velocity-summary velocity-detail">Load–velocity profile unavailable. ${esc(model?.oneRm?.reason||'Reliable calibrated physical velocity points are needed.')}</div>`}
-    <div class="coach-reps-wrap"><table class="coach-reps-table"><thead><tr><th>Date / set</th><th>Equipment</th><th>Actual tested 1RM</th><th>Velocity 1RM estimate</th><th>Optional Epley estimate</th><th>Estimated RIR</th><th>Estimated RPE</th></tr></thead><tbody>${rows.slice(0,20).map(({s,e,w,set,p})=>`<tr><td>${esc(F.fmtDate(w.completedAt))} · ${set}</td><td>${esc(e.equipmentKey||e.machine?.name||'Unspecified')}</td><td>${s.tested1RM?.verified&&Number.isFinite(s.tested1RM.loadKg)?esc(s.tested1RM.loadKg)+' kg':'—'}</td><td>${esc(estimate(p?.oneRm,' kg'))}</td><td>${esc(estimate(p?.repetitionOneRm,' kg'))}</td><td>${esc(estimate(p?.rir))}</td><td>${esc(estimate(p?.rpe))}</td></tr>`).join('')}</tbody></table></div>`;
+  // ARETE Predict: a stored estimate is shown only if Predict made it (not the retired personal-v1 models) and Predict
+  // would show it now: EXPERIMENTAL needs the experimental setting on (velocity.html#predict).
+  let experimental=false; try{ experimental=localStorage.getItem('arete_predict_experimental')==='1'; }catch(_){}
+  const estimate=(p,x,unit,d=1)=>{
+    if(!String(p?.version||'').startsWith('arete-predict-')) return p?'Earlier model, retired':'—';
+    if(x?.status!=='available'||!(x.category==='PREDICTED'||(x.category==='EXPERIMENTAL'&&experimental))) return 'Unavailable';
+    const r=Array.isArray(x.range)&&x.range.length===2&&x.range.every(Number.isFinite)?x.range:null;
+    const v=r?(r[0]===r[1]?r[0].toFixed(d):`${r[0].toFixed(d)}–${r[1].toFixed(d)}`):Number.isFinite(x.estimate)?x.estimate.toFixed(d):'—';
+    return `${v}${unit}${x.category==='EXPERIMENTAL'?' · experimental':''}`;
+  };
+  return `<h4 style="margin:18px 0 8px">Strength estimates &amp; actual tests</h4><div class="velocity-detail">Estimates come from ARETE Predict and are shown only after they pass a test on your own later sessions, with experimental predictions turned on. Actual tests, reported effort and estimates stay separate.</div>
+    ${profile}
+    ${rows.length?`<div class="coach-reps-wrap"><table class="coach-reps-table"><thead><tr><th>Date / set</th><th>Equipment</th><th>Actual tested 1RM</th><th>Estimated 1RM</th><th>Estimated RIR</th><th>Estimated RPE equivalent</th></tr></thead><tbody>${rows.slice(0,20).map(({s,e,w,set,p})=>`<tr><td>${esc(F.fmtDate(w.completedAt))} · ${set}</td><td>${esc(e.equipmentKey||e.machine?.name||'Unspecified')}</td><td>${s.tested1RM?.verified&&Number.isFinite(s.tested1RM.loadKg)?esc(s.tested1RM.loadKg)+' kg':'—'}</td><td>${esc(estimate(p,p?.oneRm,' kg'))}</td><td>${esc(estimate(p,p?.rir,' RIR',0))}</td><td>${esc(estimate(p,p?.rpe,'',0))}</td></tr>`).join('')}</tbody></table></div>`:''}`;
 }
 function addSet(eid){ const ex=findEx(eid); const last=ex.sets[ex.sets.length-1]; ex.sets.push({ id:'s-'+F.uid(), type:'working', weight:last?last.weight:'', ...(ex.unilateral?{ weightL:last?last.weightL??'':'', weightR:last?last.weightR??'':'', repsL:'', repsR:'' }:{}), unit:'kg', reps:last?last.reps:'', completed:false }); saveActive(); renderLog(); }
 function removeSet(eid,sid){ const ex=findEx(eid); ex.sets=ex.sets.filter(s=>s.id!==sid); if(!ex.sets.length) active.exercises=active.exercises.filter(e=>e.id!==eid); saveActive(); renderLog(); }
@@ -1543,7 +1542,7 @@ function loggedPredictionRecord(ex,s,workout=active){
     userId:s.velocity?.userId||workout?.userId||(workout===active?trainingUserId():null),exercise:ex.name,exerciseId:tracking?.canonicalExerciseId(ex.name),
     equipmentKey:tracking?.equipmentKeyFor(ex),sessionId:workout?.id,
     reportedEffort:s.reportedEffort||s.velocity?.reportedEffort||null,rirEndpoint:s.rirEndpoint||null,
-    failureEndpoint:s.failureEndpoint||null,tested1RM:s.tested1RM||null,maximalIntent:s.maximalIntent===true,
+    failureEndpoint:s.failureEndpoint||null,tested1RM:s.tested1RM||null,maximalIntent:s.maximalIntent===true,predictCalibration:s.predictCalibration||null,
     ...(Number.isFinite(s.restSec)?{restSec:s.restSec,restMethod:s.restMethod||null}:{}),predictions:s.predictions||s.velocity?.predictions||null};
 }
 function refreshSetPrediction(ex,s){
@@ -1555,7 +1554,9 @@ function refreshSetPrediction(ex,s){
   }
   if(window.VelocityPredictions && window.VelocityWorkout){
     const history=window.VelocityWorkout.gatherPredictionHistory(localStorage).filter(r=>r.id!==record.id);
-    const context={...window.VelocityWorkout.predictionContextFor(active,ex),epleySupported:s.epleySupported===true};
+    // ARETE Predict reads the experimental setting from storage and logs what it computed there (append-only).
+    const context={...window.VelocityWorkout.predictionContextFor(active,ex),storage:localStorage,
+      measuredMaxima:window.PredictHistory?window.PredictHistory.measuredMaxima(localStorage):[]};
     s.predictions={...window.VelocityPredictions.predictionsForSet(record,history,context),computedAt:Date.now()};
     const report=record.reportedEffort;
     s.predictionEvaluation={rirError:s.predictions.rir?.status==='available'&&Number.isFinite(report?.rir)?s.predictions.rir.estimate-report.rir:null,
@@ -1584,8 +1585,12 @@ function setCalibrationField(eid,sid,field,value){
   } else if(field==='tested1RM'){
     if(value&&!(+s.reps===1&&+s.weight>0&&(!s.velocity||s.velocity.counted===1))){ toast('A tested 1RM is one successful repetition with a recorded load'); renderLog(); return; }
     s.tested1RM=value?{verified:true,loadKg:+s.weight,at:Date.now()}:null;
-  } else if(field==='maximalIntent') s.maximalIntent=!!value;
-  else if(field==='epleySupported') s.epleySupported=!!value;
+  } else if(field==='predictCalibration'){
+    // ARETE Predict builds a load–velocity profile only from sets labelled here (features/predict/data/calibration.js).
+    if(value&&!(+s.weight>0)){ toast('Enter the weight before marking a calibration set'); renderLog(); return; }
+    s.predictCalibration=value?{protocol:'load-velocity',rested:true,version:1,at:Date.now()}:null;
+    if(value) s.maximalIntent=true;
+  } else if(field==='maximalIntent'){ s.maximalIntent=!!value; if(!value) s.predictCalibration=null; }
   refreshSetPrediction(ex,s); saveActive(); renderLog();
 }
 function toggleType(eid,sid){ const s=findEx(eid).sets.find(s=>s.id===sid); s.type = s.type==='working'?'warmup':'working'; saveActive(); renderLog(); }
@@ -1766,14 +1771,14 @@ function saveTemplate(){
   if(!active || !active.exercises.length){ toast('Nothing to save yet'); return; }
   const name = prompt('Routine name:', active.name) ; if(!name) return;
   const tpls=templates();
-  tpls.unshift({ id:'t-'+F.uid(), name, exercises: active.exercises.map(e=>({ name:e.name, primaryMuscles:e.primaryMuscles, secondaryMuscles:e.secondaryMuscles, targetRir:e.targetRir, machine:e.machine, equipmentKey:e.equipmentKey, sets:e.sets.map(s=>({type:s.type, weight:s.weight, reps:s.reps, rpe:s.rpe, rir:s.rir})) })) });
+  tpls.unshift({ id:'t-'+F.uid(), name, exercises: active.exercises.map(e=>({ name:e.name, primaryMuscles:e.primaryMuscles, secondaryMuscles:e.secondaryMuscles, targetRir:e.targetRir, vlStop:e.vlStop, machine:e.machine, equipmentKey:e.equipmentKey, sets:e.sets.map(s=>({type:s.type, weight:s.weight, reps:s.reps, rpe:s.rpe, rir:s.rir})) })) });
   wj(K_TPL, tpls.slice(0,40));
   toast('Routine saved — it’s on your Workout screen');
 }
 function instantiate(tpl){
   return { id:'w-'+F.uid(), name:tpl.name, startedAt:Date.now(), notes:'',
     exercises: tpl.exercises.map(e=>{ const m=musclesFor(e.name); return { id:'e-'+F.uid(), name:e.name,
-      primaryMuscles:e.primaryMuscles||m.primary, secondaryMuscles:e.secondaryMuscles||m.secondary, targetRir:e.targetRir, equipmentKey:e.equipmentKey, ...(e.machine?{ machine:e.machine }:{}), ...(e.unilateral?{ unilateral:true }:{}),
+      primaryMuscles:e.primaryMuscles||m.primary, secondaryMuscles:e.secondaryMuscles||m.secondary, targetRir:e.targetRir, ...(Number.isFinite(e.vlStop)?{ vlStop:e.vlStop }:{}), equipmentKey:e.equipmentKey, ...(e.machine?{ machine:e.machine }:{}), ...(e.unilateral?{ unilateral:true }:{}),
       sets:(e.sets||[{type:'working'}]).map(s=>({ id:'s-'+F.uid(), type:s.type||'working', weight:s.weight??'', unit:'kg', reps:s.reps??'', rpe:s.rpe??'', rir:s.rir??'', ...(e.unilateral?{ weightR:s.weightR??'', repsR:s.repsR??'', weightL:s.weightL??'', repsL:s.repsL??'' }:{}), completed:false })) }; }) };
 }
 // ════════════════════════════════════════════════════════════════
@@ -1984,7 +1989,7 @@ function buildClientExport(){
     programs:getPrograms(),
     workouts: completed().filter(w=>w.completedAt>cutoff).map(w=>({ id:w.id,userId:w.userId,name:w.name, completedAt:w.completedAt,
       exercises:w.exercises.map(e=>({ name:e.name,equipmentKey:e.equipmentKey,machine:e.machine, sets:e.sets.map(s=>({type:s.type,weight:s.weight,reps:s.reps,rpe:s.rpe,rir:s.rir,
-        reportedEffort:s.reportedEffort||null,failureEndpoint:s.failureEndpoint||null,rirEndpoint:s.rirEndpoint||null,tested1RM:s.tested1RM||null,maximalIntent:s.maximalIntent===true,epleySupported:s.epleySupported===true,predictions:s.predictions||s.velocity?.predictions||null,evaluation:s.evaluation||s.velocity?.evaluation||null,predictionEvaluation:s.predictionEvaluation||s.velocity?.predictionEvaluation||null,
+        reportedEffort:s.reportedEffort||null,failureEndpoint:s.failureEndpoint||null,rirEndpoint:s.rirEndpoint||null,tested1RM:s.tested1RM||null,maximalIntent:s.maximalIntent===true,predictCalibration:s.predictCalibration||null,epleySupported:s.epleySupported===true,predictions:s.predictions||s.velocity?.predictions||null,evaluation:s.evaluation||s.velocity?.evaluation||null,predictionEvaluation:s.predictionEvaluation||s.velocity?.predictionEvaluation||null,
         ...(Number.isFinite(s.restSec)?{restSec:s.restSec,restMethod:s.restMethod||null}:{}),
         ...(s.velocity?{velocity:s.velocity}:{}),...(s.velocityHistory?{velocityHistory:s.velocityHistory}:{})})) })) })) };
 }
@@ -2883,7 +2888,7 @@ function closeSession(){ document.getElementById('sess-modal').classList.remove(
 function repeatWorkout(id){
   if(!keepDraftOk()) return; 
   const w=completed().find(x=>x.id===id); if(!w) return;
-  active = instantiate({ name:w.name, exercises:w.exercises.map(e=>({name:e.name, primaryMuscles:e.primaryMuscles, secondaryMuscles:e.secondaryMuscles, targetRir:e.targetRir, machine:e.machine, unilateral:e.unilateral, sets:e.sets.map(s=>({type:s.type,weight:s.weight,reps:s.reps,rpe:s.rpe,rir:s.rir,weightR:s.weightR,repsR:s.repsR,weightL:s.weightL,repsL:s.repsL}))})) });
+  active = instantiate({ name:w.name, exercises:w.exercises.map(e=>({name:e.name, primaryMuscles:e.primaryMuscles, secondaryMuscles:e.secondaryMuscles, targetRir:e.targetRir, vlStop:e.vlStop, machine:e.machine, unilateral:e.unilateral, sets:e.sets.map(s=>({type:s.type,weight:s.weight,reps:s.reps,rpe:s.rpe,rir:s.rir,weightR:s.weightR,repsR:s.repsR,weightL:s.weightL,repsL:s.repsL}))})) });
   saveActive(); setTab('log'); toast('Loaded — edit and finish to log again');
 }
 
@@ -3055,13 +3060,14 @@ function renderDetail(id){
         <button class="btn btn-vi btn-xs" onclick="openCatalogue('${id}',${di})">＋ Exercises</button>
       </div>
       ${wo && wo.exercises.length ? `
-      <div class="ed-row head"><span>Exercise</span><span>Sets</span><span></span><span>Reps</span><span title="Reps in reserve — how many reps you could still do. 0 = to failure, 2 is a common target.">RIR</span><span></span></div>
+      <div class="ed-row head"><span>Exercise</span><span>Sets</span><span></span><span>Reps</span><span title="Reps in reserve — how many reps you could still do. 0 = to failure, 2 is a common target.">RIR</span><span title="Velocity-loss limit from your programme or coach: the camera tells you once when a set’s speed has dropped this far below its fastest rep. No limit is best for every goal, and reaching it is not a number of reps in reserve.">VL %</span><span></span></div>
       ${wo.exercises.map((ex,ei)=>`<div class="ed-row">
         <span class="ed-nm"><span class="ed-name" onclick="showProg('${jsName(ex.name)}')" title="See weight progression">${esc(ex.name)}</span>${progMachineBtn(id,di,ei,ex)}</span>
         <input class="ed-in" type="number" min="1" value="${ex.targetSets}" onchange="updateField('${id}',${di},${ei},'targetSets',+this.value)">
         <span style="text-align:center;font-size:11px;color:var(--t3)">×</span>
         <input class="ed-in" type="text" value="${esc(ex.targetReps)}" onchange="updateField('${id}',${di},${ei},'targetReps',this.value)">
         <input class="ed-in" type="number" min="0" max="5" step="0.5" placeholder="—" value="${ex.targetRir ?? ''}" onchange="updateField('${id}',${di},${ei},'targetRir',this.value===''?null:+this.value)">
+        <input class="ed-in" type="number" min="1" max="99" step="1" placeholder="—" aria-label="Velocity-loss limit (%)" value="${ex.vlStop ?? ''}" onchange="updateField('${id}',${di},${ei},'vlStop',this.value===''||!(+this.value>0&&+this.value<100)?null:+this.value)">
         <button class="icon-btn" style="width:24px;height:24px;border-radius:6px" title="Remove" onclick="removeEx('${id}',${di},${ei})"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>`).join('')}` : `<p style="font-size:12px;color:var(--t3);padding:2px 0 6px">No exercises yet — tap <b>＋ Exercises</b>.</p>`}
       ${wo ? `<button class="btn-danger btn-xs" style="margin-top:10px" onclick="clearDay('${id}',${di})">Remove this workout</button>` : ''}
@@ -3190,7 +3196,7 @@ function startProgramWorkout(progId, di){
     const m = musclesFor(ex.name);
     const sets = [{ id:'s-'+F.uid(), type:'warmup', weight:'', unit:'kg', reps:'', completed:false }];
     for (let i = 0; i < (ex.targetSets || 3); i++) sets.push({ id:'s-'+F.uid(), type:'working', weight:'', unit:'kg', reps:ex.targetReps || '', rpe:'', rir:(ex.targetRir??''), completed:false });
-    return { id:'e-'+F.uid(), name:ex.name, primaryMuscles:m.primary, secondaryMuscles:m.secondary, targetRir:ex.targetRir, ...(ex.machine?{ machine:ex.machine }:{}), sets };
+    return { id:'e-'+F.uid(), name:ex.name, primaryMuscles:m.primary, secondaryMuscles:m.secondary, targetRir:ex.targetRir, ...(Number.isFinite(ex.vlStop)?{ vlStop:ex.vlStop }:{}), ...(ex.machine?{ machine:ex.machine }:{}), sets };
   }) };
   saveActive(); setTab('log'); toast('Loaded “'+day.name+'” — finish to log it');
 }
@@ -3321,7 +3327,9 @@ window.addEventListener('storage',e=>{ if(e.key===K_ACTIVE){ active=rj(K_ACTIVE,
 import * as tracking from './features/velocity/services/workout.js';
 import * as predictions from './features/velocity/services/predictions.js';
 import * as metrics from './features/velocity/services/coachMetrics.js';
-import * as readiness from './features/velocity/services/readiness.js';
+import * as readiness from './features/predict/services/readiness.js';
+import * as predictHistory from './features/predict/services/history.js';
+import { exerciseProfileHtml } from './features/predict/ui/dashboard.js';
 import * as setChain from './features/velocity/services/setChain.js';
 import * as trainAnalytics from './features/training/services/analytics.js';
 import * as progression from './features/training/services/progression.js';
@@ -3329,6 +3337,8 @@ import * as isoHandoff from './features/isometric/services/handoff.js';
 import { isoModeFor } from './features/isometric/services/isometric.js';
 window.IsoTracking={...isoHandoff,isoModeFor};
 window.VelocityWorkout=tracking;
+window.PredictHistory=predictHistory;
+window.AretePredictUI={ exerciseProfileHtml };
 window.VelocityReadiness=readiness;
 window.VelocityChain=setChain;
 window.TrainAnalytics=trainAnalytics;

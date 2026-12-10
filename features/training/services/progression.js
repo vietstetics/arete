@@ -5,8 +5,9 @@
 //     (reps in reserve at or above the target)  → add the smallest weight step, back to the BOTTOM of the range;
 //   · otherwise → the same weight, one more rep on each set that was below the top;
 //   · below the BOTTOM of the range two sessions running at the same weight → about 5% lighter.
-// Today's bar speed can hold back an increase: a first set that moved clearly slower than usual at that
-// weight (readiness 'low') turns "add" into "hold".
+// Today's bar speed can hold back an increase: a first set slower than your own usual variation at that
+// weight (ARETE Predict readiness 'below', judged against your typical error, never a fixed percentage)
+// suggests repeating the weight. It is a suggestion, not a verdict on why the speed was lower.
 // Sessions come from the same exercise on the same machine (and gym), so a different machine's numbers
 // never set the targets. Nothing is suggested without a rep range or without a previous session.
 
@@ -53,7 +54,7 @@ function workWeight(sets) { const w = sets.map((s) => s.weight).filter(Number.is
 /**
  * sessions: newest first, each { sets: [{ weight, reps, rir }] } — completed working sets of this exercise
  *           on the same machine/gym, from earlier sessions.
- * opts: { range: {min,max} | text, targetRir, equipment, unit, step, readiness: 'low'|'below'|'normal'|'high'|null, setCount }
+ * opts: { range: {min,max} | text, targetRir, equipment, unit, step, readiness: 'above'|'within'|'below'|'insufficient'|null, setCount }
  * Returns null when nothing can be said, else
  *   { kind: 'add'|'reps'|'lighter'|'hold', weight, reps: [per working set], step, reason, basis: { weight, reps, rir } }
  */
@@ -90,9 +91,9 @@ export function suggestNext(sessions, opts = {}) {
       reason: `Top of the range (${range.max}) on every set — add weight (a belt or vest) or a harder variation.` };
   }
   if (allTop && effortOk) {
-    if (opts.readiness === 'low') {
+    if (opts.readiness === 'below') {
       return { kind: 'hold', weight: w, reps: repsList(basis.reps), step, basis,
-        reason: `You earned an increase, but today’s bar speed is well below your usual — repeat ${w} ${unit} today.` };
+        reason: `You earned an increase, but today’s first set was slower than your usual range at this weight — consider repeating ${w} ${unit} today. Speed alone doesn’t say why.` };
     }
     return { kind: 'add', weight: +(w + step).toFixed(2), reps: repsList([range.min]), step, basis,
       reason: `Top of the range (${range.max}) on every set${Number.isFinite(targetRir) && basis.rir.length ? ` at ${Math.min(...basis.rir)} RIR or more` : ''} — add ${step} ${unit}, back to ${range.min} reps.` };

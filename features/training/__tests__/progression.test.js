@@ -55,10 +55,12 @@ test('below the bottom twice at the same weight: about 5% lighter; once is not e
   assert.equal(once.kind, 'reps');
 });
 
-test('today’s bar speed well below usual turns an increase into a hold', () => {
-  const r = suggestNext([sess(80, [10, 10, 10])], { range: '6-10', readiness: 'low' });
+test('a first set below your own usual variation suggests holding an increase; within or above does not', () => {
+  const r = suggestNext([sess(80, [10, 10, 10])], { range: '6-10', readiness: 'below' });
   assert.equal(r.kind, 'hold');
   assert.equal(r.weight, 80);
+  assert.match(r.reason, /consider/);
+  for (const level of ['within', 'above', 'insufficient', null]) assert.equal(suggestNext([sess(80, [10, 10, 10])], { range: '6-10', readiness: level }).kind, 'add');
 });
 
 test('the heaviest weight is the working weight (a lighter back-off set does not count)', () => {

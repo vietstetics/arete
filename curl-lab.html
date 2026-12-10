@@ -385,8 +385,6 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <p><label><input type="checkbox" id="failure-verified"> I confirm I reached that endpoint on the final full rep</label></p>
         <p><label><input type="checkbox" id="maximal-intent"> Maximal intended concentric speed</label></p>
         <p><label><input type="checkbox" id="tested-max"> Successful tested 1RM (one full rep only)</label></p>
-        <p><label><input type="checkbox" id="epley-supported"> Show the optional repetition-based 1RM estimate for this exercise</label></p>
-        <p class="hint">This separate formula assumes reps + reported RIR describe 1–10 reps to failure. It has no personal error range and is not a velocity-based 1RM.</p>
       </details>
       <div class="acts">
         <label class="field" id="kg-next-f">Next set (kg)<input id="kg-next" type="number" inputmode="decimal" min="0" step="0.5" placeholder="Optional"></label>
@@ -460,6 +458,8 @@ import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarge
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
 import { coachMetrics, renderCoachMetrics } from './features/velocity/services/coachMetrics.js';
 import { predictionsForSet } from './features/velocity/services/predictions.js';
+import { measuredMaxima } from './features/predict/services/history.js';
+import { vlThresholdController, liveVelocitySet } from './features/predict/services/fatigue.js';
 import { LIFTS } from './features/standard/services/liftTrackers.js';
 import { createLiftSession } from './features/standard/services/liftSession.js';
 import { createLiftDiag, diagRep } from './features/standard/services/liftDiag.js';
@@ -1172,6 +1172,7 @@ function settleVel(t) {
   const { rep, until } = pendingVel; pendingVel = null;
   rep.vel = (barSource === 'plate' ? plateRepVel(rep) : bodyVel(concentricVelocity(barTrace, ...liftWindow(rep, Math.min(t, until))))) || rep.vel;
   renderPanel();
+  checkVlStop();
 }
 // Speeds of every rep in display units: m/s when your height is known,
 // otherwise the native unit (only shown relative to your best rep).
@@ -1266,6 +1267,26 @@ function haptic(kind) {
 }
 function setStatus(text, tone = '') { const s = $('status'); s.textContent = text; s.className = 'status' + (tone ? ' ' + tone : ''); }
 
+// ── Velocity-loss limit (ARETE Predict, spec §36) ────────
+// A limit prescribed by the lifter's programme or coach (?vlStop=20 from the workout): after every measured rep the
+// live velocity loss (against the fastest rep so far) is checked, and the first time it reaches the limit the
+// screen says so: a visual cue always, a tone when sound is on, a vibration where the phone has one. Once per set.
+// Reaching it is not a number of reps in reserve, and no limit is best for every goal.
+const VL_STOP = (() => { const v = parseFloat(new URLSearchParams(location.search).get('vlStop')); return Number.isFinite(v) && v > 0 && v < 100 ? v : null; })();
+const vlCtl = VL_STOP ? vlThresholdController({ thresholdPct: VL_STOP, source: 'programme' }) : null;
+function checkVlStop() {
+  if (!vlCtl || !SPEED || !counter) return;
+  const { metres, list } = repSpeeds();
+  const set = liveVelocitySet(list.map(({ r, mv }, i) => ({ index: i + 1, value: mv, valid: r.result === 'counted' && !(r.vel && r.vel.estimate) })),
+    { units: metres ? 'm/s' : 'relative' });
+  const { event } = vlCtl.update(set);
+  if (!event) return;
+  if (soundOn) { beep(523, 0.22); setTimeout(() => beep(523, 0.22), 280); }
+  buzz([220, 90, 220]);
+  flashCue('short');
+  setStatus(`Velocity loss ${Math.round(event.vlPct)}% at rep ${event.index} — your ${VL_STOP}% limit`, 'warn');
+}
+
 // ── Pull-up sounds ───────────────────────────────────────
 // Every cue differs in pitch and rhythm, so you can tell them apart without
 // looking. Web Audio only, through a limiter so they can be loud over gym
@@ -1345,6 +1366,7 @@ function resetSet() {
   fstats.reset(); diagTrail = { plate: [], raw: [], filt: [] }; diagFx = medianEuro(); diagFy = medianEuro();
   liveRecordId = null;
   liveRecordAt = Date.now(); savedTypedRir = undefined;
+  if (vlCtl) vlCtl.reset();
   setLoadKg = kg;
   $('workout-save').textContent = '';
   $('relock-btn').disabled = false;
@@ -1985,7 +2007,7 @@ function onEvent(ev) {
   if (ev && ev.rep && ev.rep.at == null) ev.rep.at = curT;
   if (ev.type === 'finish') { sfx('tick'); return; }
   // A rep given at the Finish line has now reached its real top: measure its speed over the whole lift.
-  if (ev.type === 'settled') { if (SPEED) { measureRep(ev.rep, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); } if (ev.changed) { $('chips').innerHTML = ''; counter.reps.forEach(addChip); updateCounts(); } return; }
+  if (ev.type === 'settled') { if (SPEED) { measureRep(ev.rep, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); checkVlStop(); } if (ev.changed) { $('chips').innerHTML = ''; counter.reps.forEach(addChip); updateCounts(); } return; }
   // A lift followed on each side: one side's rep 1 was the odd one out (a jump into it, a move while
   // getting set), so its standard was learnt again from the reps after it and the short ones judged again
   // (restandard); or its standard was just set, and reps before it that the camera partly lost turned
@@ -2013,7 +2035,7 @@ function onEvent(ev) {
   }
   if (chainDet && ev.type !== 'update' && !ev.merged) chainRep();
   $('relock-btn').disabled = true; // one ROM/velocity reference per set
-  if (SPEED) { measureRep(r, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); }
+  if (SPEED) { measureRep(r, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); checkVlStop(); }
   // update: a rep both sides did, judged again now the other side has seen it (it saw more of it). A merged
   // standard is the same: the rep was already shown, by the other side.
   if (ev.type === 'update' || ev.merged) { $('chips').innerHTML = ''; counter.reps.forEach(addChip); } else addChip(r);
@@ -2123,7 +2145,7 @@ function showRest(summary, saved) {
   $('rest-kg').value = peek.ok && Number.isFinite(peek.weight) ? peek.weight : '';
   const loss = saved?.record?.lossPct;
   $('rest-last').textContent = !summary ? 'No reps in that set, so nothing was saved.'
-    : saved?.attached?.ok ? `Set ${saved.attached.n} saved: ${summary.counted} reps${Number.isFinite(loss) ? ` · ${Math.round(loss)}% speed loss` : ''}`
+    : saved?.attached?.ok ? `Set ${saved.attached.n} saved: ${summary.counted} reps${Number.isFinite(loss) ? ` · ${Math.round(loss)}% speed loss` : ''}${vlCtl ? (vlCtl.summary().reached ? ` · ${VL_STOP}% limit reached at rep ${vlCtl.summary().crossedAtRep}` : ` · ${VL_STOP}% limit not reached`) : ''}`
     : (saved?.attached?.reason || 'This set could not be saved to the workout.');
   $('rest-tg').textContent = restTarget() ? `rest ${clock(restTarget())}` : '';
   $('rest-t').classList.remove('due'); $('rest-t').textContent = '0:00';
@@ -2362,8 +2384,9 @@ function currentLiveRecord() {
     sessionId:params.get('sessionId')||workoutContext?.workoutId||('prototype-'+new Date(liveRecordAt).toLocaleDateString('en-CA')),metric:'mean-concentric-velocity',
     rirEndpoint:$('failure-endpoint').value||null,maximalIntent:$('maximal-intent').checked,
     failureEndpoint:{verified:$('failure-verified').checked,type:$('failure-endpoint').value||null,at:Date.now()},
-    tested1RM:{verified:$('tested-max').checked && record.counted===1,loadKg:setLoadKg,at:Date.now()},epleySupported:$('epley-supported').checked,synthetic:demo});
+    tested1RM:{verified:$('tested-max').checked && record.counted===1,loadKg:setLoadKg,at:Date.now()},synthetic:demo});
   record.massContext = 'External load only; body mass is excluded from power estimates';
+  if (vlCtl) record.vlThreshold = vlCtl.summary();
   // Point-path speed (stage 4): a separate measurement of the registry point, never mixed into mcv.
   if (pointPath) {
     record.pointPath = { method: pointPath.method, anchor: pointPath.anchor, target: POINT_PROFILE.primary, quantity: POINT_PROFILE.quantity, scaled: !!pointPath.scale(heightCm), units: pointPath.scale(heightCm) ? 'm/s' : 'm/s at the pose model scale (no height)' };
@@ -2404,7 +2427,10 @@ function currentLiveRecord() {
     stride, sampled: stride > 1, points: barTrace.filter((_,i)=>i%stride===0).map((f)=>[+f.t.toFixed(4),Number.isFinite(f.y)?+f.y.toFixed(5):null]) };
   liveRecordId=record.id;
   const history = demo ? [] : gatherPredictionHistory(localStorage).filter((r)=>r.id!==record.id);
-  record.predictions=predictionsForSet(record,history,{userId:record.userId,exerciseId:record.exerciseId,equipmentKey:record.equipmentKey,epleySupported:record.epleySupported});
+  // ARETE Predict: the stored experimental setting, the logger's tested maxima and this page's loss limit; outside
+  // the demo, what Predict computed is appended to its prediction log (deduplicated, so saving again adds nothing).
+  record.predictions=predictionsForSet(record,history,{userId:record.userId,exerciseId:record.exerciseId,equipmentKey:record.equipmentKey,
+    measuredMaxima: demo ? [] : measuredMaxima(localStorage), vlThresholdPct: VL_STOP, storage: demo ? null : localStorage});
   record.predictionVersion=record.predictions.version;
   record.evaluation = { at:Date.now(), modelVersion:record.predictions.version,
     rirError:record.predictions.rir.status==='available' && reportedRir!==null?record.predictions.rir.estimate-reportedRir:null,
@@ -2832,7 +2858,7 @@ function plateSizeMissing() {
   setStatus('First confirm the plate’s size: tap 45 cm for a full-size plate, or type yours', 'warn');
   return true;
 }
-for (const id of ['rpe-in','rir-in','failure-endpoint','failure-verified','maximal-intent','tested-max','epley-supported']) {
+for (const id of ['rpe-in','rir-in','failure-endpoint','failure-verified','maximal-intent','tested-max']) {
   $(id).onchange = () => {
     if (phase !== 'done') return;
     persistTrackedSet(true); renderSummary();

@@ -1,0 +1,89 @@
+/* ARETE Predict: category badges, result cards and charts (velocity.html#predict and the logger's profile).
+   Quiet ink chrome. Amber marks only EXPERIMENTAL estimates; no green, because green means "good" elsewhere in the
+   app and an estimate is not a result to celebrate. Uses the theme's variables (css/theme.css). */
+.pd-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 4px 12px}
+.pd-setup{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--t2)}
+.pd-setup select{font:inherit;font-size:14px;color:var(--t1);background:var(--card,#fff);border:1px solid var(--bd2);border-radius:10px;padding:8px 10px;max-width:100%}
+.pd-switch{display:flex;align-items:flex-start;gap:10px;max-width:340px;cursor:pointer}
+.pd-switch input{margin-top:3px;width:18px;height:18px;accent-color:var(--t1);flex:none}
+.pd-switch b{display:block;font-size:13.5px;font-weight:600}
+.pd-switch small{display:block;font-size:12px;color:var(--t2);line-height:1.4}
+
+.pd-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px}
+.pd-tabs::-webkit-scrollbar{display:none}
+.pd-tabs button{flex:none;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:500;color:var(--t2);border:1px solid var(--bd2)}
+.pd-tabs button.on{background:var(--t1);border-color:var(--t1);color:#fff}
+.pd-tabs button:focus-visible,.pd-fields input:focus-visible,.pd-setup select:focus-visible,.pd-switch input:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+
+/* Display categories (spec §56) */
+.pd-badge{flex:none;display:inline-block;font-size:10.5px;font-weight:600;line-height:16px;border-radius:6px;padding:0 6px;white-space:nowrap;vertical-align:1px}
+.pd-measured{background:var(--t1);color:#fff;border:1px solid var(--t1)}
+.pd-calculated{color:var(--t1);border:1px solid var(--bd2)}
+.pd-predicted{color:var(--t1);background:var(--s3);border:1px solid var(--s3)}
+.pd-experimental{color:var(--ye);background:var(--yed);border:1px dashed var(--ye)}
+.pd-unavailable{color:var(--t3);background:var(--s2);border:1px solid transparent}
+.pd-state{flex:none;font-size:11px;font-weight:500;color:var(--t2);white-space:nowrap}
+
+.pd-value{display:flex;flex-direction:column;gap:2px}
+.pd-value strong{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+.pd-value span{font-size:12.5px;color:var(--t2)}
+.pd-value-exp strong{text-decoration:underline dashed var(--ye) 1.5px;text-underline-offset:6px}
+.pd-empty strong{display:block;font-size:14px;font-weight:500;line-height:1.35}
+.pd-reasons,.pd-list,.pd-actions{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--t2);line-height:1.45}
+.pd-reasons li+li,.pd-list li+li,.pd-actions li+li{margin-top:3px}
+.pd-item .pd-small,.pd-small{font-size:12px;color:var(--t2);line-height:1.45}
+.pd-small .pd-badge{margin-right:4px}
+
+.pd-more summary{font-size:12.5px;font-weight:500;color:var(--t2);cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+.pd-more summary::-webkit-details-marker{display:none}
+.pd-more summary::before{content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.pd-more[open] summary::before{transform:rotate(45deg)}
+.pd-more p{margin-top:8px}
+.pd-more a{text-decoration:underline;text-underline-offset:2px}
+.pd-item .pd-eq{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11.5px;color:var(--t1);background:var(--s2);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
+
+/* Charts: data in ink, references in grey, the programme's threshold in amber */
+.pd-chart{display:block;width:100%;height:auto;overflow:visible}
+.pd-axis{stroke:var(--bd2);fill:none;stroke-width:1}
+.pd-tick{font-size:10px;fill:var(--t3);font-family:ui-monospace,"SF Mono",Menlo,monospace}
+.pd-line{stroke:var(--t1);stroke-width:2;stroke-linecap:round;fill:none}
+.pd-dot{fill:var(--t1)}
+.pd-line-prev{stroke:var(--t3);stroke-width:1.5;stroke-dasharray:4 4;fill:none}
+.pd-dot-prev{fill:var(--card,#fff);stroke:var(--t3);stroke-width:1.5}
+.pd-bar{fill:var(--t2)}
+.pd-threshold{stroke:var(--ye);stroke-width:1.5;stroke-dasharray:4 3}
+.pd-band{fill:var(--s4)}
+
+.pd-scroll{overflow-x:auto}
+.pd-table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.pd-table th{font-weight:500;color:var(--t3);text-align:left;padding:0 8px 6px 0;white-space:nowrap}
+.pd-table td{padding:6px 8px 6px 0;border-top:1px solid var(--bd);vertical-align:top}
+.pd-table small{color:var(--t3)}
+
+.pd-fields{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pd-fields label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--t2)}
+.pd-fields input{font:inherit;font-size:15px;color:var(--t1);width:100%;border:1px solid var(--bd2);border-radius:10px;padding:8px 10px;background:var(--card,#fff);font-variant-numeric:tabular-nums}
+
+/* Calibration guide */
+.pd-h{grid-column:1/-1;font-size:16px;font-weight:600;margin:12px 4px 0}
+.slot.pd-wizard,.slot.pd-more-block{display:block}
+.pd-wizard summary,.pd-more-block summary{display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;list-style:none;font-size:14px}
+.pd-wizard summary::-webkit-details-marker,.pd-more-block summary::-webkit-details-marker{display:none}
+.pd-wizard summary small{font-size:11.5px;color:var(--t3);font-weight:400;margin-left:6px}
+.pd-step{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;color:var(--t3)}
+.pd-wizard h4{font-size:13px;font-weight:600;margin:14px 0 0}
+.pd-wizard>p,.pd-more-block>p,.pd-more-block>.pd-scroll,.pd-more-block>.pd-list{margin-top:10px}
+.pd-wizard ul,.pd-wizard ol{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--t2);line-height:1.45}
+.pd-wizard li+li{margin-top:3px}
+.pd-wizard .pd-check{list-style:none;padding-left:0}
+.pd-check li{display:flex;gap:8px}
+.pd-check .pd-ok span{color:var(--t1)}
+.pd-check .pd-todo span{color:var(--t3)}
+.pd-basis{font-size:10.5px;color:var(--t3);border:1px solid var(--bd);border-radius:6px;padding:0 5px;margin-left:4px;white-space:nowrap}
+
+.pd-legend{list-style:none;display:grid;gap:6px;font-size:12px;color:var(--t3);margin:16px 4px 0;line-height:1.45}
+.pd-legend .pd-badge{margin-right:6px}
+.pd-loading{font-size:13px;color:var(--t3);margin:8px 4px}
+
+@media(max-width:520px){.pd-fields{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.pd-more summary::before{transition:none}}

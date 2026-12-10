@@ -1,6 +1,11 @@
 # Personal velocity prediction methods
 
-Implemented model version: `personal-v1` in `features/velocity/services/predictions.js`.
+> **Retired on 10 December 2026.** ARETE Predict (`features/predict/`) replaced `personal-v1`, and
+> `features/velocity/services/predictions.js` is now an adapter over it. The current models and evidence
+> are in [ARETE_PREDICTION_SCIENCE.md](ARETE_PREDICTION_SCIENCE.md), and what changed is in
+> [predict-audit.md](predict-audit.md). This page records what the earlier version did.
+
+Earlier model version: `personal-v1` in `features/velocity/services/predictions.js`.
 This is a proposed engineering baseline with software verification. It has no
 prospective athlete validation and no claimed research-grade camera accuracy.
 

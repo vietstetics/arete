@@ -42,7 +42,7 @@ export function gatherPredictionHistory(storage) {
   let workouts = [], active = null;
   try { const value = JSON.parse(storage.getItem('jarvis_workouts') || '[]'); if (Array.isArray(value)) workouts = value; } catch {}
   try { active = JSON.parse(storage.getItem(ACTIVE_WORKOUT_KEY) || 'null'); } catch {}
-  [...workouts, ...(active ? [active] : [])].forEach((workout) => (workout.exercises || []).forEach((exercise) => (exercise.sets || []).forEach((set) => {
+  [...workouts, ...(active ? [active] : [])].forEach((workout) => (workout.exercises || []).forEach((exercise) => (exercise.sets || []).forEach((set, index) => {
     if (!set.velocity) return;
     const record = { ...set.velocity,
       userId: set.velocity.userId || workout.userId || null,
@@ -54,6 +54,9 @@ export function gatherPredictionHistory(storage) {
       rirEndpoint: set.rirEndpoint || set.velocity.rirEndpoint || null,
       tested1RM: set.tested1RM || set.velocity.tested1RM || null,
       maximalIntent: set.maximalIntent ?? set.velocity.maximalIntent ?? false,
+      // ARETE Predict labels: load–velocity calibration set, and the set's place in the exercise.
+      predictCalibration: set.predictCalibration || set.velocity.predictCalibration || null,
+      setType: set.type || null, setNumber: index + 1,
       ...(Number.isFinite(set.restSec) ? { restSec: set.restSec, restMethod:set.restMethod||null } : {}),
     };
     record.profile = profileForRecord(record);
@@ -141,6 +144,8 @@ export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId =
   if (context.userId) { params.set('userId', context.userId); workout.userId = context.userId; }
   if (context.equipmentKey) params.set('equipmentKey', context.equipmentKey);
   params.set('sessionId', workout.id);
+  // The programme's velocity-loss limit (%): the camera alerts once per set when live speed loss reaches it.
+  if (Number.isFinite(exercise.vlStop) && exercise.vlStop > 0 && exercise.vlStop < 100) params.set('vlStop', String(exercise.vlStop));
   if (set.rirEndpoint) params.set('rirEndpoint', set.rirEndpoint);
   if (set.maximalIntent === true) params.set('maximalIntent', '1');
   if (Number.isFinite(set.restSec)) { params.set('restSec', String(set.restSec)); if(set.restMethod) params.set('restMethod',set.restMethod); }
@@ -183,6 +188,7 @@ function fillSet(workout, exercise, set, record, captureId, { duplicate = false,
     rirEndpoint: set.rirEndpoint || record.rirEndpoint || null,
     tested1RM: set.tested1RM || record.tested1RM || null,
     maximalIntent: set.maximalIntent ?? record.maximalIntent ?? false,
+    predictCalibration: set.predictCalibration || record.predictCalibration || null,
     typedRir: set.rir !== '' && set.rir != null && Number.isFinite(+set.rir) ? +set.rir : record.typedRir };
   set.velocity.profile = profileForRecord(set.velocity);
   if (record.predictions) set.predictions = record.predictions;

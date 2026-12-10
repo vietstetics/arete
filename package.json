@@ -21,6 +21,7 @@
     "test:standard": "node --test \"features/standard/__tests__/*.test.js\"",
     "recognise": "node scripts/recognise-videos.mjs",
     "test:velocity": "node --test \"features/velocity/__tests__/*.test.js\"",
+    "test:predict": "node --test \"features/predict/__tests__/*.test.js\"",
     "dev": "node scripts/dev-server.mjs",
     "dev:autostart": "node scripts/dev-autostart.mjs",
     "dev:autostart:off": "node scripts/dev-autostart.mjs remove",
@@ -42,7 +43,17 @@
     "validation:exercise-coverage": "node scripts/exercise-coverage.mjs",
     "validation:conditions": "node scripts/supported-conditions.mjs",
     "test:validation": "node scripts/test-validation-sql.mjs && node scripts/test-validation-lab.mjs",
-    "test:validation-browser": "node scripts/test-validation-browser.mjs"
+    "test:validation-browser": "node scripts/test-validation-browser.mjs",
+    "predict:sync": "node scripts/predict/cli.mjs sync",
+    "predict:validate": "node scripts/predict/cli.mjs validate",
+    "predict:benchmark": "node scripts/predict/cli.mjs benchmark",
+    "predict:compare-models": "node scripts/predict/cli.mjs compare-models",
+    "predict:exercise-support": "node scripts/predict/cli.mjs exercise-support",
+    "predict:science-audit": "node scripts/predict/cli.mjs science-audit",
+    "predict:registry-sql": "node scripts/predict/cli.mjs registry-sql",
+    "predict:science-doc": "node scripts/predict/cli.mjs science-doc",
+    "test:predict-sql": "node --test scripts/test-predict-sql.mjs",
+    "test:predict-browser": "node scripts/test-predict-browser.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.69.0",

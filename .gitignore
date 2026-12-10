@@ -25,3 +25,6 @@ skills/
 validation-data/
 # Lab developer sign-in for the CLI (never committed)
 .env.validation
+# ARETE Predict offline Python reference environment (scripts/predict/python/README.md)
+scripts/predict/python/.venv/
+scripts/predict/python/__pycache__/

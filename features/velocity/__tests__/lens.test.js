@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findUltraWide, lensConstraints, zoomOut, hfovFor, ULTRA_HFOV_DEG, lensOf, savedLens, saveLens } from '../services/live/lens.js';
 import { DEFAULT_HFOV_DEG } from '../services/live/plateSession.js';
-import { speedReadiness } from '../services/readiness.js';
+import { speedReadiness } from '../../predict/services/readiness.js';
 import { predictionProfile, strengthProfileKey } from '../services/predictions.js';
 import { buildLiveSetRecord } from '../services/record.js';
 
@@ -51,8 +51,11 @@ test('the lens is remembered, and sets from before lenses count as 1×', () => {
 
 test('a 0.5× set is never compared with 1× sets, for readiness or predictions', () => {
   const day = 864e5, now = Date.now();
-  const rec = (v, lens) => ({ units: 'm/s', ...(lens ? { lens } : {}), reps: [{ result: 'counted', velocity: 'ok', mcv: v, mcvOwn: v }] });
-  const history = [1, 2, 3].map((i) => ({ record: rec(0.6), loadKg: 100, sessionId: 's' + i, at: now - i * day }));
+  const rec = (v, lens) => ({ units: 'm/s', exercise: 'Squat', userId: 'u', source: 'plate', metric: 'mean-concentric-velocity', measurementVersion: 'own-concentric-v2',
+    maximalIntent: true, quality: { accepted: true }, calibration: { version: 'plate-diameter-v1', diameterM: 0.45, status: 'confirmed' },
+    trackingProfile: { id: 'squat', version: '1.0.0', variant: 'barbell', quantity: 'vertical-bar-velocity', target: 'plate', measured: 'plate', matches: true },
+    ...(lens ? { lens } : {}), reps: [{ result: 'counted', velocity: 'ok', mcv: v, mcvOwn: v }] });
+  const history = [1, 2, 3].map((i) => ({ record: rec(0.6 + i / 100), loadKg: 100, sessionId: 's' + i, at: now - i * day }));
   const today = (lens) => ({ record: rec(0.5, lens), loadKg: 100, sessionId: 'today', at: now });
   assert.notEqual(speedReadiness(today(), history).status, 'unavailable');
   assert.equal(speedReadiness(today('0.5x'), history).status, 'unavailable');
