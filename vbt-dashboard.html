@@ -168,6 +168,9 @@ import { listClips } from './features/velocity/services/clipVault.js';
 import { devKey, computerStatus, syncAll, syncText, onSync, announceSync } from './features/velocity/services/vbtSync.js';
 import { VBT_EXERCISES } from './features/velocity/data/vbtExercises.js';
 import { machinesFor, MACHINE_KINDS } from './features/velocity/data/vbtMachines.js';
+import { refreshCalibrationSets } from './features/velocity/services/calibration.js';
+// Calibration sets saved under older comparison rules count here too (recomputed from their frozen reps).
+try { refreshCalibrationSets(localStorage); } catch {}
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

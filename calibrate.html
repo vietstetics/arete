@@ -220,7 +220,7 @@ details summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--t2);mi
 import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
 import { PULLEYS, ATTACHMENTS, FALSE_REASONS, STATUS_TEXT, DRAFT_KEY, defaultAttachment, needsPulley, cameraKind, comparability, calibrationPlan, calibrationUrl, pointLabel,
   detectedFromRecord, emptyAnnotations, buildRows, fillInOrder, parseReadings, summary, buildCalibrationSet,
-  listCalibrationSets, saveCalibrationSet, loadSetup, lastExerciseId, saveSetup, nextCode } from './features/velocity/services/calibration.js';
+  listCalibrationSets, saveCalibrationSet, loadSetup, lastExerciseId, saveSetup, nextCode, refreshCalibrationSets } from './features/velocity/services/calibration.js';
 import { getRaw } from './features/velocity/services/calibrationRaw.js';
 import { putClip, getClipBlob, clipForRecord } from './features/velocity/services/clipVault.js';
 import { listSetRecords } from './features/velocity/services/record.js';
@@ -565,6 +565,7 @@ $('send').onclick = async () => {
 };
 
 // ── Start ──
+try { refreshCalibrationSets(store); } catch {}   // sets saved under older comparison rules
 fillExercises();
 pickExercise(lastExerciseId(store));
 renderHistory();

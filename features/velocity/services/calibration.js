@@ -15,6 +15,7 @@
 import { VALIDATION_KEY, listSessions } from './vbtProgress.js';
 import { cameraPlanFor } from './cameraPlan.js';
 import { applyPlan } from './workout.js';
+import { vbtExercise } from '../data/vbtExercises.js';
 
 export const CALIBRATION_KEY = 'arete_calibration_sets';   // synced through user_data (arete_ prefix)
 export const CALIBRATION_VERSION = 1;
@@ -88,10 +89,9 @@ export function calibrationUrl(ex, { code, weightKg = null, clipKey = null } = {
 }
 
 /**
- * Whether ARETE's point and the Vitruve's moved at the same speed, so they can be compared without any
- * conversion. The plate is compared with a Vitruve on the bar. A body point moves with the handle or the
- * part held; a weight stack behind a pulley other than 1:1 moves at another speed, and no conversion is
- * ever applied, so those reps are kept but not compared.
+ * Whether ARETE's speed and the Vitruve's are compared. The plate is compared with a Vitruve on the bar. A body
+ * point is compared with the Vitruve wherever it's clipped: the pulley ratio and attachment are stored with
+ * every set (so any effect shows in the data, per pulley), but never convert a speed or keep a rep out.
  */
 export function comparability(ex, setup = {}) {
   const { plan, why } = calibrationPlan(ex), at = setup.attachment || defaultAttachment(ex);
@@ -100,9 +100,6 @@ export function comparability(ex, setup = {}) {
   if (measured === 'plate') {
     return at === 'bar' ? { ok: true, measured, why: null }
       : { ok: false, measured, why: `ARETE measures the plate on the bar, but the Vitruve is on the ${where}. No conversion is applied, so these reps are kept but not compared.` };
-  }
-  if (at === 'stack' && needsPulley(ex) && setup.pulley !== '1:1') {
-    return { ok: false, measured, why: `ARETE measures ${pointLabel(measured)}; the Vitruve is on the weight stack behind a ${setup.pulley === 'unknown' || !setup.pulley ? 'pulley of unknown ratio' : setup.pulley + ' pulley'}, which moves at a different speed. No conversion is applied, so these reps are kept but not compared. Clip the Vitruve to the handle to compare them.` };
   }
   return { ok: true, measured, why: null };
 }
@@ -211,9 +208,28 @@ export function buildCalibrationSet({ id = null, previous = null, setup, ex, rec
     synthetic: !!record?.synthetic,   // the camera page's demo (synthetic poses): never real data
     ...frozen,
     detected, uncounted, annotations,
-    rows: rows.map(({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason }) => ({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason })),
+    rows: slimRows(rows),
     summary: summary(rows),
   };
+}
+
+const slimRows = (rows) => rows.map(({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason }) => ({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason }));
+
+/**
+ * Saved sets recomputed with the current comparison rules: the rows, summary and comparability are derived
+ * from ARETE's frozen output and the annotations, so nothing typed or detected changes, and the revision
+ * stays. Their pairs then reach Speed accuracy. Returns how many sets changed.
+ */
+export function refreshCalibrationSets(storage) {
+  let changed = 0;
+  for (const set of listCalibrationSets(storage)) {
+    if (!set?.detected || !set.annotations) continue;
+    const comp = comparability(vbtExercise(set.exerciseId), set);
+    const rows = slimRows(buildRows(set.detected, set.annotations, { comparable: comp.ok }));
+    if (set.comparable === comp.ok && JSON.stringify(rows) === JSON.stringify(set.rows)) continue;
+    if (saveCalibrationSet(storage, { ...set, comparable: comp.ok, comparableWhy: comp.why, rows, summary: summary(buildRows(set.detected, set.annotations, { comparable: comp.ok })) })) changed++;
+  }
+  return changed;
 }
 
 // ── Storage ──

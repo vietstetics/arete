@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   detectedFromRecord, buildRows, fillInOrder, parseReadings, summary, comparability, emptyAnnotations,
   buildCalibrationSet, saveCalibrationSet, listCalibrationSets, nextCode, saveSetup, loadSetup, lastExerciseId, CALIBRATION_KEY,
-  calibrationPlan, calibrationUrl, cameraKind,
+  calibrationPlan, calibrationUrl, cameraKind, refreshCalibrationSets,
 } from '../services/calibration.js';
 import { VALIDATION_KEY } from '../services/vbtProgress.js';
 import { vbtExercise, VBT_EXERCISES } from '../data/vbtExercises.js';
@@ -107,9 +107,8 @@ test('every exercise is measured where its tracking profile says: no taps, no bo
 test('comparability: the pulley never converts anything; the plate page needs the Vitruve on the bar', () => {
   assert.equal(comparability(stack, { attachment: 'handle', pulley: '4:1' }).ok, true, 'the hands and the handle move together');
   assert.equal(comparability(stack, { attachment: 'stack', pulley: '1:1' }).ok, true);
-  const behind = comparability(stack, { attachment: 'stack', pulley: '2:1' });
-  assert.equal(behind.ok, false); assert.match(behind.why, /No conversion/);
-  assert.equal(comparability(stack, { attachment: 'stack', pulley: 'unknown' }).ok, false);
+  assert.equal(comparability(stack, { attachment: 'stack', pulley: '2:1' }).ok, true, 'the pulley is stored, never a reason to drop reps');
+  assert.equal(comparability(stack, { attachment: 'stack', pulley: 'unknown' }).ok, true);
   assert.equal(comparability(squat, { attachment: 'bar' }).ok, true);
   const off = comparability(squat, { attachment: 'belt' });
   assert.equal(off.ok, false); assert.match(off.why, /No conversion/);
@@ -152,4 +151,19 @@ test('setup is remembered per exercise; codes count up through the day', () => {
   const day = new Date(2026, 11, 11, 10).getTime();
   assert.equal(nextCode(store, day), 'CAL-1211-1'); assert.equal(nextCode(store, day), 'CAL-1211-2');
   assert.equal(nextCode(store, new Date(2026, 11, 12, 10).getTime()), 'CAL-1212-1');
+});
+
+test('sets saved under the old pulley rule are recomputed and reach Speed accuracy, nothing else changes', () => {
+  const store = mem(), rec = record([0.46, 0.41]);
+  const { detected, uncounted } = detectedFromRecord(rec);
+  const set = buildCalibrationSet({ setup: { exerciseId: stack.id, weightKg: 50, pulley: '2:1', attachment: 'stack' }, ex: stack, record: rec, raw: {}, detected, uncounted, annotations: { vitruve: { 0: 0.52, 1: 0.55 }, falseReps: {}, missed: [] }, now: 1000 });
+  // As the phone saved it before: not comparable, no pairs.
+  const old = { ...set, comparable: false, rows: set.rows.map((r) => ({ ...r, status: 'not-comparable', diff: null, errPct: null })), summary: { ...set.summary, matched: 0 } };
+  store.setItem(CALIBRATION_KEY, JSON.stringify([old]));
+  assert.equal(refreshCalibrationSets(store), 1);
+  const now = listCalibrationSets(store)[0];
+  assert.equal(now.comparable, true); assert.equal(now.summary.matched, 2); assert.equal(now.revision, old.revision);
+  assert.deepEqual(now.detected, old.detected); assert.deepEqual(now.annotations, old.annotations);
+  assert.equal(JSON.parse(store.getItem(VALIDATION_KEY))[0].reps.length, 2);
+  assert.equal(refreshCalibrationSets(store), 0, 'nothing to do the second time');
 });
