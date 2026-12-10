@@ -6,10 +6,15 @@
 // algorithm output and the manual corrections can always be told apart. The set record itself
 // (arete_velocity_sets) and its raw trace (calibrationRaw.js) are never edited here.
 //
-// Velocity on both sides is mean concentric velocity (m/s). No conversion is ever applied for a pulley:
-// the camera measures the part the Vitruve is clipped to, so both read the same point.
+// Velocity on both sides is mean concentric velocity (m/s). No conversion is ever applied for a pulley.
+//
+// What the camera measures comes from the exercise's tracking profile (trackingRegistry.js via cameraPlan.js),
+// never from a tap or a body-part choice: the plate on the bar for the barbell lifts, otherwise the registry's
+// body point (wrist, ankle, shoulders, knees, heel, hips), on the body/barbell camera page (curl-lab.html).
 
 import { VALIDATION_KEY, listSessions } from './vbtProgress.js';
+import { cameraPlanFor } from './cameraPlan.js';
+import { applyPlan } from './workout.js';
 
 export const CALIBRATION_KEY = 'arete_calibration_sets';   // synced through user_data (arete_ prefix)
 export const CALIBRATION_VERSION = 1;
@@ -42,28 +47,64 @@ const r2 = (v) => (fin(v) ? Math.round(v * 100) / 100 : null);
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const num = (v) => (v === '' || v == null ? null : fin(+v) ? +v : null);
 
+/** The registry's name for a Vitruve exercise where the two lists name it differently. */
+export const REGISTRY_NAME = {
+  'chest-press': 'Flat Machine Chest Press', 'upper-chest-fly': 'Cable Fly', 'sagittal-row': 'Machine Row',
+  'shoulder-press-machine': 'Machine Shoulder Press', 'cable-curl': 'Supinated Cable Curl', 'hack-squat': 'Hack Squat',
+  'seated-leg-curl': 'Seated Leg Curl', 'hip-adduction': 'Hip Adduction Machine', 'pec-deck': 'Pec Deck',
+};
+const POINT_LABEL = { plate: 'the plate on the bar', wrist: 'the wrists', ankle: 'the ankles', shoulderMid: 'the shoulders', knee: 'the knees', heel: 'the heels', hipMid: 'the hips' };
+export const pointLabel = (p) => POINT_LABEL[p] || p || '';
+/**
+ * The exercise's camera plan from its tracking profile: { plan, name } when ARETE can measure its speed
+ * automatically, else { plan: null, why }. No taps, no body-part choice.
+ */
+export function calibrationPlan(ex) {
+  if (!ex) return { plan: null, why: 'Pick an exercise' };
+  const name = REGISTRY_NAME[ex.id] || ex.name;
+  const plan = cameraPlanFor(name, { useDefault: true });
+  if (!plan) return { plan: null, name, why: 'Not in the tracking registry yet' };
+  if (plan.page !== 'curl-lab.html' || !plan.ex) return { plan: null, name, why: plan.why || 'No automatic tracking for this exercise yet' };
+  if (!plan.speed) return { plan: null, name, why: plan.why || 'Speed isn’t measured for this exercise yet' };
+  return { plan, name };
+}
 /** Where the Vitruve's cable usually clips for an exercise (vbtExercises.js `how`). */
 export function defaultAttachment(ex) {
-  return { bar: 'bar', stack: 'stack', sled: 'sled', lever: 'lever', free: 'handle', body: 'belt' }[ex?.how] || 'other';
+  return { bar: 'bar', stack: 'handle', sled: 'sled', lever: 'lever', free: 'handle', body: 'belt' }[ex?.how] || 'other';
 }
 /** Cable and selectorized exercises have a pulley worth recording. */
 export const needsPulley = (ex) => ex?.how === 'stack';
-/** The plate page (squat, bench, deadlift, hip thrust) or the machine camera. */
-export const cameraKind = (ex) => (ex?.camera === 'machine' ? 'machine' : ex?.camera ? 'plate' : null);
+/** 'plate' (the plate on the bar is the ruler), 'body' (a body point, scaled by height), or null (no automatic tracking). */
+export function cameraKind(ex) { const { plan } = calibrationPlan(ex); return !plan ? null : plan.measured === 'plate' ? 'plate' : 'body'; }
+/** The camera page for a calibration set: the registry's plan, in calibration mode. */
+export function calibrationUrl(ex, { code, weightKg = null, clipKey = null } = {}) {
+  const { plan, name } = calibrationPlan(ex);
+  if (!plan) return null;
+  const q = applyPlan(new URLSearchParams(), plan);
+  q.set('exerciseName', name); q.set('calib', '1'); q.set('code', code); q.set('vbt', ex.id);
+  if (weightKg != null) q.set('loadKg', String(weightKg));
+  if (clipKey) q.set('clip', clipKey);
+  return `curl-lab.html?${q}`;
+}
 
 /**
- * Whether ARETE and the Vitruve measured the same point, so their speeds can be compared without any
- * conversion. The plate page follows the plate on the bar; the machine camera follows the part tapped,
- * which is always the part the Vitruve is clipped to.
+ * Whether ARETE's point and the Vitruve's moved at the same speed, so they can be compared without any
+ * conversion. The plate is compared with a Vitruve on the bar. A body point moves with the handle or the
+ * part held; a weight stack behind a pulley other than 1:1 moves at another speed, and no conversion is
+ * ever applied, so those reps are kept but not compared.
  */
 export function comparability(ex, setup = {}) {
-  const kind = cameraKind(ex), at = setup.attachment || defaultAttachment(ex);
-  if (!kind) return { ok: false, measured: null, why: 'ARETE has no camera mode for this exercise yet.' };
-  if (kind === 'plate') {
-    return at === 'bar' ? { ok: true, measured: 'bar', why: null }
-      : { ok: false, measured: 'bar', why: `ARETE measures the plate on the bar, but the Vitruve is on the ${label(ATTACHMENTS, at).toLowerCase()}. No conversion is applied, so these reps are kept but not compared.` };
+  const { plan, why } = calibrationPlan(ex), at = setup.attachment || defaultAttachment(ex);
+  if (!plan) return { ok: false, measured: null, why: `ARETE can’t measure this exercise automatically yet (${why}).` };
+  const measured = plan.measured, where = label(ATTACHMENTS, at).toLowerCase();
+  if (measured === 'plate') {
+    return at === 'bar' ? { ok: true, measured, why: null }
+      : { ok: false, measured, why: `ARETE measures the plate on the bar, but the Vitruve is on the ${where}. No conversion is applied, so these reps are kept but not compared.` };
   }
-  return { ok: true, measured: at, why: null };
+  if (at === 'stack' && needsPulley(ex) && setup.pulley !== '1:1') {
+    return { ok: false, measured, why: `ARETE measures ${pointLabel(measured)}; the Vitruve is on the weight stack behind a ${setup.pulley === 'unknown' || !setup.pulley ? 'pulley of unknown ratio' : setup.pulley + ' pulley'}, which moves at a different speed. No conversion is applied, so these reps are kept but not compared. Clip the Vitruve to the handle to compare them.` };
+  }
+  return { ok: true, measured, why: null };
 }
 const label = (list, id) => list.find((x) => x.id === id)?.label || id || '';
 
@@ -156,7 +197,7 @@ export function buildCalibrationSet({ id = null, previous = null, setup, ex, rec
   const comp = comparability(ex, setup);
   if (previous) { detected = previous.detected; uncounted = previous.uncounted; }
   const rows = buildRows(detected, annotations, { comparable: comp.ok });
-  const frozen = previous ? { code: previous.code, recordId: previous.recordId, clipKey: previous.clipKey, clipT0: previous.clipT0, page: previous.page, source: previous.source, algorithm: previous.algorithm, trackingProfile: previous.trackingProfile } : null;
+  const frozen = previous ? { synthetic: !!previous.synthetic, code: previous.code, recordId: previous.recordId, clipKey: previous.clipKey, clipT0: previous.clipT0, page: previous.page, source: previous.source, algorithm: previous.algorithm, trackingProfile: previous.trackingProfile } : null;
   return {
     id: id || previous?.id || `cal-${now}-${Math.random().toString(36).slice(2, 8)}`,
     version: CALIBRATION_VERSION,
@@ -167,6 +208,7 @@ export function buildCalibrationSet({ id = null, previous = null, setup, ex, rec
     page: raw.page ?? cameraKind(ex), source: raw.source ?? null, measured: comp.measured, comparable: comp.ok, comparableWhy: comp.why,
     algorithm: { measurementVersion: record?.measurementVersion ?? null, recordVersion: record?.version ?? null, tracker: record?.tracker ?? null, source: record?.source ?? null, fps: record?.fps ?? null, units: record?.units ?? null, flags: record?.quality?.flags ?? [] },
     trackingProfile: record?.trackingProfile ?? null,
+    synthetic: !!record?.synthetic,   // the camera page's demo (synthetic poses): never real data
     ...frozen,
     detected, uncounted, annotations,
     rows: rows.map(({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason }) => ({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason })),
@@ -186,7 +228,7 @@ export function saveCalibrationSet(storage, set) {
   if (!write(storage, CALIBRATION_KEY, all.slice(-KEEP))) return false;
   const sessions = listSessions(storage).filter((s) => s.calibrationSetId !== set.id);
   const reps = set.rows.filter((r) => r.status === 'valid').map((r) => ({ oursMv: r.arete, refMv: r.vitruve }));
-  if (reps.length) sessions.push({ exerciseId: set.exerciseId, at: set.createdAt, setId: set.recordId, code: set.code, lens: '1x', loadKg: set.weightKg, reps, kind: 'speed', source: 'calibrate', calibrationSetId: set.id });
+  if (reps.length && !set.synthetic) sessions.push({ exerciseId: set.exerciseId, at: set.createdAt, setId: set.recordId, code: set.code, lens: '1x', loadKg: set.weightKg, reps, kind: 'speed', source: 'calibrate', calibrationSetId: set.id });
   write(storage, VALIDATION_KEY, sessions);
   return true;
 }

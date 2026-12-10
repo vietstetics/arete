@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {
   detectedFromRecord, buildRows, fillInOrder, parseReadings, summary, comparability, emptyAnnotations,
   buildCalibrationSet, saveCalibrationSet, listCalibrationSets, nextCode, saveSetup, loadSetup, lastExerciseId, CALIBRATION_KEY,
+  calibrationPlan, calibrationUrl, cameraKind,
 } from '../services/calibration.js';
 import { VALIDATION_KEY } from '../services/vbtProgress.js';
-import { vbtExercise } from '../data/vbtExercises.js';
+import { vbtExercise, VBT_EXERCISES } from '../data/vbtExercises.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
 const record = (mcvs, extra = {}) => ({
@@ -86,9 +87,29 @@ test('parseReadings accepts lines, commas, spaces and decimal commas', () => {
   assert.deepEqual(parseReadings(''), []);
 });
 
+test('every exercise is measured where its tracking profile says: no taps, no body-part choice', () => {
+  for (const x of VBT_EXERCISES) {
+    const { plan, why } = calibrationPlan(x);
+    if (plan) { assert.equal(plan.page, 'curl-lab.html', x.id); assert.ok(plan.speed, x.id); } else assert.ok(why, x.id);
+  }
+  assert.equal(calibrationPlan(stack).plan.measured, 'wrist');
+  assert.equal(calibrationPlan(vbtExercise('leg-extension')).plan.measured, 'ankle');
+  assert.equal(calibrationPlan(vbtExercise('seated-leg-curl')).plan.measured, 'ankle', 'registry name differs from the Vitruve list');
+  assert.equal(calibrationPlan(squat).plan.measured, 'plate');
+  assert.equal(cameraKind(squat), 'plate'); assert.equal(cameraKind(stack), 'body'); assert.equal(cameraKind(vbtExercise('cable-crunch')), null);
+  const u = new URL(calibrationUrl(stack, { code: 'CAL-1211-1', weightKg: 50, clipKey: 'k1' }), 'http://x/');
+  assert.equal(u.pathname, '/curl-lab.html');
+  assert.deepEqual(['ex', 'measured', 'exerciseName', 'calib', 'code', 'vbt', 'loadKg', 'clip'].map((k) => u.searchParams.get(k)), ['pulldown', 'wrist', 'Lat pulldown', '1', 'CAL-1211-1', 'lat-pulldown', '50', 'k1']);
+  assert.equal(u.searchParams.get('speed'), null);
+  assert.ok(VBT_EXERCISES.filter((x) => calibrationPlan(x).plan).length >= 20);
+});
+
 test('comparability: the pulley never converts anything; the plate page needs the Vitruve on the bar', () => {
-  assert.equal(comparability(stack, { attachment: 'stack', pulley: '2:1' }).ok, true);
-  assert.equal(comparability(stack, { attachment: 'handle', pulley: '4:1' }).ok, true);
+  assert.equal(comparability(stack, { attachment: 'handle', pulley: '4:1' }).ok, true, 'the hands and the handle move together');
+  assert.equal(comparability(stack, { attachment: 'stack', pulley: '1:1' }).ok, true);
+  const behind = comparability(stack, { attachment: 'stack', pulley: '2:1' });
+  assert.equal(behind.ok, false); assert.match(behind.why, /No conversion/);
+  assert.equal(comparability(stack, { attachment: 'stack', pulley: 'unknown' }).ok, false);
   assert.equal(comparability(squat, { attachment: 'bar' }).ok, true);
   const off = comparability(squat, { attachment: 'belt' });
   assert.equal(off.ok, false); assert.match(off.why, /No conversion/);
@@ -100,7 +121,7 @@ test('a saved set carries everything needed later, and its valid pairs reach Spe
   const store = mem(), rec = record([0.6, 0.9, 0.5]);
   const { detected, uncounted } = detectedFromRecord(rec, { clipT0: 0 });
   const ann = { vitruve: { 0: 0.58, 2: 0.52 }, falseReps: { 1: { reason: 'jitter' } }, missed: [{ id: 'm1', afterDetected: 3, vitruve: 0.45, videoT: 20 }] };
-  const setup = { exerciseId: stack.id, weightKg: 50, pulley: '2:1', attachment: 'stack', notes: 'new cable' };
+  const setup = { exerciseId: stack.id, weightKg: 50, pulley: '2:1', attachment: 'handle', notes: 'new cable' };
   const set = buildCalibrationSet({ setup, ex: stack, record: rec, raw: { id: rec.id, clipKey: 'CAL-1211-1-1', clipT0: 0, page: 'machine', source: 'file' }, detected, uncounted, annotations: ann, now: 1000 });
   for (const k of ['exerciseId', 'weightKg', 'pulley', 'attachment', 'notes', 'code', 'recordId', 'clipKey', 'algorithm', 'detected', 'annotations', 'rows', 'summary']) assert.ok(set[k] != null, k);
   assert.equal(set.pulley, '2:1'); assert.equal(set.algorithm.measurementVersion, 'own-concentric-v2');

@@ -91,7 +91,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
   <div class="sheet" id="sheet">
     <section id="setup">
       <div class="h">Machine speed</div>
-      <p class="hint" id="setup-hint">Speed of the weight stack, sled or plate the Vitruve is clipped to, without a sticker. You tap what moves; the camera follows it.</p>
+      <p class="hint">Speed of the weight stack, sled or plate the Vitruve is clipped to, without a sticker. You tap what moves; the camera follows it.</p>
       <p class="lbl">Exercise</p>
       <select id="ex" aria-label="Exercise"></select>
       <p class="lbl">Video code (from the tracker)</p>
@@ -99,7 +99,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
       <p class="hint">The code the tracker gave this video. It links this set, the clip and the Vitruve’s numbers.</p>
       <div class="guide"><ol>
         <li><span class="mk">1</span><span><b>Phone propped, side-on</b>Facing the stack’s side (or the sled’s rail), 1.5–3 m away, the whole travel in view</span></li>
-        <li id="g-what"><span class="mk">2</span><span><b>Tap what moves</b>The top plate of the stack, the sled, the plate horn or the belt buckle</span></li>
+        <li><span class="mk">2</span><span><b>Tap what moves</b>The top plate of the stack, the sled, the plate horn or the belt buckle</span></li>
         <li><span class="mk">3</span><span><b>Tap a point a measured distance away</b>Along the line it moves on, e.g. the bottom of the stack. Measure that distance once with a tape</span></li>
       </ol></div>
       <button class="link" id="demo" type="button">No machine to hand? Try the demo</button>
@@ -159,8 +159,7 @@ import { createFrameClock } from './features/velocity/services/live/frameClock.j
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { buildSetRecord, saveSetRecord, listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
-import { startClipRecorder, putClip, getClipBlob, linkClip } from './features/velocity/services/clipVault.js';
-import { putRaw } from './features/velocity/services/calibrationRaw.js';
+import { startClipRecorder, putClip } from './features/velocity/services/clipVault.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
 import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
 import { recordProfile } from './features/velocity/services/trackingCoverage.js';
@@ -184,19 +183,6 @@ const start = vbtExercise(params.get('exercise'));
 $('ex').innerHTML = MACHINE.map((x) => `<option value="${x.id}"${start && start.id === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
 const exId = () => $('ex').value;
 if (!params.get('exercise')) { const back = $('back'); back.href = 'index.html'; back.setAttribute('aria-label', 'Back home'); }
-// Calibration mode (calibrate.html): the set comes back to the calibration page when it ends. The code is
-// given by that page, and an uploaded video arrives through the phone's video store (?clip=<key>).
-const CALIB = params.get('calib') === '1', CALIB_CLIP = params.get('clip') || null;
-if (CALIB) {
-  $('code').value = params.get('code') || ''; $('code').readOnly = true;
-  const back = $('back'); back.href = 'calibrate.html'; back.setAttribute('aria-label', 'Back to calibration');
-  $('title').textContent = 'Calibration set';
-  $('calib-h').textContent = 'Tap the Vitruve’s clip point';
-  $('calib-hint').textContent = 'Press and drag: a magnifier shows exactly where you are.';
-  // What moves was already chosen on the calibration page: the setup screen doesn't ask again.
-  $('g-what').hidden = true; const next = $('g-what').nextElementSibling?.querySelector('.mk'); if (next) next.textContent = '2';
-  $('setup-hint').textContent = 'Recording a calibration set. The camera follows the part the Vitruve is clipped to.';
-}
 
 let source = 'camera', stream = null, wakeLock = null, rvfc = 0, raf = 0, demoRaf = 0, starting = false;
 let phase = 'idle';          // idle | calib | live | done
@@ -236,15 +222,6 @@ function freeze() {
   calibText(); drawCalib();
 }
 function calibText(loupe) {
-  // Calibration mode: what moves was already chosen on the calibration page (where the Vitruve is clipped).
-  if (CALIB) {
-    $('calib-h').textContent = taps.length === 0 ? 'Tap the Vitruve’s clip point' : taps.length === 1 ? 'Tap a point a measured distance away' : 'Check the distance, then start';
-    $('calib-hint').textContent = taps.length === 0 ? 'Press and drag: a magnifier shows exactly where you are.'
-      : taps.length === 1 ? 'Along the line it moves on, e.g. the bottom of the stack or a mark on the rail. The further away, the more exact.' : 'Lifting direction and distance are remembered for this exercise.';
-    $('go').disabled = !(taps.length === 2 && Number(String($('dist').value).replace(',', '.')) > 5);
-    setStatus(taps.length < 2 ? (taps.length ? 'Now point 2' : 'Point 1: the Vitruve’s clip point') : '');
-    return;
-  }
   $('calib-h').textContent = taps.length === 0 ? 'Tap what moves' : taps.length === 1 ? 'Tap a point a measured distance away' : 'Check the distance, then start';
   $('calib-hint').textContent = taps.length === 0 ? 'The top plate of the stack, the sled, the plate horn or the belt buckle. Press and drag: a magnifier shows exactly where you are.'
     : taps.length === 1 ? 'Along the line it moves on, e.g. the bottom of the stack or a mark on the rail. The further away, the more exact.' : 'Lifting direction and distance are remembered for this exercise.';
@@ -354,8 +331,7 @@ function endSet() {
     + (source === 'demo' ? '' : !code ? '<p class="warn">No video code: this set can’t be matched to the tracker. Type the code, then New set next time.</p>' : !validCode(code) ? `<p class="warn">“${esc(code)}” doesn’t look like a tracker code (e.g. LPU-1205-1)</p>` : '');
   show('result');
   // Kept like every tracked set, so Arete's Speed accuracy page can use it too (never in demo).
-  // Calibration keeps every set, even one with no counted reps: those are missed reps worth knowing about.
-  if (source !== 'demo' && (ok.length || CALIB)) {
+  if (source !== 'demo' && ok.length) {
     try {
       const firstOk = result.reps.findIndex((r) => r.ok);
       const rows = result.reps.map((r, i) => ({ n: i + 1, result: r.ok ? 'counted' : 'unclear', velocity: r.ok ? 'ok' : 'none', isStandard: i === firstOk, T: r.T, tStart: r.tStart, tEnd: r.tEnd, mcv: r.mcv, mcvOwn: r.mcv, distance: r.distance, pv: r.pv, mpv: r.mpv, why: r.why || '' }));
@@ -368,30 +344,15 @@ function endSet() {
       // The registry's target for this exercise vs what this page measures (the weight stack / moving part).
       rec.trackingProfile = recordProfile(ex ? ex.name : exId(), { measured: 'stack' });
       rec.observations = { kind: 'machine', cal: { p1: taps[0], p2: taps[1], distCm: saved[exId()]?.distCm ?? null, dir, w: frameW, h: frameH }, heights: encodeTrace(heightsFrom(track, cal)), fps: result.fps, source };
-      savedRecord = rec;
       saveSetRecord(localStorage, rec);
       const all = pruneTraces(listSetRecords(localStorage), 40);
       localStorage.setItem(SETS_KEY, JSON.stringify(all));
       savedRecordId = rec.id;
     } catch {}
   }
-  if (CALIB && source !== 'demo') { calibReturn(clipDone, code); return; }
   if (clipDone) keepClip(clipDone, code);
 }
-let savedRecordId = null, savedRecord = null;
-// Back to the calibration page with this set: its video kept (or the uploaded one tied to it), and the full
-// record with its trace and taps stored for replay. Video time = rep time + the first frame's time for files.
-async function calibReturn(clipDone, code) {
-  const msg = $('result-msg');
-  if (!savedRecord) { msg.className = 'msg err'; msg.textContent = 'This set couldn’t be saved (phone storage full?). Go back and record it again.'; return; }
-  msg.className = 'msg'; msg.textContent = 'Saving for calibration…';
-  let clipKey = CALIB_CLIP;
-  try { if (clipDone) clipKey = (await keepClip(clipDone, code))?.key || null; else if (clipKey) await linkClip(clipKey, { recordId: savedRecord.id, code }); } catch {}
-  try {
-    await putRaw({ id: savedRecord.id, record: savedRecord, clipKey, clipT0: source === 'file' && Number.isFinite(t0) ? -t0 : 0, page: 'machine', exerciseId: exId(), code, source, at: Date.now() });
-    location.replace(`calibrate.html?record=${encodeURIComponent(savedRecord.id)}`);
-  } catch (e) { msg.className = 'msg err'; msg.textContent = 'Couldn’t keep this set for calibration: ' + (e?.message || e); }
-}
+let savedRecordId = null;
 async function keepClip(done, code) {
   const msg = $('clip-msg');
   try {
@@ -399,10 +360,8 @@ async function keepClip(done, code) {
     const ex = vbtExercise(exId());
     const e = await putClip({ code: code && validCode(code) ? code : null, exerciseId: exId(), exercise: ex ? ex.name : exId(), at: Date.now(), recordId: savedRecordId, source: 'machine' }, blob);
     msg.className = 'msg ok';
-    if (CALIB) return e;
     msg.textContent = e ? `Video kept on this phone (${(e.size / 1024 / 1024).toFixed(0)} MB${e.code ? ', ' + e.code : ', no code'}). Send it from Speed accuracy at home.` : 'No video was recorded for this set.';
-    return e;
-  } catch (err) { msg.className = 'msg err'; msg.textContent = 'Couldn’t keep this set’s video: ' + (err?.message || err); return null; }
+  } catch (err) { msg.className = 'msg err'; msg.textContent = 'Couldn’t keep this set’s video: ' + (err?.message || err); }
 }
 $('end').onclick = endSet;
 video.addEventListener('ended', () => { if (source === 'file') endSet(); });
@@ -546,8 +505,6 @@ async function runFile(url, c, exerciseId) {
   await new Promise((res) => { const iv = setInterval(() => { if (phase === 'done') { clearInterval(iv); res(); } }, 200); });
   return result;
 }
-// An uploaded video handed over by the calibration page: open it straight away, ready for the two taps.
-if (CALIB && CALIB_CLIP) getClipBlob(CALIB_CLIP).then((b) => { if (b) begin2('file', b); else { $('setup-msg').className = 'msg err'; $('setup-msg').textContent = 'That video is no longer on this phone. Go back and upload it again.'; } });
 window.__machine = { get phase() { return phase; }, get result() { return result; }, get track() { return track; }, runFile };
 </script>
 </body>

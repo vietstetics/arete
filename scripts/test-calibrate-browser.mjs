@@ -1,10 +1,11 @@
 // End to end check of the calibration dashboard (calibrate.html), in headless Chrome against the real dev
 // server writing into a temporary videos folder:
-//   1 select an exercise · 2 weight and pulley · 3 upload a video · 4 Analyse (machine camera, calibration
-//   mode) · 5 review the reps · 6 type Vitruve readings · 7 flag a false rep · 8 add a missed rep ·
-//   9 matching and errors · 10 save (and survive a reload, then edit) · 11 read it back the way Claude does
-//   (Send to computer → scripts/calibration-report.mjs) · 12 replay the original video from the computer.
-// The video is a weight stack drawn like the machine camera's demo (true speed 0.20 m/s), recorded to WebM in the browser.
+//   1 select an exercise · 2 weight and pulley · 3 upload a video · 4 Analyse (the exercise's tracking profile
+//   picks what's measured: nothing to tap) · 5 review the reps · 6 type Vitruve readings · 7 flag a false rep ·
+//   8 add a missed rep · 9 matching and errors · 10 save (and survive a reload, then edit) · 11 read it back the
+//   way Claude does (Send to computer → scripts/calibration-report.mjs) · 12 replay the original video.
+// The camera page's pose model comes from the network, so the analysis runs on its demo (?demo=1: synthetic
+// poses through the real rep counter and speed, marked synthetic); the uploaded video is kept with the set.
 // Needs Chrome (CHROME_PATH, or the usual install path). No camera or network.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -40,9 +41,7 @@ try {
     localStorage.setItem('arete_session', JSON.stringify({ email: 'calibrate-test@example.test' }));
   });
 
-  // A real video of a weight stack, drawn like the machine camera's demo (same scene, same 600 px/m), with a
-  // slower lift: 0.30 m in 1.5 s on a cosine profile, so its true mean concentric velocity is 0.20 m/s.
-  const TRUE_MCV = 0.2;
+  // A video to upload: a moving weight stack drawn on a canvas and recorded to WebM in the browser.
   await page.goto(`${base}/calibrate.html`, { waitUntil: 'load' });
   const b64 = await page.evaluate(async () => {
     const S = { pxPerM: 600, D: 0.3, Tc: 1.5, plateY: 760, reps: 3 }, cyc = S.Tc + 0.3 + 1.4 + 0.6, lead = 2.5, total = lead + S.reps * cyc + 0.5;
@@ -82,34 +81,40 @@ try {
   await page.select('#ex', 'lat-pulldown');
   assert.equal(await page.$eval('#pulley-f', (e) => e.hidden), false, 'pulley asked for a cable exercise');
   step(1, 'Lat pulldown selected');
+  assert.match(await page.$eval('#measured', (e) => e.textContent), /the wrists/, 'what is measured comes from the tracking profile');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('#ex option[disabled]').length), 5, 'exercises without automatic tracking are not offered');
   await page.type('#kg', '50');
   await page.click('#pulley .chip[data-v="2:1"]');
-  assert.equal(await page.$eval('#attach .chip[aria-pressed="true"]', (e) => e.dataset.v), 'stack', 'attachment defaults to the stack');
+  assert.equal(await page.$eval('#attach .chip[aria-pressed="true"]', (e) => e.dataset.v), 'handle', 'attachment defaults to the handle');
   await page.type('#notes', 'test set');
-  step(2, 'weight 50 kg, pulley 2:1, Vitruve on the stack');
+  assert.equal(await pickVideo(page, videoFile), false, 'height asked first for a body-point exercise');
+  assert.match(await page.$eval('#setup-msg', (e) => e.textContent), /height/i);
+  await page.type('#height', '180');
+  step(2, 'weight 50 kg, pulley 2:1, Vitruve on the handle, height 180 cm');
 
   // 3. Upload: kept on the phone, previewed, one Analyse button.
   assert.equal(await pickVideo(page, videoFile), true);
   await page.waitForFunction(() => !document.getElementById('up-card').hidden, { timeout: 10000 });
   step(3, 'video uploaded and kept on the phone');
 
-  // 4. Analyse: the machine camera opens the video in calibration mode; the two taps are made with its
-  // automation hook (the same points as its demo), then the set comes back to the calibration page by itself.
-  await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('#analyse')]);
-  assert.match(page.url(), /machine-cam\.html\?exercise=lat-pulldown&calib=1&code=CAL-\d{4}-1&clip=/);
-  assert.match(await page.$eval('#code', (e) => e.value), /^CAL-\d{4}-1$/);
-  await page.waitForFunction(() => window.__machine.phase === 'calib', { timeout: 15000 });
-  await page.evaluate(() => { window.__machine.runFile(document.getElementById('video').src, { p1: { x: 360, y: 777 }, p2: { x: 360, y: 1077 }, distCm: 50, dir: 'away', w: 720, h: 1280 }, 'lat-pulldown'); });
-  await page.waitForFunction(() => location.pathname.endsWith('calibrate.html') && /record=/.test(location.search), { timeout: 60000, polling: 250 }).catch(async (e) => { console.log(await page.evaluate(() => ({ url: location.href, phase: window.__machine?.phase, res: document.getElementById('result-msg')?.textContent, setup: document.getElementById('setup-msg')?.textContent, reps: window.__machine?.result?.reps?.length, why: window.__machine?.result?.reps?.map((r) => r.why), track: window.__machine?.track?.length, okN: window.__machine?.track?.filter((f) => f.ok).length, ys: window.__machine?.track?.filter((_, i) => i % 15 === 0).map((f) => Math.round(f.y)), vt: document.getElementById('video')?.currentTime, ended: document.getElementById('video')?.ended, dur: document.getElementById('video')?.duration })).catch((x) => x.message), errors); throw e; });
-  await page.waitForFunction(() => window.__calib?.state && document.querySelectorAll('#reps .rep').length > 0, { timeout: 15000 }).catch(async (e) => { console.log(await page.evaluate(() => ({ url: location.href, reps: document.getElementById('reps').innerText.slice(0, 300), st: window.__calib?.state && { det: window.__calib.state.detected, un: window.__calib.state.uncounted }, msg: document.getElementById('setup-msg').textContent })));
-    console.log(await page.evaluate(async () => { const { getRaw } = await import('./features/velocity/services/calibrationRaw.js'); const { decodeTrace } = await import('./features/velocity/services/vbtJoin.js'); const id = new URLSearchParams(location.search).get('record'); const r = await getRaw(id); const tr = decodeTrace(r.record.observations.heights); return JSON.stringify({ rows: r.record.rows, flags: r.record.quality, fps: r.record.fps, cal: r.record.observations.cal, clipT0: r.clipT0, n: tr.length, s: tr.filter((_, i) => i % 20 === 0).map((p) => [p.t.toFixed(2), Number.isFinite(p.y) ? p.y.toFixed(3) : 'x']) }); }));
-    throw e; });
-  step(4, 'analysed with the existing machine tracker, back on the calibration page');
+  // 4. Analyse: the barbell/body page opens on the plan from the exercise's tracking profile (wrists for a
+  // lat pulldown), in calibration mode with the video; no taps and no body-part choice anywhere. The test then
+  // runs it on the page's demo, and the set comes back to the calibration page by itself.
+  await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('#analyse')]);
+  const u4 = new URL(page.url());
+  assert.equal(u4.pathname, '/curl-lab.html');
+  assert.deepEqual(['ex', 'measured', 'profile', 'calib', 'vbt', 'loadKg'].map((k) => u4.searchParams.get(k)), ['pulldown', 'wrist', 'lat-pulldown', '1', 'lat-pulldown', '50']);
+  assert.match(u4.searchParams.get('code'), /^CAL-\d{4}-1$/); assert.ok(u4.searchParams.get('clip'));
+  await page.goto(page.url() + '&demo=1&reps=3&quick=1', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => location.pathname.endsWith('calibrate.html') && /record=/.test(location.search), { timeout: 90000, polling: 250 });
+  await page.waitForFunction(() => window.__calib?.state && document.querySelectorAll('#reps .rep').length > 0 && document.getElementById('rv-video').readyState >= 1, { timeout: 15000 });
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition') && document.getAnimations().every((x) => x.playState !== 'running'), { timeout: 5000 });   // the page transition has settled
+  step(4, 'analysed on the wrists from the tracking profile, nothing tapped, back on the calibration page');
 
-  // 5. Review: three reps at the demo's true 0.625 m/s, each with a video time.
+  // 5. Review: the three demo reps with ARETE speeds in m/s and video times; the video is shown.
   let rows = await page.evaluate(() => window.__calib.rowsNow());
   assert.equal(rows.length, 3, JSON.stringify(await page.evaluate(() => window.__calib.state.uncounted)));
-  for (const r of rows) { assert.ok(Math.abs(r.arete / TRUE_MCV - 1) < 0.05, `rep read ${r.arete} m/s, true ${TRUE_MCV}`); assert.ok(r.videoT > 0); }
+  for (const r of rows) { assert.ok(r.arete > 0.05 && r.arete < 3, `rep read ${r.arete} m/s`); assert.ok(Number.isFinite(r.videoT) && r.videoT >= 0); }
   assert.equal(await page.$eval('#rv-video', (v) => !v.hidden && !!v.src), true, 'the set’s video is shown');
   step(5, `reps ${rows.map((r) => r.arete.toFixed(3)).join(', ')} m/s at ${rows.map((r) => r.videoT.toFixed(1)).join(', ')} s`);
 
@@ -182,7 +187,7 @@ try {
   let saved = await page.evaluate(() => JSON.parse(localStorage.getItem('arete_calibration_sets')));
   assert.equal(saved.length, 1);
   const set = saved[0];
-  assert.equal(set.exerciseId, 'lat-pulldown'); assert.equal(set.weightKg, 50); assert.equal(set.pulley, '2:1'); assert.equal(set.attachment, 'stack'); assert.equal(set.notes, 'test set');
+  assert.equal(set.exerciseId, 'lat-pulldown'); assert.equal(set.weightKg, 50); assert.equal(set.pulley, '2:1'); assert.equal(set.attachment, 'handle'); assert.equal(set.notes, 'test set');
   assert.equal(set.annotations.falseReps[1].reason, 'jitter'); assert.equal(set.annotations.missed.length, 1);
   assert.equal(set.algorithm.measurementVersion, 'own-concentric-v2'); assert.ok(set.trackingProfile, 'tracking profile kept');
   assert.equal(set.detected.length, 3); assert.equal(set.summary.matched, 2);
@@ -190,10 +195,12 @@ try {
   assert.equal(await page.$eval('#kg', (e) => e.value), '50', 'weight kept for the next set');
   assert.equal(await page.$eval('#pulley .chip[aria-pressed="true"]', (e) => e.dataset.v), '2:1', 'pulley kept for the next set');
   const sessions = await page.evaluate(() => JSON.parse(localStorage.getItem('arete_velocity_validation')));
-  assert.equal(sessions.filter((s) => s.calibrationSetId === set.id).length, 1);
+  assert.equal(set.synthetic, true, 'a demo set is marked synthetic');
+  assert.equal((sessions || []).filter((s) => s.calibrationSetId === set.id).length, 0, 'synthetic sets never reach Speed accuracy');
   assert.equal(await page.$$eval('#hist .hrow', (r) => r.length), 1);
   await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('#hist .hrow a')]);
   await page.waitForFunction(() => window.__calib?.state && document.querySelectorAll('#reps .rep').length === 4 && document.getElementById('rv-video').readyState >= 1, { timeout: 15000 });
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition') && document.getAnimations().every((x) => x.playState !== 'running'), { timeout: 5000 });   // the page transition has settled
   await page.click('#reps .rep:nth-child(1) .vin'); await page.$eval('#reps .rep:nth-child(1) .vin', (e) => e.select()); await page.keyboard.type('0.18');
   await page.click('#save');
   await page.waitForFunction(() => !document.getElementById('v-setup').hidden, { timeout: 5000 }).catch(async (e) => { console.log(await page.evaluate(() => [location.href, document.getElementById('rv-msg').textContent, document.querySelector('#reps .vin').value, document.activeElement?.id || document.activeElement?.className, document.getAnimations().length, document.documentElement.matches(':active-view-transition')]), errors); throw e; });
@@ -211,8 +218,8 @@ try {
   const report = JSON.parse(execFileSync(process.execPath, ['scripts/calibration-report.mjs', '--dir', tmp, '--set', set.code, '--json'], { encoding: 'utf8' }));
   const got = report.sets[0];
   assert.equal(got.set.id, set.id); assert.equal(got.set.revision, 2);
-  assert.ok(got.raw?.record?.observations?.heights, 'raw trace on the computer'); assert.equal(got.raw.record.id, set.recordId);
-  assert.deepEqual(got.raw.record.observations.cal.p1, { x: 360, y: 777 });
+  assert.ok(got.raw?.record?.observations?.points?.length, 'raw trace on the computer'); assert.equal(got.raw.record.id, set.recordId);
+  assert.equal(got.raw.record.trackingProfile.measured, 'wrist');
   assert.ok(got.clip?.file, 'video found by its record id');
   const text = execFileSync(process.execPath, ['scripts/calibration-report.mjs', '--dir', tmp], { encoding: 'utf8' });
   assert.match(text, /Lat pulldown: 1 sets, 2 matched reps/);

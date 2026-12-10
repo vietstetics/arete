@@ -846,7 +846,9 @@ const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 const demo = new URLSearchParams(location.search).has('demo');
 // Calibration mode (calibrate.html): the set goes back to the calibration page when it ends, with its code,
 // the Vitruve exercise it was recorded for, and (for an uploaded video) the clip key in the phone's video store.
-const CALIB_Q = new URLSearchParams(location.search), CALIB = CALIB_Q.get('calib') === '1' && !demo;
+// What's measured comes from the exercise's tracking profile in the URL (cameraPlan.js): nothing to tap or pick.
+// With ?demo=1 (tests) the synthetic demo set stands in for the video and is marked synthetic.
+const CALIB_Q = new URLSearchParams(location.search), CALIB = CALIB_Q.get('calib') === '1';
 const CALIB_CLIP = CALIB_Q.get('clip') || null, CALIB_CODE = CALIB_Q.get('code') || null, CALIB_EX = CALIB_Q.get('vbt') || null;
 if (demo) document.body.classList.add('demo');
 const armVisibility = (p, s) => ARMS[s].reduce((t, i) => t + (p[i].visibility ?? 0), 0) / 3;
@@ -2118,18 +2120,18 @@ function endSet() {
 async function calibReturn() {
   setStatus('Saving for calibration…');
   let record = null;
-  try { record = currentLiveRecord(); record.code = CALIB_CODE; if (CALIB_EX) record.vbtExerciseId = CALIB_EX; saveSetRecord(localStorage, record); }
+  try { record = currentLiveRecord(); record.code = CALIB_CODE; if (CALIB_EX) record.vbtExerciseId = CALIB_EX; if (!demo) saveSetRecord(localStorage, record); }
   catch (e) { if (!record) { setStatus('This set couldn’t be saved: ' + (e?.message || e), 'warn'); return; } }
   const ex = vbtExercise(CALIB_EX);
   let clipKey = CALIB_CLIP;
   try {
-    if (source === 'camera') {
+    if (source === 'camera' && !demo) {
       for (let i = 0; i < 80 && !recBlob; i++) await new Promise((r) => setTimeout(r, 100));
       clipKey = recBlob ? (await putClip({ code: CALIB_CODE, exerciseId: CALIB_EX, exercise: ex ? ex.name : CALIB_EX, at: Date.now(), recordId: record.id, source: 'plate' }, recBlob))?.key || null : null;
     } else if (clipKey) await linkClip(clipKey, { recordId: record.id, code: CALIB_CODE });
   } catch {}
   try {
-    await putRaw({ id: record.id, record, clipKey, clipT0: source === 'camera' ? recT0 : 0, page: 'plate', exerciseId: CALIB_EX, code: CALIB_CODE, source, at: Date.now() });
+    await putRaw({ id: record.id, record, clipKey, clipT0: source === 'camera' && !demo ? recT0 : 0, page: record.trackingProfile?.measured === 'plate' || barSource === 'plate' ? 'plate' : 'body', exerciseId: CALIB_EX, code: CALIB_CODE, source, at: Date.now() });
     location.replace(`calibrate.html?record=${encodeURIComponent(record.id)}`);
   } catch (e) { setStatus('Couldn’t keep this set for calibration: ' + (e?.message || e), 'warn'); }
 }
@@ -2832,9 +2834,13 @@ $('file').onchange = (e) => { const f = e.target.files && e.target.files[0]; if 
 if (CALIB) {
   const back = document.querySelector('a.ibtn[href="workouts.html"]');
   if (back) { back.href = 'calibrate.html'; back.setAttribute('aria-label', 'Back to calibration'); }
-  // An uploaded video handed over by the calibration page is analysed straight away.
+  // Height, weight, plate size and setup were given on the calibration page: nothing more to fill in here.
+  for (const el of [$('fields'), $('equipment-in')?.closest('label'), $('equipment-in')?.closest('label')?.nextElementSibling, $('diameter-field'), $('fields-hint')]) if (el) el.style.display = 'none';
+  // An uploaded video handed over by the calibration page is analysed straight away (in the demo, the
+  // synthetic set plays instead and the video is only kept with it).
   if (CALIB_CLIP) getClipBlob(CALIB_CLIP).then((b) => {
     if (!b) { setStatus('That video is no longer on this phone. Go back and upload it again.', 'warn'); return; }
+    if (demo) { audioInit(); startDemo(); return; }
     if (!plateSizeMissing()) startFile(b);
   });
 }
