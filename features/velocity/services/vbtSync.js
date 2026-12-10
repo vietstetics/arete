@@ -10,6 +10,8 @@ import { listSessions } from './vbtProgress.js';
 import { loadSandbox } from './bodyMotion.js';
 import { claudeSees } from './vbtJoin.js';
 import { listClips, sendClips } from './clipVault.js';
+import { listCalibrationSets } from './calibration.js';
+import { sendRaw } from './calibrationRaw.js';
 
 export const VBT_SYNC_EVENT = 'arete:vbt-sync';
 const CHANNEL = 'arete-vbt';
@@ -55,7 +57,7 @@ export async function vbtSnapshot({ key, store = globalThis.localStorage } = {})
 
 /** The records file the computer keeps (test-videos/vbt/arete-records.json). */
 export function recordsPayload(store = globalThis.localStorage) {
-  return { exportedAt: new Date().toISOString(), records: listSetRecords(store), sessions: listSessions(store), sandbox: loadSandbox(store) };
+  return { exportedAt: new Date().toISOString(), records: listSetRecords(store), sessions: listSessions(store), sandbox: loadSandbox(store), calibrationSets: listCalibrationSets(store) };
 }
 
 /**
@@ -64,15 +66,19 @@ export function recordsPayload(store = globalThis.localStorage) {
  * onProgress(text). Returns { records, sandboxTries, sent, failed, left, problems[] }.
  */
 export async function syncAll(key, { onProgress, store = globalThis.localStorage } = {}) {
-  const out = { records: null, sandboxTries: null, sent: 0, failed: 0, left: 0, problems: [] };
+  const out = { records: null, calibrationSets: null, sandboxTries: null, sent: 0, failed: 0, left: 0, problems: [] };
   const post = (route, body) => fetch(`/__dev/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dev-Key': key }, body: JSON.stringify(body) });
 
   const payload = recordsPayload(store);
-  if (payload.records.length || payload.sessions.length) {
+  if (payload.records.length || payload.sessions.length || payload.calibrationSets.length) {
     onProgress?.('Sending set records…');
-    try { const r = await post('vbt-records', payload); if (!r.ok) throw new Error(); out.records = (await r.json()).records; }
+    try { const r = await post('vbt-records', payload); if (!r.ok) throw new Error(); out.records = (await r.json()).records; out.calibrationSets = payload.calibrationSets.length; }
     catch { out.problems.push('Set records didn’t reach the computer'); }
   }
+  // Each calibration set's raw record and trace (one file per set on the computer; only the new ones are sent).
+  onProgress?.('Sending calibration traces…');
+  const raw = await sendRaw(key, { store }).catch(() => ({ sent: 0, failed: 1 }));
+  if (raw.failed) out.problems.push(`${raw.failed} calibration trace${raw.failed === 1 ? '' : 's'} didn’t reach the computer`);
   const sbx = loadSandbox(store);
   if (sbx.tries.length || Object.keys(sbx.definitions || {}).length) {
     onProgress?.('Sending body sandbox…');
@@ -89,6 +95,7 @@ export async function syncAll(key, { onProgress, store = globalThis.localStorage
 export function syncText(r) {
   const bits = [];
   if (r.records != null) bits.push(`${r.records} set records`);
+  if (r.calibrationSets) bits.push(`${r.calibrationSets} calibration sets`);
   if (r.sandboxTries != null) bits.push(`${r.sandboxTries} sandbox tries`);
   bits.push(`${r.sent} video${r.sent === 1 ? '' : 's'}`);
   let t = `On the computer: ${bits.join(', ')}.`;

@@ -81,6 +81,19 @@ export async function setClipCode(recordId, code) {
   const { blob, ...m } = next; return m;
 }
 const getClip = (key) => run('readonly', (s) => s.get(key));
+/** A kept video's data (Blob), or null. */
+export const getClipBlob = (key) => (key ? getClip(key).then((c) => c?.blob || null).catch(() => null) : Promise.resolve(null));
+/** The kept video of a set record, or null (metadata only). */
+export const clipForRecord = (recordId) => listClips().then((all) => all.find((c) => c.recordId === recordId) || null);
+/** Ties a kept video (an upload analysed later) to the set record it produced. Returns the entry or null. */
+export async function linkClip(key, { recordId = null, code } = {}) {
+  const hit = key ? await getClip(key).catch(() => null) : null;
+  if (!hit) return null;
+  const next = { ...hit, recordId: recordId ?? hit.recordId, code: code === undefined ? hit.code : code || null };
+  next.name = clipName(next);
+  await run('readwrite', (s) => s.put(next));
+  const { blob, ...m } = next; return m;
+}
 
 export function sentLog(store = globalThis.localStorage) {
   try { const v = JSON.parse(store.getItem(SENT_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }

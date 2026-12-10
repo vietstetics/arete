@@ -1,0 +1,207 @@
+// Vitruve calibration sets (calibrate.html): one set's reps as ARETE detected them, against the Vitruve's
+// readings, with the lifter's corrections (false reps, missed reps).
+//
+// What ARETE produced is copied in once (`detected`, `uncounted`) and never changed. Everything the lifter
+// types (Vitruve readings, false-rep flags, missed reps) lives beside it in `annotations`, so the original
+// algorithm output and the manual corrections can always be told apart. The set record itself
+// (arete_velocity_sets) and its raw trace (calibrationRaw.js) are never edited here.
+//
+// Velocity on both sides is mean concentric velocity (m/s). No conversion is ever applied for a pulley:
+// the camera measures the part the Vitruve is clipped to, so both read the same point.
+
+import { VALIDATION_KEY, listSessions } from './vbtProgress.js';
+
+export const CALIBRATION_KEY = 'arete_calibration_sets';   // synced through user_data (arete_ prefix)
+export const CALIBRATION_VERSION = 1;
+export const SETUP_KEY = 'arete.calib.setup';               // remembered setup per exercise (this phone)
+export const DRAFT_KEY = 'arete.calib.draft';               // the set being reviewed, saved on every change
+const COUNTER_KEY = 'arete.calib.counter';
+const KEEP = 2000;
+
+export const PULLEYS = [
+  { id: '1:1', label: '1:1' }, { id: '2:1', label: '2:1' }, { id: '4:1', label: '4:1' },
+  { id: 'other', label: 'Other' }, { id: 'unknown', label: 'Unknown' }, { id: 'na', label: 'Not applicable' },
+];
+export const ATTACHMENTS = [
+  { id: 'bar', label: 'Bar' }, { id: 'stack', label: 'Weight stack' }, { id: 'handle', label: 'Handle' },
+  { id: 'sled', label: 'Sled' }, { id: 'lever', label: 'Plate horn' }, { id: 'belt', label: 'Hip belt' }, { id: 'other', label: 'Other' },
+];
+export const FALSE_REASONS = [
+  { id: 'rapid-eccentric', label: 'Rapid eccentric movement' }, { id: 'static-hold', label: 'Static hold' },
+  { id: 'setup', label: 'Setup movement' }, { id: 'jitter', label: 'Tracking jitter' },
+  { id: 'racking', label: 'Racking or unracking' }, { id: 'other', label: 'Other' }, { id: 'unknown', label: 'Unknown' },
+];
+export const STATUS_TEXT = {
+  valid: 'Valid', 'needs-vitruve': 'Enter Vitruve', 'bad-reference': 'Vitruve 0', 'no-arete': 'No ARETE speed',
+  'not-comparable': 'Not comparable', false: 'False rep', missed: 'Missed rep',
+};
+
+const fin = Number.isFinite;
+const r3 = (v) => (fin(v) ? Math.round(v * 1000) / 1000 : null);
+const r2 = (v) => (fin(v) ? Math.round(v * 100) / 100 : null);
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const num = (v) => (v === '' || v == null ? null : fin(+v) ? +v : null);
+
+/** Where the Vitruve's cable usually clips for an exercise (vbtExercises.js `how`). */
+export function defaultAttachment(ex) {
+  return { bar: 'bar', stack: 'stack', sled: 'sled', lever: 'lever', free: 'handle', body: 'belt' }[ex?.how] || 'other';
+}
+/** Cable and selectorized exercises have a pulley worth recording. */
+export const needsPulley = (ex) => ex?.how === 'stack';
+/** The plate page (squat, bench, deadlift, hip thrust) or the machine camera. */
+export const cameraKind = (ex) => (ex?.camera === 'machine' ? 'machine' : ex?.camera ? 'plate' : null);
+
+/**
+ * Whether ARETE and the Vitruve measured the same point, so their speeds can be compared without any
+ * conversion. The plate page follows the plate on the bar; the machine camera follows the part tapped,
+ * which is always the part the Vitruve is clipped to.
+ */
+export function comparability(ex, setup = {}) {
+  const kind = cameraKind(ex), at = setup.attachment || defaultAttachment(ex);
+  if (!kind) return { ok: false, measured: null, why: 'ARETE has no camera mode for this exercise yet.' };
+  if (kind === 'plate') {
+    return at === 'bar' ? { ok: true, measured: 'bar', why: null }
+      : { ok: false, measured: 'bar', why: `ARETE measures the plate on the bar, but the Vitruve is on the ${label(ATTACHMENTS, at).toLowerCase()}. No conversion is applied, so these reps are kept but not compared.` };
+  }
+  return { ok: true, measured: at, why: null };
+}
+const label = (list, id) => list.find((x) => x.id === id)?.label || id || '';
+
+/** The reps ARETE counted (frozen copy) and the movements it saw but didn't count. Times are seconds into the video. */
+export function detectedFromRecord(record, { clipT0 = 0 } = {}) {
+  const rows = Array.isArray(record?.reps) ? record.reps : [];   // set records keep their rep rows in `reps` (record.js)
+  const mps = record?.units === 'm/s';
+  const at = (t) => (fin(t) ? r3(Math.max(0, t - clipT0)) : null);
+  const item = (r) => ({ n: r.n, tStart: r3(r.tStart), tEnd: r3(r.tEnd), videoT: at(r.tStart), mcv: mps && fin(r.mcv) && r.mcv > 0 ? r3(r.mcv) : null, velocity: r.velocity || null, why: r.why || '' });
+  const detected = rows.filter((r) => r.result === 'counted').map((r, i) => ({ idx: i, ...item(r) }));
+  const uncounted = rows.filter((r) => r.result !== 'counted').map((r) => ({ ...item(r), result: r.result || 'unclear' }));
+  return { detected, uncounted, units: record?.units || null };
+}
+
+export const emptyAnnotations = () => ({ vitruve: {}, falseReps: {}, missed: [] });
+
+/**
+ * The table: detected reps in order with missed reps placed between them. `actualN` numbers the reps that
+ * really happened (false reps excluded, missed reps included), which is the order the Vitruve lists them in.
+ * Each Vitruve reading belongs to its row (a detected rep's index or a missed rep's id), so flagging or adding
+ * reps never shifts the readings already typed.
+ */
+export function buildRows(detected, ann = emptyAnnotations(), { comparable = true } = {}) {
+  const missedAt = (k) => (ann.missed || []).filter((m) => (m.afterDetected ?? detected.length) === k);
+  const rows = [];
+  for (let k = 0; k <= detected.length; k++) {
+    for (const m of missedAt(k)) rows.push({ key: `m:${m.id}`, kind: 'missed', missedId: m.id, arete: null, vitruve: num(m.vitruve), videoT: num(m.videoT), afterDetected: k });
+    if (k < detected.length) {
+      const d = detected[k], flag = ann.falseReps?.[d.idx];
+      rows.push({ key: `d:${d.idx}`, kind: 'detected', detIdx: d.idx, n: d.n, arete: d.mcv, vitruve: flag ? null : num(ann.vitruve?.[d.idx]), videoT: d.videoT, isFalse: !!flag, reason: flag?.reason || null });
+    }
+  }
+  let n = 0;
+  for (const row of rows) {
+    row.actualN = row.isFalse ? null : ++n;
+    const genuine = !row.isFalse;
+    row.diff = genuine && fin(row.arete) && fin(row.vitruve) ? r3(row.arete - row.vitruve) : null;
+    row.errPct = row.diff != null && row.vitruve > 0 ? r2(Math.abs(row.diff) / row.vitruve * 100) : null;
+    row.status = row.isFalse ? 'false' : row.kind === 'missed' ? 'missed' : !fin(row.arete) ? 'no-arete'
+      : row.vitruve == null ? 'needs-vitruve' : !(row.vitruve > 0) ? 'bad-reference' : !comparable ? 'not-comparable' : 'valid';
+  }
+  return rows;
+}
+
+/** Fills Vitruve readings, in the Vitruve's order, into the reps that happened (missed reps included). */
+export function fillInOrder(rows, values, ann) {
+  const next = { ...ann, vitruve: { ...ann.vitruve }, missed: (ann.missed || []).map((m) => ({ ...m })) };
+  const genuine = rows.filter((r) => !r.isFalse);
+  genuine.forEach((r, i) => {
+    if (i >= values.length) return;
+    const v = num(values[i]);
+    if (r.kind === 'detected') next.vitruve[r.detIdx] = v;
+    else { const m = next.missed.find((x) => x.id === r.missedId); if (m) m.vitruve = v; }
+  });
+  return next;
+}
+/** Numbers from pasted text: one per line or separated by commas/spaces; a decimal comma is accepted. */
+export function parseReadings(text) {
+  return String(text || '').replace(/(\d),(\d)/g, '$1.$2').split(/[\s;,]+/).map((s) => parseFloat(s)).filter((v) => fin(v));
+}
+
+/**
+ * The set's numbers. Detection counts every detected and missed rep; velocity agreement uses only reps that
+ * happened, were detected, have both speeds and a usable Vitruve reading, measured at the same point.
+ */
+export function summary(rows) {
+  const detected = rows.filter((r) => r.kind === 'detected');
+  const falseN = detected.filter((r) => r.isFalse).length, missedN = rows.filter((r) => r.kind === 'missed').length;
+  const tp = detected.length - falseN, actual = tp + missedN;
+  const matched = rows.filter((r) => r.status === 'valid');
+  const d = matched.map((r) => r.arete - r.vitruve), pct = matched.map((r) => Math.abs(r.arete - r.vitruve) / r.vitruve * 100);
+  return {
+    actual, detected: detected.length, truePositives: tp, matched: matched.length, falseReps: falseN, missedReps: missedN,
+    maeMs: d.length ? r3(mean(d.map(Math.abs))) : null,
+    mapePct: pct.length ? r2(mean(pct)) : null,
+    rmseMs: d.length ? r3(Math.sqrt(mean(d.map((x) => x * x)))) : null,
+    biasMs: d.length ? r3(mean(d)) : null,
+    precision: detected.length ? r3(tp / detected.length) : null,
+    recall: actual ? r3(tp / actual) : null,
+  };
+}
+
+/**
+ * The set to save: original detections, annotations, computed rows and summary, and every version needed to
+ * replay it. Editing a saved set (previous) keeps what ARETE produced exactly as it was first saved: its
+ * detections, algorithm versions, tracking profile and links to the record and video; only the setup and the
+ * annotations change, and the revision counts up.
+ */
+export function buildCalibrationSet({ id = null, previous = null, setup, ex, record, raw = {}, detected, uncounted, annotations, now = Date.now() }) {
+  const comp = comparability(ex, setup);
+  if (previous) { detected = previous.detected; uncounted = previous.uncounted; }
+  const rows = buildRows(detected, annotations, { comparable: comp.ok });
+  const frozen = previous ? { code: previous.code, recordId: previous.recordId, clipKey: previous.clipKey, clipT0: previous.clipT0, page: previous.page, source: previous.source, algorithm: previous.algorithm, trackingProfile: previous.trackingProfile } : null;
+  return {
+    id: id || previous?.id || `cal-${now}-${Math.random().toString(36).slice(2, 8)}`,
+    version: CALIBRATION_VERSION,
+    createdAt: previous?.createdAt ?? now, updatedAt: now, revision: (previous?.revision ?? 0) + 1,
+    exerciseId: ex?.id ?? setup.exerciseId, exercise: ex?.name ?? null, weightKg: num(setup.weightKg),
+    pulley: needsPulley(ex) ? setup.pulley || 'unknown' : 'na', attachment: setup.attachment || defaultAttachment(ex), notes: setup.notes || '',
+    code: raw.code ?? record?.code ?? null, recordId: record?.id ?? raw.id ?? null, clipKey: raw.clipKey ?? null, clipT0: raw.clipT0 ?? 0,
+    page: raw.page ?? cameraKind(ex), source: raw.source ?? null, measured: comp.measured, comparable: comp.ok, comparableWhy: comp.why,
+    algorithm: { measurementVersion: record?.measurementVersion ?? null, recordVersion: record?.version ?? null, tracker: record?.tracker ?? null, source: record?.source ?? null, fps: record?.fps ?? null, units: record?.units ?? null, flags: record?.quality?.flags ?? [] },
+    trackingProfile: record?.trackingProfile ?? null,
+    ...frozen,
+    detected, uncounted, annotations,
+    rows: rows.map(({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason }) => ({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason })),
+    summary: summary(rows),
+  };
+}
+
+// ── Storage ──
+const read = (s, k, d) => { try { const v = JSON.parse(s.getItem(k) || 'null'); return v ?? d; } catch { return d; } };
+const write = (s, k, v) => { try { s.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+
+export const listCalibrationSets = (storage) => { const v = read(storage, CALIBRATION_KEY, []); return Array.isArray(v) ? v : []; };
+/** Saves (or replaces, by id) a set; also keeps its comparable pairs in the Speed accuracy store. Returns false if storage is full. */
+export function saveCalibrationSet(storage, set) {
+  const all = listCalibrationSets(storage).filter((x) => x && x.id !== set.id);
+  all.push(set);
+  if (!write(storage, CALIBRATION_KEY, all.slice(-KEEP))) return false;
+  const sessions = listSessions(storage).filter((s) => s.calibrationSetId !== set.id);
+  const reps = set.rows.filter((r) => r.status === 'valid').map((r) => ({ oursMv: r.arete, refMv: r.vitruve }));
+  if (reps.length) sessions.push({ exerciseId: set.exerciseId, at: set.createdAt, setId: set.recordId, code: set.code, lens: '1x', loadKg: set.weightKg, reps, kind: 'speed', source: 'calibrate', calibrationSetId: set.id });
+  write(storage, VALIDATION_KEY, sessions);
+  return true;
+}
+export function loadSetup(storage, exerciseId) { const all = read(storage, SETUP_KEY, {}); return (exerciseId ? all[exerciseId] : null) || null; }
+export function lastExerciseId(storage) { return read(storage, SETUP_KEY, {})._last || null; }
+export function saveSetup(storage, setup) {
+  const all = read(storage, SETUP_KEY, {});
+  all[setup.exerciseId] = { weightKg: setup.weightKg ?? null, pulley: setup.pulley ?? null, attachment: setup.attachment ?? null, notes: setup.notes ?? '' };
+  all._last = setup.exerciseId;
+  write(storage, SETUP_KEY, all);
+}
+/** A video code for the next calibration set: CAL-MMDD-n (n counts up through the day). */
+export function nextCode(storage, now = Date.now()) {
+  const d = new Date(now), day = `${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const c = read(storage, COUNTER_KEY, {}); const n = c.day === day ? (c.n || 0) + 1 : 1;
+  write(storage, COUNTER_KEY, { day, n });
+  return `CAL-${day}-${n}`;
+}

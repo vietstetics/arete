@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Arete">
+<meta name="theme-color" content="#F2F2F7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/touch.css">
+<script src="js/auth.js"></script>
+<script src="js/setSync.js"></script>
+<script src="js/authguard.js"></script>
+<title>Arete — Calibrate</title>
+<!--
+  Developer calibration: one set at a time, ARETE against the Vitruve on the same reps.
+  Exercise → record or upload → Analyse (the existing camera page, in calibration mode) → type the Vitruve's
+  readings → flag false reps, add missed ones → save. The tracker and its velocity are never changed here:
+  what ARETE produced is frozen in the saved set, and the lifter's corrections sit beside it
+  (features/velocity/services/calibration.js). Saved sets sync with the account (arete_calibration_sets);
+  their raw traces and videos go to the computer with "Send to computer" (scripts/calibration-report.mjs).
+-->
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--t1:#1C1C1E;--t2:#6E6E73;--t3:#8E8E93;--bd:rgba(60,60,67,.12);--wash:#F2F2F7;
+  --gr:#248A3D;--gr-s:rgba(36,138,61,.12);--am:#9A6700;--am-s:rgba(176,125,40,.14);--re:#C4271D;--re-s:rgba(196,39,29,.10);--bl:#1F4FA6;--bl-s:#E8EEF9}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg)}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;color:var(--t1);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--gr);outline-offset:2px}
+.wrap{max-width:720px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px calc(env(safe-area-inset-bottom,0px) + 48px)}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.top a{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--card);border:1px solid var(--bd);color:var(--t1);flex:none}
+.top a svg{width:18px;height:18px}
+.top h1{font-size:22px;font-weight:600;letter-spacing:-.02em}
+.top p{font-size:13px;color:var(--t2)}
+.card{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.card h2{font-size:16px;font-weight:600;margin-bottom:12px}
+.field{display:block;margin-bottom:16px}
+.field>span,.field legend{display:block;font-size:13px;font-weight:500;color:var(--t2);margin-bottom:6px}
+fieldset.field{border:0}
+.in{width:100%;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--bd);background:var(--wash);font-size:16px}
+textarea.in{padding:12px 14px;min-height:72px;resize:vertical}
+select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--t2) 50%),linear-gradient(135deg,var(--t2) 50%,transparent 50%);background-position:calc(100% - 20px) 21px,calc(100% - 15px) 21px;background-size:5px 5px;background-repeat:no-repeat;padding-right:36px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;background:var(--wash);border:1px solid var(--bd);font-size:14px;font-weight:500;color:var(--t2)}
+.chip[aria-pressed="true"]{background:var(--t1);color:#fff;border-color:var(--t1)}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;padding:0 16px;border-radius:14px;background:var(--wash);font-size:16px;font-weight:600;color:var(--t1);text-decoration:none}
+.btn.p{background:var(--t1);color:#fff}
+.btn.big{min-height:60px;font-size:18px}
+.btn.sm{width:auto;min-height:40px;font-size:14px;border-radius:12px;padding:0 14px}
+.btn:disabled{opacity:.45}
+.acts{display:grid;gap:8px}
+.acts.two{grid-template-columns:1fr 1fr}
+.msg{font-size:13.5px;color:var(--t2);margin-top:10px;min-height:1em}
+.msg.err{color:var(--re)}.msg.ok{color:var(--gr)}
+.hint{font-size:13px;color:var(--t2);margin-top:8px}
+.line{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13.5px;color:var(--t2)}
+.line b{color:var(--t1);font-weight:600}
+video{display:block;width:100%;max-height:60vh;border-radius:14px;background:#000}
+#rv-video{height:min(60vh,560px);object-fit:contain}   /* a fixed box: nothing below moves when the video loads */
+.vbar{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.vbar .chips{gap:6px}
+.vbar .chip{min-height:36px}
+.vbar label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--t2);margin-left:auto}
+canvas#trace{display:block;width:100%;height:120px;margin-top:10px;border-radius:12px;background:var(--wash)}
+.reps{display:grid;gap:8px}
+.rep{border:1px solid var(--bd);border-radius:16px;padding:12px}
+.rep.false{background:var(--re-s);border-color:transparent}
+.rep.missed{background:var(--bl-s);border-color:transparent}
+.rh{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.rh .seek{font-size:15px;font-weight:600;display:flex;align-items:center;gap:6px;min-height:32px}
+.rh .seek small{font-weight:500;color:var(--t2);font-size:13px;font-variant-numeric:tabular-nums}
+.st{margin-left:auto;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap;background:var(--wash);color:var(--t2)}
+.st.valid{background:var(--gr-s);color:var(--gr)}
+.st.bad-reference,.st.no-arete{background:var(--am-s);color:var(--am)}
+.st.false{background:var(--card);color:var(--re)}
+.st.missed{background:var(--card);color:var(--bl)}
+.rg{display:grid;grid-template-columns:1fr 1.2fr 1fr 1fr;gap:8px;align-items:end}
+.rg div span{display:block;font-size:11.5px;color:var(--t2);margin-bottom:2px}
+.rg div b{display:block;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;min-height:44px;line-height:44px}
+.rg .vin{width:100%;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);font-size:17px;font-variant-numeric:tabular-nums}
+.rep.false .rg b{color:var(--t3);text-decoration:line-through}
+.ra{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.ra .flag{min-height:44px;padding:0 14px;border-radius:12px;background:var(--wash);font-size:14px;font-weight:600;color:var(--re)}
+.ra select{min-height:44px;flex:1;min-width:180px}
+.ra .undo{min-height:44px;padding:0 14px;border-radius:12px;background:var(--card);font-size:14px;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kpi{background:var(--wash);border-radius:12px;padding:10px}
+.kpi b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--t2)}
+.sub{font-size:13px;font-weight:600;color:var(--t2);margin:14px 0 8px}
+details{margin-top:4px}
+details summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--t2);min-height:40px;display:flex;align-items:center}
+.adv{font-size:13px;color:var(--t2);display:grid;gap:4px;margin-top:6px;word-break:break-word}
+.adv b{color:var(--t1);font-weight:500}
+.form{background:var(--wash);border-radius:16px;padding:12px;margin-top:10px}
+.form .in{background:var(--card)}
+.form .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hist{display:grid;gap:0}
+.hrow{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--bd)}
+.hrow:first-child{border-top:0}
+.hrow div{flex:1;min-width:0}
+.hrow b{display:block;font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hrow small{font-size:12.5px;color:var(--t2);font-variant-numeric:tabular-nums}
+.banner{background:var(--am-s);color:var(--am);border-radius:14px;padding:12px;font-size:14px;margin-bottom:12px}
+.banner .acts{margin-top:8px}
+@media (max-width:420px){.rg{grid-template-columns:1fr 1.3fr 1fr;}.rg .err{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a href="vbt-dashboard.html" aria-label="Back to Speed accuracy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
+    <div><h1>Calibrate</h1><p>ARETE against the Vitruve, one set at a time</p></div>
+  </header>
+
+  <div class="banner" id="resume" hidden>
+    <span id="resume-t"></span>
+    <div class="acts two"><button class="btn sm" id="resume-go">Continue</button><button class="btn sm" id="resume-drop">Discard</button></div>
+  </div>
+
+  <!-- 1. Setup: exercise, weight, pulley, where the Vitruve is clipped -->
+  <section id="v-setup">
+    <div class="card">
+      <label class="field"><span>Exercise</span><select class="in" id="ex"></select></label>
+      <label class="field"><span>Weight (kg)</span><input class="in" id="kg" type="number" inputmode="decimal" min="0" max="1000" step="0.5" placeholder="e.g. 60"></label>
+      <fieldset class="field" id="pulley-f"><legend>Pulley ratio</legend><div class="chips" id="pulley"></div></fieldset>
+      <fieldset class="field"><legend>Vitruve attached to</legend><div class="chips" id="attach"></div></fieldset>
+      <fieldset class="field" id="plate-f" hidden><legend>Outer plate size on the bar</legend>
+        <div class="chips"><button type="button" class="chip" id="plate-45" aria-pressed="false">45 cm</button></div>
+        <input class="in" id="plate-cm" type="number" inputmode="decimal" min="5" max="100" step="0.1" placeholder="Other size in cm" style="margin-top:8px">
+        <p class="hint">The plate is the ruler for bar speed. Remembered on this phone.</p>
+      </fieldset>
+      <label class="field" style="margin-bottom:0"><span>Notes (optional)</span><textarea class="in" id="notes" placeholder="Anything unusual about this set"></textarea></label>
+    </div>
+    <div class="acts">
+      <button class="btn p big" id="record">Record set</button>
+      <button class="btn big" id="upload">Upload video</button>
+      <input type="file" id="file" accept="video/*" hidden>
+    </div>
+    <div class="card" id="up-card" hidden style="margin-top:12px">
+      <video id="up-video" playsinline muted controls></video>
+      <div class="acts" style="margin-top:12px"><button class="btn p big" id="analyse">Analyse</button></div>
+    </div>
+    <p class="msg" id="setup-msg" role="status"></p>
+  </section>
+
+  <!-- 2. Review: video, reps against the Vitruve, false and missed reps, summary, save -->
+  <section id="v-review" hidden>
+    <div class="card">
+      <div class="line" id="rv-line"></div>
+    </div>
+    <div class="card" id="vid-card">
+      <video id="rv-video" playsinline controls preload="auto"></video>
+      <p class="hint" id="vid-msg" hidden></p>
+      <div class="vbar">
+        <div class="chips" id="speed"></div>
+        <label><input type="checkbox" id="overlay"> Tracking</label>
+      </div>
+      <canvas id="trace" hidden></canvas>
+    </div>
+    <div class="card">
+      <h2>Reps</h2>
+      <div class="reps" id="reps"></div>
+      <p class="hint" id="cmp-note" hidden></p>
+      <div class="acts two" style="margin-top:12px">
+        <button class="btn" id="add-missed">Add missed rep</button>
+        <button class="btn" id="paste-btn">Paste readings</button>
+      </div>
+      <div class="form" id="missed-form" hidden>
+        <label class="field"><span>Where it happened</span><select class="in" id="m-pos"></select></label>
+        <div class="row2">
+          <label class="field"><span>Vitruve (m/s)</span><input class="in" id="m-v" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></label>
+          <label class="field"><span>Video time (s, optional)</span><input class="in" id="m-t" type="number" inputmode="decimal" step="0.01" min="0" placeholder="—"></label>
+        </div>
+        <div class="acts two"><button class="btn sm" id="m-now">Use video time</button><button class="btn sm p" id="m-add">Add rep</button></div>
+      </div>
+      <div class="form" id="paste-form" hidden>
+        <label class="field"><span>The Vitruve's readings, in order</span><textarea class="in" id="paste" placeholder="0.62&#10;0.58&#10;0.55"></textarea></label>
+        <button class="btn sm p" id="paste-go">Fill the reps</button>
+        <p class="hint">Fills the reps that happened, false reps skipped, missed reps included.</p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Summary</h2>
+      <div class="kpis" id="kpis"></div>
+      <div class="sub">Velocity, genuine matched reps only</div>
+      <div class="kpis" id="vkpis"></div>
+      <details>
+        <summary>Set details</summary>
+        <div class="field" style="margin-top:8px"><span>Weight (kg)</span><input class="in" id="rv-kg" type="number" inputmode="decimal" min="0" step="0.5"></div>
+        <label class="field"><span>Notes</span><textarea class="in" id="rv-notes"></textarea></label>
+        <div class="adv" id="adv"></div>
+      </details>
+    </div>
+    <div class="acts">
+      <button class="btn p big" id="save-next">Save and record next set</button>
+      <button class="btn big" id="save">Save set</button>
+    </div>
+    <p class="msg" id="rv-msg" role="status"></p>
+  </section>
+
+  <!-- 3. History -->
+  <section class="card" id="history" style="margin-top:12px">
+    <h2>Saved sets</h2>
+    <div class="hist" id="hist"></div>
+    <div class="acts" style="margin-top:12px"><button class="btn" id="send">Send to computer</button></div>
+    <p class="msg" id="send-msg" role="status"></p>
+  </section>
+</div>
+
+<script type="module">
+import { VBT_EXERCISES, vbtExercise, cameraUrlFor } from './features/velocity/data/vbtExercises.js';
+import { PULLEYS, ATTACHMENTS, FALSE_REASONS, STATUS_TEXT, DRAFT_KEY, defaultAttachment, needsPulley, cameraKind, comparability,
+  detectedFromRecord, emptyAnnotations, buildRows, fillInOrder, parseReadings, summary, buildCalibrationSet,
+  listCalibrationSets, saveCalibrationSet, loadSetup, lastExerciseId, saveSetup, nextCode } from './features/velocity/services/calibration.js';
+import { getRaw } from './features/velocity/services/calibrationRaw.js';
+import { putClip, getClipBlob, clipForRecord } from './features/velocity/services/clipVault.js';
+import { listSetRecords } from './features/velocity/services/record.js';
+import { decodeTrace } from './features/velocity/services/vbtJoin.js';
+import { devKey, syncAll, syncText } from './features/velocity/services/vbtSync.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fin = Number.isFinite;
+const f2 = (v) => (fin(v) ? v.toFixed(2) : '—');
+const store = localStorage;
+const readJson = (k) => { try { return JSON.parse(store.getItem(k) || 'null'); } catch { return null; } };
+const writeJson = (k, v) => { try { store.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const PLATE_KEY = 'arete_plate_cm';
+const CAN = VBT_EXERCISES.filter((x) => cameraKind(x));
+
+// ── Setup ──
+let setup = { exerciseId: null, weightKg: null, pulley: null, attachment: null, notes: '' };
+function fillExercises() {
+  const parts = [...new Set(CAN.map((x) => x.part))];
+  $('ex').innerHTML = parts.map((p) => `<optgroup label="${esc(p)}">${CAN.filter((x) => x.part === p).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</optgroup>`).join('');
+}
+function chips(el, list, value, onPick) {
+  el.innerHTML = list.map((o) => `<button type="button" class="chip" data-v="${esc(o.id)}" aria-pressed="${o.id === value}">${esc(o.label)}</button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; onPick(b.dataset.v); };
+}
+function plateCm() { const s = readJson(PLATE_KEY); return s && s.cm >= 5 && s.cm <= 100 ? s.cm : null; }
+function renderSetup() {
+  const ex = vbtExercise(setup.exerciseId);
+  $('ex').value = setup.exerciseId;
+  $('kg').value = setup.weightKg ?? '';
+  $('notes').value = setup.notes || '';
+  $('pulley-f').hidden = !needsPulley(ex);
+  chips($('pulley'), PULLEYS.filter((p) => p.id !== 'na'), setup.pulley, (v) => { setup.pulley = v; keepSetup(); renderSetup(); });
+  chips($('attach'), ATTACHMENTS, setup.attachment, (v) => { setup.attachment = v; keepSetup(); renderSetup(); });
+  const plate = cameraKind(ex) === 'plate', cm = plateCm();
+  $('plate-f').hidden = !plate;
+  $('plate-45').setAttribute('aria-pressed', String(cm === 45));
+  if (cm && cm !== 45 && document.activeElement !== $('plate-cm')) $('plate-cm').value = cm;
+}
+function pickExercise(id) {
+  const ex = vbtExercise(id) || CAN[0];
+  const s = loadSetup(store, ex.id) || {};
+  setup = { exerciseId: ex.id, weightKg: s.weightKg ?? null, pulley: needsPulley(ex) ? s.pulley || '1:1' : 'na', attachment: s.attachment || defaultAttachment(ex), notes: '' };
+  renderSetup();
+}
+function keepSetup() { saveSetup(store, setup); }
+$('ex').onchange = () => { pickExercise($('ex').value); keepSetup(); };
+$('kg').oninput = () => { const v = parseFloat($('kg').value); setup.weightKg = fin(v) && v >= 0 ? v : null; keepSetup(); };
+$('notes').oninput = () => { setup.notes = $('notes').value; };
+$('plate-45').onclick = () => { writeJson(PLATE_KEY, { cm: 45, at: Date.now() }); $('plate-cm').value = ''; renderSetup(); };
+$('plate-cm').oninput = () => { const v = parseFloat($('plate-cm').value); if (v >= 5 && v <= 100) writeJson(PLATE_KEY, { cm: v, at: Date.now() }); renderSetup(); };
+
+function setupProblem() {
+  const ex = vbtExercise(setup.exerciseId);
+  if (!ex) return 'Pick an exercise';
+  if (setup.weightKg == null) return 'Enter the weight';
+  if (cameraKind(ex) === 'plate' && !plateCm()) return 'Tap 45 cm, or type your plate’s outer size';
+  return null;
+}
+/** Off to the camera page in calibration mode. A clip key means an uploaded video is analysed. */
+function goCamera(code, clipKey = null) {
+  const ex = vbtExercise(setup.exerciseId);
+  writeJson(DRAFT_KEY, { pending: { setup: { ...setup }, code, at: Date.now() } });
+  let url = `${cameraUrlFor(ex)}&calib=1&code=${encodeURIComponent(code)}`;
+  if (cameraKind(ex) === 'plate') url += `&vbt=${encodeURIComponent(ex.id)}&loadKg=${encodeURIComponent(setup.weightKg ?? '')}`;
+  if (clipKey) url += `&clip=${encodeURIComponent(clipKey)}`;
+  location.href = url;
+}
+const setupMsg = (t, cls = '') => { $('setup-msg').className = 'msg ' + cls; $('setup-msg').textContent = t; };
+$('record').onclick = () => { const p = setupProblem(); if (p) { setupMsg(p, 'err'); return; } keepSetup(); goCamera(nextCode(store)); };
+let upload = null;
+$('upload').onclick = () => { const p = setupProblem(); if (p) { setupMsg(p, 'err'); return; } $('file').click(); };
+$('file').onchange = async () => {
+  const file = $('file').files[0]; $('file').value = '';
+  if (!file) return;
+  setupMsg('Keeping the video on this phone…');
+  try {
+    const ex = vbtExercise(setup.exerciseId), code = nextCode(store);
+    const entry = await putClip({ code, exerciseId: ex.id, exercise: ex.name, at: Date.now(), recordId: null, source: 'upload' }, file);
+    if (!entry) throw new Error('the video is empty');
+    upload = { key: entry.key, code };
+    const v = $('up-video'); if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(file);
+    $('up-card').hidden = false; setupMsg('');
+    $('analyse').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  } catch (e) { setupMsg('Couldn’t keep this video: ' + (e?.message || e), 'err'); }
+};
+$('analyse').onclick = () => { if (!upload) return; const p = setupProblem(); if (p) { setupMsg(p, 'err'); return; } keepSetup(); goCamera(upload.code, upload.key); };
+
+// ── Review ──
+let R = null;   // { recordId, editId, previous, record, raw, detected, uncounted, annotations, setup, code }
+function draftSave() { if (R) writeJson(DRAFT_KEY, { recordId: R.recordId, editId: R.editId, setup: R.setup, annotations: R.annotations, code: R.code, at: Date.now() }); }
+const rowsNow = () => buildRows(R.detected, R.annotations, { comparable: comparability(vbtExercise(R.setup.exerciseId), R.setup).ok });
+
+async function openReview({ recordId = null, editId = null }) {
+  const draft = readJson(DRAFT_KEY) || {};
+  let previous = null, raw = null, record = null, rSetup = null, annotations = null, detected, uncounted;
+  if (editId) {
+    previous = listCalibrationSets(store).find((s) => s.id === editId);
+    if (!previous) { setupMsg('That saved set isn’t on this phone.', 'err'); return false; }
+    recordId = previous.recordId;
+    rSetup = { exerciseId: previous.exerciseId, weightKg: previous.weightKg, pulley: previous.pulley, attachment: previous.attachment, notes: previous.notes };
+    annotations = structuredClone(previous.annotations);
+    ({ detected, uncounted } = previous);
+  }
+  raw = recordId ? await getRaw(recordId) : null;
+  record = raw?.record || listSetRecords(store).find((r) => r.id === recordId) || null;
+  if (!previous) {
+    if (!record) { setupMsg('That set isn’t on this phone any more. Record it again.', 'err'); return false; }
+    const exId = raw?.exerciseId || draft.pending?.setup?.exerciseId || record.vbtExerciseId || record.exerciseId;
+    rSetup = draft.recordId === recordId && draft.setup ? draft.setup
+      : draft.pending?.setup?.exerciseId === exId ? draft.pending.setup
+      : { exerciseId: exId, ...(loadSetup(store, exId) || {}), notes: '' };
+    ({ detected, uncounted } = detectedFromRecord(record, { clipT0: raw?.clipT0 ?? 0 }));
+  }
+  if (draft.recordId === recordId && (draft.editId || null) === (editId || null) && draft.annotations) { annotations = draft.annotations; rSetup = draft.setup || rSetup; }
+  const ex = vbtExercise(rSetup.exerciseId);
+  rSetup.attachment ||= defaultAttachment(ex);
+  rSetup.pulley = needsPulley(ex) ? rSetup.pulley || 'unknown' : 'na';
+  R = { recordId, editId, previous, record, raw, detected, uncounted, annotations: annotations || emptyAnnotations(), setup: rSetup,
+    code: previous?.code ?? raw?.code ?? record?.code ?? draft.pending?.code ?? null };
+  draftSave();
+  $('v-setup').hidden = true; $('resume').hidden = true; $('v-review').hidden = false;
+  $('rv-kg').value = R.setup.weightKg ?? ''; $('rv-notes').value = R.setup.notes || '';
+  renderLine(); renderReps(); renderAdvanced(); loadVideo();
+  window.scrollTo(0, 0);
+  return true;
+}
+function renderLine() {
+  const ex = vbtExercise(R.setup.exerciseId), p = PULLEYS.find((x) => x.id === R.setup.pulley), a = ATTACHMENTS.find((x) => x.id === R.setup.attachment);
+  $('rv-line').innerHTML = [`<b>${esc(ex?.name || R.setup.exerciseId)}</b>`, R.setup.weightKg != null ? `${esc(R.setup.weightKg)} kg` : 'no weight',
+    needsPulley(ex) ? `pulley ${esc(p?.label || 'unknown')}` : '', `Vitruve on ${esc((a?.label || '').toLowerCase())}`, R.code ? esc(R.code) : '', R.editId ? `editing, revision ${R.previous.revision}` : '']
+    .filter(Boolean).map((t) => `<span>${t}</span>`).join('');
+}
+function repHead(r) {
+  const t = fin(r.videoT) ? `${r.videoT.toFixed(1)} s` : '';
+  const name = r.isFalse ? `Detected ${r.n ?? ''}` : r.kind === 'missed' ? `Rep ${r.actualN} · missed` : `Rep ${r.actualN}`;
+  return `<button type="button" class="seek" data-t="${fin(r.videoT) ? r.videoT : ''}">${esc(name)} <small>${t}</small></button><span class="st ${r.status}" data-st>${esc(STATUS_TEXT[r.status] || r.status)}</span>`;
+}
+function renderReps() {
+  const rows = rowsNow();
+  $('reps').innerHTML = rows.length ? rows.map((r) => {
+    const v = r.kind === 'missed' ? (R.annotations.missed.find((m) => m.id === r.missedId)?.vitruve ?? '') : (R.annotations.vitruve[r.detIdx] ?? '');
+    const actions = r.isFalse
+      ? `<select class="in" data-reason>${[{ id: '', label: 'Reason (optional)' }, ...FALSE_REASONS].map((o) => `<option value="${o.id}"${(r.reason || '') === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select><button type="button" class="undo" data-undo>Undo</button>`
+      : r.kind === 'missed' ? `<button type="button" class="undo" data-remove>Remove</button>`
+      : `<button type="button" class="flag" data-flag>False rep — did not happen</button>`;
+    return `<div class="rep ${r.isFalse ? 'false' : r.kind === 'missed' ? 'missed' : ''}" data-key="${r.key}">
+      <div class="rh">${repHead(r)}</div>
+      <div class="rg">
+        <div><span>ARETE</span><b>${f2(r.arete)}</b></div>
+        <div><span>Vitruve</span>${r.isFalse ? '<b>—</b>' : `<input class="vin" type="text" inputmode="decimal" enterkeyhint="next" value="${esc(v)}" aria-label="Vitruve m/s">`}</div>
+        <div><span>Diff</span><b data-diff>${r.diff != null ? (r.diff > 0 ? '+' : '') + r.diff.toFixed(2) : '—'}</b></div>
+        <div class="err"><span>Error</span><b data-err>${r.errPct != null ? r.errPct.toFixed(1) + '%' : '—'}</b></div>
+      </div>
+      <div class="ra">${actions}</div>
+    </div>`;
+  }).join('') : '<p class="hint">ARETE found no reps in this set. Add the reps that happened with “Add missed rep”.</p>';
+  renderComputed(rows);
+}
+/** Updates the numbers without rebuilding the inputs (so typing keeps its place). */
+function renderComputed(rows = rowsNow()) {
+  for (const r of rows) {
+    const el = $('reps').querySelector(`[data-key="${r.key}"]`); if (!el) continue;
+    el.querySelector('[data-diff]').textContent = r.diff != null ? (r.diff > 0 ? '+' : '') + r.diff.toFixed(2) : '—';
+    el.querySelector('[data-err]').textContent = r.errPct != null ? r.errPct.toFixed(1) + '%' : '—';
+    const st = el.querySelector('[data-st]'); st.className = 'st ' + r.status; st.textContent = STATUS_TEXT[r.status] || r.status;
+  }
+  const cmp = comparability(vbtExercise(R.setup.exerciseId), R.setup);
+  $('cmp-note').hidden = cmp.ok; $('cmp-note').textContent = cmp.why || '';
+  const s = summary(rows), pc = (v) => (v == null ? '—' : Math.round(v * 100) + '%');
+  const k = (v, l) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`;
+  $('kpis').innerHTML = k(s.actual, 'Actual reps') + k(s.detected, 'Detected') + k(s.matched, 'Matched')
+    + k(s.falseReps, 'False reps') + k(s.missedReps, 'Missed reps') + k(`${pc(s.precision)} / ${pc(s.recall)}`, 'Precision / recall');
+  const ms = (v) => (v == null ? '—' : v.toFixed(3));
+  $('vkpis').innerHTML = k(ms(s.maeMs), 'MAE (m/s)') + k(s.mapePct == null ? '—' : s.mapePct.toFixed(1) + '%', 'MAPE') + k(ms(s.rmseMs), 'RMSE (m/s)')
+    + k(s.biasMs == null ? '—' : (s.biasMs > 0 ? '+' : '') + s.biasMs.toFixed(3), 'Bias, ARETE − Vitruve');
+  drawTrace();
+}
+function rowFor(el) { const key = el.closest('.rep')?.dataset.key; return key ? rowsNow().find((r) => r.key === key) : null; }
+$('reps').addEventListener('input', (e) => {
+  if (!e.target.classList.contains('vin')) return;
+  const r = rowFor(e.target), val = e.target.value.trim().replace(',', '.');
+  if (r.kind === 'missed') { const m = R.annotations.missed.find((x) => x.id === r.missedId); if (m) m.vitruve = val === '' ? null : val; }
+  else if (val === '') delete R.annotations.vitruve[r.detIdx]; else R.annotations.vitruve[r.detIdx] = val;
+  draftSave(); renderComputed();
+});
+$('reps').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.classList.contains('vin')) return;
+  e.preventDefault();
+  const all = [...$('reps').querySelectorAll('.vin')], i = all.indexOf(e.target);
+  if (all[i + 1]) all[i + 1].focus(); else e.target.blur();
+});
+$('reps').addEventListener('change', (e) => {
+  if (!e.target.matches('[data-reason]')) return;
+  const r = rowFor(e.target); R.annotations.falseReps[r.detIdx] = { ...R.annotations.falseReps[r.detIdx], reason: e.target.value || null };
+  draftSave();
+});
+$('reps').addEventListener('click', (e) => {
+  const seek = e.target.closest('.seek');
+  if (seek) { if (seek.dataset.t !== '') seekTo(+seek.dataset.t); return; }
+  const r = e.target.closest('button') && rowFor(e.target); if (!r) return;
+  if (e.target.closest('[data-flag]')) R.annotations.falseReps[r.detIdx] = { reason: null, at: Date.now() };
+  else if (e.target.closest('[data-undo]')) delete R.annotations.falseReps[r.detIdx];
+  else if (e.target.closest('[data-remove]')) R.annotations.missed = R.annotations.missed.filter((m) => m.id !== r.missedId);
+  else return;
+  draftSave(); renderReps();
+});
+
+// Missed reps: placed between detected reps, with the Vitruve's reading and (optionally) when it happened.
+$('add-missed').onclick = () => {
+  const f = $('missed-form'); f.hidden = !f.hidden; $('paste-form').hidden = true;
+  if (f.hidden) return;
+  const d = R.detected, opts = [];
+  for (let k = 0; k <= d.length; k++) opts.push(`<option value="${k}"${k === d.length ? ' selected' : ''}>${k === 0 ? (d.length ? 'Before detected rep 1' : 'In this set') : k === d.length ? `After detected rep ${k} (last)` : `Between detected reps ${k} and ${k + 1}`}</option>`);
+  $('m-pos').innerHTML = opts.join(''); $('m-v').value = ''; $('m-t').value = '';
+  $('m-v').focus();
+};
+$('m-now').onclick = () => { const v = $('rv-video'); if (v.src) $('m-t').value = v.currentTime.toFixed(2); };
+$('m-add').onclick = () => {
+  const v = parseFloat(String($('m-v').value).replace(',', '.')), t = parseFloat($('m-t').value);
+  R.annotations.missed.push({ id: `m${Date.now().toString(36)}`, afterDetected: +$('m-pos').value, vitruve: fin(v) ? v : null, videoT: fin(t) ? Math.round(t * 1000) / 1000 : null, at: Date.now() });
+  $('missed-form').hidden = true; draftSave(); renderReps();
+};
+$('paste-btn').onclick = () => { $('paste-form').hidden = !$('paste-form').hidden; $('missed-form').hidden = true; if (!$('paste-form').hidden) $('paste').focus(); };
+$('paste-go').onclick = () => {
+  const vals = parseReadings($('paste').value); if (!vals.length) return;
+  R.annotations = fillInOrder(rowsNow(), vals, R.annotations);
+  $('paste-form').hidden = true; $('paste').value = ''; draftSave(); renderReps();
+};
+$('rv-kg').oninput = () => { const v = parseFloat($('rv-kg').value); R.setup.weightKg = fin(v) && v >= 0 ? v : null; draftSave(); renderLine(); };
+$('rv-notes').oninput = () => { R.setup.notes = $('rv-notes').value; draftSave(); };
+
+function renderAdvanced() {
+  const rec = R.record, prev = R.previous, a = prev?.algorithm || {}, tp = prev ? prev.trackingProfile : rec?.trackingProfile;
+  const cmp = comparability(vbtExercise(R.setup.exerciseId), R.setup);
+  const item = (k, v) => (v == null || v === '' ? '' : `<div>${esc(k)}: <b>${esc(v)}</b></div>`);
+  const un = (R.uncounted || []).map((u) => `${fin(u.videoT) ? u.videoT.toFixed(1) + ' s' : '?'} ${u.result}${u.why ? ' (' + u.why + ')' : ''}`).join('; ');
+  $('adv').innerHTML = item('Measurement', prev ? a.measurementVersion : rec?.measurementVersion) + item('Record version', prev ? a.recordVersion : rec?.version)
+    + item('Tracker', JSON.stringify(prev ? a.tracker : rec?.tracker || null)) + item('Frame rate', fin(prev ? a.fps : rec?.fps) ? (prev ? a.fps : rec.fps).toFixed(1) + ' fps' : null)
+    + item('Tracking profile', tp ? `${tp.target || tp.exercise || ''} · measured ${tp.measured || cmp.measured || ''}${tp.version ? ' · v' + tp.version : ''}` : null)
+    + item('Flags', ((prev ? a.flags : rec?.quality?.flags) || []).join(', ') || null) + item('Movements not counted', un || null)
+    + item('Comparable', cmp.ok ? `yes, both measure the ${cmp.measured}` : cmp.why) + item('Pulley', 'stored only; no velocity is converted for it')
+    + item('Set record', R.recordId) + item('Video', R.raw?.clipKey || prev?.clipKey || null) + item('Calibration set', R.editId);
+}
+
+// ── Video: the set as recorded, seekable by rep, with slow motion and the tracked trace ──
+const SPEEDS = [1, 0.5, 0.25];
+function setSpeed(v) { $('rv-video').playbackRate = +v; chips($('speed'), SPEEDS.map((s) => ({ id: String(s), label: s + '×' })), String(v), setSpeed); }
+setSpeed(1);
+async function loadVideo() {
+  const v = $('rv-video'), key = R.raw?.clipKey || R.previous?.clipKey || null;
+  let blob = key ? await getClipBlob(key) : null;
+  if (!blob && R.recordId) { const c = await clipForRecord(R.recordId); if (c) blob = await getClipBlob(c.key); }
+  if (v.src) URL.revokeObjectURL(v.src);
+  if (blob) { v.src = URL.createObjectURL(blob); v.hidden = false; $('vid-msg').hidden = true; }
+  else { v.removeAttribute('src'); v.hidden = true; $('vid-msg').hidden = false; $('vid-msg').textContent = key ? 'This set’s video has been sent to the computer (Send to computer deletes it from the phone). Replay it there.' : 'No video was kept for this set.'; }
+}
+function seekTo(t) { const v = $('rv-video'); if (!v.src) return; v.pause(); v.currentTime = Math.max(0, t - 0.3); v.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+$('overlay').onchange = () => { $('trace').hidden = !$('overlay').checked; drawTrace(); };
+let traceCache = null;
+function traceNow() {
+  const rec = R?.record, enc = rec?.observations?.heights;
+  if (!enc) return null;
+  if (traceCache?.enc !== enc) traceCache = { enc, pts: decodeTrace(enc) };
+  return traceCache.pts;
+}
+function drawTrace() {
+  const cv = $('trace'); if (cv.hidden || !R) return;
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  const pts = traceNow(), v = $('rv-video'), t0 = R.raw?.clipT0 ?? R.previous?.clipT0 ?? 0;
+  if (!pts?.length) { c.fillStyle = '#8E8E93'; c.font = '13px -apple-system,sans-serif'; c.fillText('No tracking trace kept for this set', 12, h / 2); return; }
+  const ts = pts.map((p) => p.t - t0), ys = pts.filter((p) => fin(p.y)).map((p) => p.y);
+  const tMax = Math.max(fin(v.duration) ? v.duration : 0, ts[ts.length - 1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const X = (t) => (t / (tMax || 1)) * w, Y = (y) => h - 10 - ((y - y0) / ((y1 - y0) || 1)) * (h - 20);
+  for (const r of rowsNow()) {
+    if (r.kind !== 'detected') continue;
+    const d = R.detected.find((x) => x.idx === r.detIdx); if (!fin(d?.tStart)) continue;
+    c.fillStyle = r.isFalse ? 'rgba(196,39,29,.16)' : 'rgba(36,138,61,.14)';
+    c.fillRect(X(d.tStart - t0), 0, Math.max(2, X(d.tEnd - t0) - X(d.tStart - t0)), h);
+  }
+  c.strokeStyle = '#1C1C1E'; c.lineWidth = 1.5; c.beginPath(); let on = false;
+  pts.forEach((p, i) => { if (!fin(p.y)) { on = false; return; } const x = X(ts[i]), y = Y(p.y); if (on) c.lineTo(x, y); else c.moveTo(x, y); on = true; });
+  c.stroke();
+  c.strokeStyle = '#C4271D'; c.lineWidth = 2; c.beginPath(); c.moveTo(X(v.currentTime || 0), 0); c.lineTo(X(v.currentTime || 0), h); c.stroke();
+}
+let traceRaf = 0;
+$('rv-video').addEventListener('play', () => { const tick = () => { drawTrace(); if (!$('rv-video').paused) traceRaf = requestAnimationFrame(tick); }; cancelAnimationFrame(traceRaf); tick(); });
+$('rv-video').addEventListener('seeked', drawTrace);
+$('rv-video').addEventListener('loadedmetadata', drawTrace);
+$('trace').addEventListener('click', (e) => { const v = $('rv-video'), cv = $('trace'); if (!v.src || !fin(v.duration)) return; const pts = traceNow(); const t0 = R.raw?.clipT0 ?? 0; const tMax = Math.max(v.duration, pts?.length ? pts[pts.length - 1].t - t0 : 0); v.currentTime = (e.offsetX / cv.clientWidth) * tMax; });
+
+// ── Saving ──
+function save() {
+  const ex = vbtExercise(R.setup.exerciseId);
+  const set = buildCalibrationSet({ id: R.editId, previous: R.previous, setup: R.setup, ex, record: R.record, raw: R.raw || {}, detected: R.detected, uncounted: R.uncounted, annotations: R.annotations });
+  if (!saveCalibrationSet(store, set)) { $('rv-msg').className = 'msg err'; $('rv-msg').textContent = 'Phone storage is full: this set is still kept as a draft. Send to computer, then save again.'; return null; }
+  saveSetup(store, { ...R.setup, notes: '' });
+  try { store.removeItem(DRAFT_KEY); } catch {}
+  return set;
+}
+$('save').onclick = () => {
+  const set = save(); if (!set) return;
+  R = null; history.replaceState(null, '', 'calibrate.html');
+  $('v-review').hidden = true; $('v-setup').hidden = false; $('up-card').hidden = true; upload = null;
+  pickExercise(set.exerciseId); renderHistory();
+  setupMsg(`Saved ${set.code || 'the set'}: ${set.summary.matched} matched reps${set.summary.maeMs != null ? `, MAE ${set.summary.maeMs.toFixed(3)} m/s` : ''}.`, 'ok');
+};
+$('save-next').onclick = () => {
+  const set = save(); if (!set) return;
+  const s = loadSetup(store, set.exerciseId) || {};
+  setup = { exerciseId: set.exerciseId, weightKg: s.weightKg ?? set.weightKg, pulley: set.pulley, attachment: set.attachment, notes: '' };
+  goCamera(nextCode(store));
+};
+
+// ── History ──
+function renderHistory() {
+  const all = listCalibrationSets(store).slice().sort((a, b) => b.createdAt - a.createdAt);
+  $('hist').innerHTML = all.length ? all.slice(0, 50).map((s) => {
+    const d = new Date(s.createdAt), when = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const sm = s.summary || {};
+    return `<div class="hrow"><div><b>${esc(s.exercise || s.exerciseId)} · ${esc(s.weightKg ?? '—')} kg</b><small>${esc(when)} · ${esc(s.code || '')} · ${sm.matched ?? 0}/${sm.actual ?? 0} matched${sm.maeMs != null ? ` · MAE ${sm.maeMs.toFixed(3)}` : ''}${sm.falseReps ? ` · ${sm.falseReps} false` : ''}${sm.missedReps ? ` · ${sm.missedReps} missed` : ''}${s.revision > 1 ? ` · rev ${s.revision}` : ''}</small></div><a class="btn sm" href="calibrate.html?edit=${encodeURIComponent(s.id)}">Edit</a></div>`;
+  }).join('') : '<p class="hint" style="margin:0">No sets saved yet.</p>';
+}
+$('send').onclick = async () => {
+  const m = $('send-msg'); m.className = 'msg'; m.textContent = 'Looking for the computer…';
+  const key = await devKey(store);
+  if (!key) { m.className = 'msg err'; m.textContent = 'The computer isn’t reachable. Open this page from the dev server on the home Wi-Fi. Saved sets still sync with your account.'; return; }
+  $('send').disabled = true;
+  try { const r = await syncAll(key, { onProgress: (t) => { m.textContent = t; }, store }); m.className = r.problems.length || r.failed ? 'msg err' : 'msg ok'; m.textContent = syncText(r); }
+  catch (e) { m.className = 'msg err'; m.textContent = 'Sending failed: ' + (e?.message || e); }
+  finally { $('send').disabled = false; }
+};
+
+// ── Start ──
+fillExercises();
+pickExercise(lastExerciseId(store));
+renderHistory();
+const q = new URLSearchParams(location.search);
+if (q.get('record') || q.get('edit')) openReview({ recordId: q.get('record'), editId: q.get('edit') });
+else {
+  const d = readJson(DRAFT_KEY);
+  if (d?.recordId) {
+    $('resume').hidden = false;
+    $('resume-t').textContent = `A set${d.code ? ' (' + d.code + ')' : ''} wasn’t saved yet.`;
+    $('resume-go').onclick = () => openReview({ recordId: d.recordId, editId: d.editId || null }).then((ok) => { if (ok) history.replaceState(null, '', d.editId ? `calibrate.html?edit=${encodeURIComponent(d.editId)}` : `calibrate.html?record=${encodeURIComponent(d.recordId)}`); });
+    $('resume-drop').onclick = () => { try { store.removeItem(DRAFT_KEY); } catch {} $('resume').hidden = true; };
+  }
+}
+window.__calib = { get state() { return R; }, rowsNow: () => (R ? rowsNow() : []) };
+</script>
+</body>
+</html>

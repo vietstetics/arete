@@ -5,7 +5,7 @@
  *  - Never touches /api/ or cross-origin requests (Open Food Facts, fonts…)
  *  Bump VERSION to invalidate old caches on deploy.
  * ==========================================================================*/
-const VERSION = 'arete-v86';
+const VERSION = 'arete-v87';
 
 const CORE = [
   'index.html', 'workouts.html', 'nutrition.html', 'recovery.html',
@@ -42,10 +42,10 @@ const CORE = [
   'features/machines/ui/machineUI.js',
   'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png',
-  'velocity.html', 'curl-lab.html', 'velocity-lab.html', 'isometric.html', 'vbt-dashboard.html', 'machine-cam.html', 'body-sandbox.html',
+  'velocity.html', 'curl-lab.html', 'velocity-lab.html', 'isometric.html', 'vbt-dashboard.html', 'machine-cam.html', 'calibrate.html', 'body-sandbox.html',
   'features/velocity/services/vision/patchTracker.js', 'features/velocity/services/machineSet.js',
   'features/velocity/data/vbtExercises.js', 'features/velocity/services/vbtProgress.js',
-  'features/velocity/services/vbtJoin.js', 'features/velocity/services/bodyMotion.js', 'features/velocity/data/vbtMachines.js', 'features/velocity/services/clipVault.js', 'features/velocity/services/vbtSync.js',
+  'features/velocity/services/vbtJoin.js', 'features/velocity/services/bodyMotion.js', 'features/velocity/data/vbtMachines.js', 'features/velocity/services/clipVault.js', 'features/velocity/services/vbtSync.js', 'features/velocity/services/calibration.js', 'features/velocity/services/calibrationRaw.js',
   'features/standard/services/repEngine.js', 'features/standard/services/velocity.js',
   'features/standard/services/liftFeatures.js', 'features/standard/services/liftTrackers.js', 'features/standard/services/liftDemo.js',
   'features/standard/services/liftSession.js',

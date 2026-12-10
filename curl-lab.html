@@ -452,7 +452,8 @@ import { compareSet } from './features/velocity/services/compare.js';
 import { VBT_EXERCISES, vbtExercisesForCamera, vbtExercise } from './features/velocity/data/vbtExercises.js';
 import { VALIDATION_KEY, listSessions, sessionFromSet, oursFromRecord, vbtProgress, parseVitruve } from './features/velocity/services/vbtProgress.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
-import { putClip, setClipCode } from './features/velocity/services/clipVault.js';
+import { putClip, setClipCode, getClipBlob, linkClip } from './features/velocity/services/clipVault.js';
+import { putRaw } from './features/velocity/services/calibrationRaw.js';
 import { listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
 import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarget, setChainTargetWeight, canonicalExerciseId, gatherPredictionHistory } from './features/velocity/services/workout.js';
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
@@ -843,6 +844,10 @@ const CALIB_HEIGHT_SECS = 0.3;
 const $ = (id) => document.getElementById(id);
 const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 const demo = new URLSearchParams(location.search).has('demo');
+// Calibration mode (calibrate.html): the set goes back to the calibration page when it ends, with its code,
+// the Vitruve exercise it was recorded for, and (for an uploaded video) the clip key in the phone's video store.
+const CALIB_Q = new URLSearchParams(location.search), CALIB = CALIB_Q.get('calib') === '1' && !demo;
+const CALIB_CLIP = CALIB_Q.get('clip') || null, CALIB_CODE = CALIB_Q.get('code') || null, CALIB_EX = CALIB_Q.get('vbt') || null;
 if (demo) document.body.classList.add('demo');
 const armVisibility = (p, s) => ARMS[s].reduce((t, i) => t + (p[i].visibility ?? 0), 0) / 3;
 
@@ -2106,6 +2111,27 @@ function endSet() {
   if (EX.pullup) sfx('end');
   $('legend').hidden = true; // the verdict takes that corner
   renderSummary(); show('done'); setStatus('Set complete', 'good');
+  if (CALIB) calibReturn();
+}
+// Calibration: keep this set (even with no counted reps), its video and its full trace, then go back to the
+// calibration page. A live video starts at recT0 on the rep clock; a file's rep times are its own video times.
+async function calibReturn() {
+  setStatus('Saving for calibration…');
+  let record = null;
+  try { record = currentLiveRecord(); record.code = CALIB_CODE; if (CALIB_EX) record.vbtExerciseId = CALIB_EX; saveSetRecord(localStorage, record); }
+  catch (e) { if (!record) { setStatus('This set couldn’t be saved: ' + (e?.message || e), 'warn'); return; } }
+  const ex = vbtExercise(CALIB_EX);
+  let clipKey = CALIB_CLIP;
+  try {
+    if (source === 'camera') {
+      for (let i = 0; i < 80 && !recBlob; i++) await new Promise((r) => setTimeout(r, 100));
+      clipKey = recBlob ? (await putClip({ code: CALIB_CODE, exerciseId: CALIB_EX, exercise: ex ? ex.name : CALIB_EX, at: Date.now(), recordId: record.id, source: 'plate' }, recBlob))?.key || null : null;
+    } else if (clipKey) await linkClip(clipKey, { recordId: record.id, code: CALIB_CODE });
+  } catch {}
+  try {
+    await putRaw({ id: record.id, record, clipKey, clipT0: source === 'camera' ? recT0 : 0, page: 'plate', exerciseId: CALIB_EX, code: CALIB_CODE, source, at: Date.now() });
+    location.replace(`calibrate.html?record=${encodeURIComponent(record.id)}`);
+  } catch (e) { setStatus('Couldn’t keep this set for calibration: ' + (e?.message || e), 'warn'); }
 }
 
 // ── Chain mode: save the set, rest on camera, pick up the next set by itself ──
@@ -2463,7 +2489,7 @@ const VBT_LAST = 'arete.vbt.exercise';
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function vbtPrepare() {
   const box = $('vbt-check');
-  if (!SPEED || demo) { box.hidden = true; return; }
+  if (!SPEED || demo || CALIB) { box.hidden = true; return; }
   box.hidden = false;
   const mine = vbtExercisesForCamera(EXK), rest = VBT_EXERCISES.filter((x) => x.how !== 'none' && !mine.includes(x));
   let last = ''; try { last = localStorage.getItem(VBT_LAST) || ''; } catch {}
@@ -2803,6 +2829,15 @@ $('start-btn').onclick = () => {
 };
 $('file-btn').onclick = () => { if (plateSizeMissing()) return; audioInit(); $('file').click(); };
 $('file').onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) startFile(f); };
+if (CALIB) {
+  const back = document.querySelector('a.ibtn[href="workouts.html"]');
+  if (back) { back.href = 'calibrate.html'; back.setAttribute('aria-label', 'Back to calibration'); }
+  // An uploaded video handed over by the calibration page is analysed straight away.
+  if (CALIB_CLIP) getClipBlob(CALIB_CLIP).then((b) => {
+    if (!b) { setStatus('That video is no longer on this phone. Go back and upload it again.', 'warn'); return; }
+    if (!plateSizeMissing()) startFile(b);
+  });
+}
 $('end-btn').onclick = () => {
   if (!chainCtx) return endSet();
   if (!counter?.reps.length) { setStatus('No reps in this set yet', 'warn'); return; }

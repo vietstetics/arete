@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  detectedFromRecord, buildRows, fillInOrder, parseReadings, summary, comparability, emptyAnnotations,
+  buildCalibrationSet, saveCalibrationSet, listCalibrationSets, nextCode, saveSetup, loadSetup, lastExerciseId, CALIBRATION_KEY,
+} from '../services/calibration.js';
+import { VALIDATION_KEY } from '../services/vbtProgress.js';
+import { vbtExercise } from '../data/vbtExercises.js';
+
+const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+const record = (mcvs, extra = {}) => ({
+  id: 'rec-1', units: 'm/s', measurementVersion: 'own-concentric-v2', version: 2, tracker: { source: 'machine' }, fps: 30, code: 'CAL-1211-1',
+  reps: mcvs.map((m, i) => ({ n: i + 1, result: m == null ? 'unclear' : 'counted', velocity: m == null ? 'none' : 'ok', tStart: 10 + i * 3, tEnd: 11 + i * 3, mcv: m, why: m == null ? 'too short' : '' })),
+  ...extra,
+});
+const stack = vbtExercise('lat-pulldown'), squat = vbtExercise('bb-back-squat');
+
+test('detected reps are a frozen copy of what ARETE counted, timed in video seconds', () => {
+  const { detected, uncounted } = detectedFromRecord(record([0.6, null, 0.5]), { clipT0: 9.5 });
+  assert.deepEqual(detected.map((d) => [d.idx, d.n, d.mcv, d.videoT]), [[0, 1, 0.6, 0.5], [1, 3, 0.5, 6.5]]);
+  assert.equal(uncounted.length, 1); assert.equal(uncounted[0].why, 'too short');
+  // Speed that isn't in m/s is never shown as m/s.
+  assert.equal(detectedFromRecord(record([0.6], { units: 'relative' })).detected[0].mcv, null);
+});
+
+test('difference is ARETE minus Vitruve and error % is against the Vitruve; missing and zero readings are handled', () => {
+  const { detected } = detectedFromRecord(record([0.6, 0.5, 0.4, 0.3]));
+  const ann = { vitruve: { 0: '0.5', 1: '', 2: '0' }, falseReps: {}, missed: [] };
+  const rows = buildRows(detected, ann);
+  assert.equal(rows[0].diff, 0.1); assert.equal(rows[0].errPct, 20); assert.equal(rows[0].status, 'valid');
+  assert.equal(rows[1].status, 'needs-vitruve'); assert.equal(rows[1].diff, null);
+  assert.equal(rows[2].status, 'bad-reference'); assert.equal(rows[2].errPct, null);
+  assert.equal(rows[3].status, 'needs-vitruve');
+});
+
+test('a false rep keeps its time and speed, drops out of the numbering and the metrics, and can be undone', () => {
+  const { detected } = detectedFromRecord(record([0.6, 0.9, 0.5]));
+  const ann = { vitruve: { 0: 0.58, 1: 0.2, 2: 0.52 }, falseReps: { 1: { reason: 'jitter' } }, missed: [] };
+  const rows = buildRows(detected, ann);
+  assert.equal(rows[1].isFalse, true); assert.equal(rows[1].arete, 0.9); assert.equal(rows[1].videoT, 13); assert.equal(rows[1].actualN, null);
+  assert.deepEqual(rows.map((r) => r.actualN), [1, null, 2]);
+  const s = summary(rows);
+  assert.equal(s.falseReps, 1); assert.equal(s.matched, 2); assert.equal(s.precision, 0.667); assert.equal(s.recall, 1);
+  assert.equal(s.maeMs, 0.02);
+  delete ann.falseReps[1];
+  assert.equal(summary(buildRows(detected, ann)).matched, 3);
+});
+
+test('a missed rep is a false negative with no ARETE speed, and later readings stay on their reps', () => {
+  const { detected } = detectedFromRecord(record([0.6, 0.5]));
+  let ann = emptyAnnotations();
+  ann.missed.push({ id: 'm1', afterDetected: 1, vitruve: 0.55, videoT: 12.2 });
+  let rows = buildRows(detected, ann);
+  assert.deepEqual(rows.map((r) => [r.kind, r.actualN]), [['detected', 1], ['missed', 2], ['detected', 3]]);
+  assert.equal(rows[1].arete, null); assert.equal(rows[1].status, 'missed');
+  // Readings in the Vitruve's order: 1st → detected 0, 2nd → the missed rep, 3rd → detected 1.
+  ann = fillInOrder(rows, [0.61, 0.56, 0.49], ann);
+  rows = buildRows(detected, ann);
+  assert.deepEqual(rows.map((r) => r.vitruve), [0.61, 0.56, 0.49]);
+  const s = summary(rows);
+  assert.equal(s.actual, 3); assert.equal(s.missedReps, 1); assert.equal(s.recall, 0.667); assert.equal(s.precision, 1); assert.equal(s.matched, 2);
+  // Flagging a rep afterwards never moves a typed reading to another rep.
+  ann.falseReps[0] = { reason: null };
+  rows = buildRows(detected, ann);
+  assert.equal(rows[2].vitruve, 0.49); assert.equal(rows[1].vitruve, 0.56);
+});
+
+test('fillInOrder skips false reps', () => {
+  const { detected } = detectedFromRecord(record([0.6, 0.9, 0.5]));
+  const ann = { vitruve: {}, falseReps: { 1: { reason: null } }, missed: [] };
+  const next = fillInOrder(buildRows(detected, ann), [0.58, 0.51], ann);
+  assert.deepEqual(next.vitruve, { 0: 0.58, 2: 0.51 });
+  assert.equal(ann.vitruve[0], undefined, 'the input is not mutated');
+});
+
+test('summary: MAE, MAPE, RMSE and signed bias from valid reps only', () => {
+  const { detected } = detectedFromRecord(record([0.6, 0.4, 0.5]));
+  const s = summary(buildRows(detected, { vitruve: { 0: 0.5, 1: 0.5, 2: '' }, falseReps: {}, missed: [] }));
+  assert.equal(s.matched, 2); assert.equal(s.maeMs, 0.1); assert.equal(s.biasMs, 0); assert.equal(s.rmseMs, 0.1); assert.equal(s.mapePct, 20);
+  const none = summary([]);
+  assert.equal(none.maeMs, null); assert.equal(none.precision, null); assert.equal(none.recall, null);
+});
+
+test('parseReadings accepts lines, commas, spaces and decimal commas', () => {
+  assert.deepEqual(parseReadings('0.62\n0,58  0.55;0.5'), [0.62, 0.58, 0.55, 0.5]);
+  assert.deepEqual(parseReadings(''), []);
+});
+
+test('comparability: the pulley never converts anything; the plate page needs the Vitruve on the bar', () => {
+  assert.equal(comparability(stack, { attachment: 'stack', pulley: '2:1' }).ok, true);
+  assert.equal(comparability(stack, { attachment: 'handle', pulley: '4:1' }).ok, true);
+  assert.equal(comparability(squat, { attachment: 'bar' }).ok, true);
+  const off = comparability(squat, { attachment: 'belt' });
+  assert.equal(off.ok, false); assert.match(off.why, /No conversion/);
+  const { detected } = detectedFromRecord(record([0.6]));
+  assert.equal(buildRows(detected, { vitruve: { 0: 0.5 }, falseReps: {}, missed: [] }, { comparable: false })[0].status, 'not-comparable');
+});
+
+test('a saved set carries everything needed later, and its valid pairs reach Speed accuracy once', () => {
+  const store = mem(), rec = record([0.6, 0.9, 0.5]);
+  const { detected, uncounted } = detectedFromRecord(rec, { clipT0: 0 });
+  const ann = { vitruve: { 0: 0.58, 2: 0.52 }, falseReps: { 1: { reason: 'jitter' } }, missed: [{ id: 'm1', afterDetected: 3, vitruve: 0.45, videoT: 20 }] };
+  const setup = { exerciseId: stack.id, weightKg: 50, pulley: '2:1', attachment: 'stack', notes: 'new cable' };
+  const set = buildCalibrationSet({ setup, ex: stack, record: rec, raw: { id: rec.id, clipKey: 'CAL-1211-1-1', clipT0: 0, page: 'machine', source: 'file' }, detected, uncounted, annotations: ann, now: 1000 });
+  for (const k of ['exerciseId', 'weightKg', 'pulley', 'attachment', 'notes', 'code', 'recordId', 'clipKey', 'algorithm', 'detected', 'annotations', 'rows', 'summary']) assert.ok(set[k] != null, k);
+  assert.equal(set.pulley, '2:1'); assert.equal(set.algorithm.measurementVersion, 'own-concentric-v2');
+  assert.equal(set.summary.actual, 3); assert.equal(set.summary.falseReps, 1); assert.equal(set.summary.missedReps, 1);
+  assert.ok(saveCalibrationSet(store, set));
+  assert.equal(listCalibrationSets(store).length, 1);
+  let sessions = JSON.parse(store.getItem(VALIDATION_KEY));
+  assert.equal(sessions.length, 1); assert.deepEqual(sessions[0].reps, [{ oursMv: 0.6, refMv: 0.58 }, { oursMv: 0.5, refMv: 0.52 }]);
+
+  // Editing: the original ARETE output stays exactly as first saved, the revision counts up, nothing duplicates.
+  const ann2 = { ...ann, falseReps: {} };
+  const edited = buildCalibrationSet({ previous: set, setup: { ...setup, weightKg: 55 }, ex: stack, record: null, raw: {}, detected: [], uncounted: [], annotations: ann2, now: 2000 });
+  assert.equal(edited.id, set.id); assert.equal(edited.revision, 2); assert.equal(edited.createdAt, 1000);
+  assert.deepEqual(edited.detected, set.detected); assert.deepEqual(edited.algorithm, set.algorithm); assert.equal(edited.clipKey, set.clipKey); assert.equal(edited.recordId, set.recordId);
+  assert.equal(edited.weightKg, 55);
+  saveCalibrationSet(store, edited);
+  assert.equal(listCalibrationSets(store).length, 1);
+  sessions = JSON.parse(store.getItem(VALIDATION_KEY));
+  assert.equal(sessions.length, 1); assert.equal(sessions[0].reps.length, 2, 'rep 2 has no Vitruve reading so it is not a pair');
+  assert.ok(store.getItem(CALIBRATION_KEY).startsWith('['));
+});
+
+test('setup is remembered per exercise; codes count up through the day', () => {
+  const store = mem();
+  saveSetup(store, { exerciseId: 'lat-pulldown', weightKg: 50, pulley: '2:1', attachment: 'handle', notes: 'x' });
+  assert.deepEqual(loadSetup(store, 'lat-pulldown'), { weightKg: 50, pulley: '2:1', attachment: 'handle', notes: 'x' });
+  assert.equal(lastExerciseId(store), 'lat-pulldown');
+  const day = new Date(2026, 11, 11, 10).getTime();
+  assert.equal(nextCode(store, day), 'CAL-1211-1'); assert.equal(nextCode(store, day), 'CAL-1211-2');
+  assert.equal(nextCode(store, new Date(2026, 11, 12, 10).getTime()), 'CAL-1212-1');
+});

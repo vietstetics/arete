@@ -232,8 +232,26 @@ async function api(req, res, url) {
     if (!Array.isArray(body.records)) return send(res, 400, { error: 'Expected records' });
     const dir = join(videosDir, 'vbt'); await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'arete-records.json'), JSON.stringify(body));
-    console.log(`  vbt records saved: ${body.records.length}`);
+    console.log(`  vbt records saved: ${body.records.length}${Array.isArray(body.calibrationSets) ? `, ${body.calibrationSets.length} calibration sets` : ''}`);
     return send(res, 200, { ok: true, records: body.records.length });
+  }
+
+  // Calibration sets' raw side (calibrate.html): each set record with its trace and taps, one file per set in
+  // test-videos/vbt/calibration/. A file already received is never overwritten (the phone never edits them).
+  if (route === 'calibration-raw' && req.method === 'POST') {
+    const body = await readJson(req, 30_000_000);
+    if (!Array.isArray(body.entries)) return send(res, 400, { error: 'Expected entries' });
+    const dir = join(videosDir, 'vbt', 'calibration'); await mkdir(dir, { recursive: true });
+    let added = 0;
+    for (const e of body.entries) {
+      const id = String(e?.id || '').replace(/[^A-Za-z0-9._-]/g, '');
+      if (!id) continue;
+      const file = join(dir, `${id}.json`);
+      if (await stat(file).catch(() => null)) continue;
+      await writeFile(file, JSON.stringify(e)); added++;
+    }
+    console.log(`  calibration traces: ${added} new of ${body.entries.length}`);
+    return send(res, 200, { ok: true, added });
   }
 
   // Body sandbox (body-sandbox.html "Send to Claude"): every try's numbers and pose points, and the
