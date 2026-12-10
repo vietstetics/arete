@@ -91,7 +91,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
   <div class="sheet" id="sheet">
     <section id="setup">
       <div class="h">Machine speed</div>
-      <p class="hint">Speed of the weight stack, sled or plate the Vitruve is clipped to, without a sticker. You tap what moves; the camera follows it.</p>
+      <p class="hint" id="setup-hint">Speed of the weight stack, sled or plate the Vitruve is clipped to, without a sticker. You tap what moves; the camera follows it.</p>
       <p class="lbl">Exercise</p>
       <select id="ex" aria-label="Exercise"></select>
       <p class="lbl">Video code (from the tracker)</p>
@@ -99,7 +99,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
       <p class="hint">The code the tracker gave this video. It links this set, the clip and the Vitruve’s numbers.</p>
       <div class="guide"><ol>
         <li><span class="mk">1</span><span><b>Phone propped, side-on</b>Facing the stack’s side (or the sled’s rail), 1.5–3 m away, the whole travel in view</span></li>
-        <li><span class="mk">2</span><span><b>Tap what moves</b>The top plate of the stack, the sled, the plate horn or the belt buckle</span></li>
+        <li id="g-what"><span class="mk">2</span><span><b>Tap what moves</b>The top plate of the stack, the sled, the plate horn or the belt buckle</span></li>
         <li><span class="mk">3</span><span><b>Tap a point a measured distance away</b>Along the line it moves on, e.g. the bottom of the stack. Measure that distance once with a tape</span></li>
       </ol></div>
       <button class="link" id="demo" type="button">No machine to hand? Try the demo</button>
@@ -191,7 +191,11 @@ if (CALIB) {
   $('code').value = params.get('code') || ''; $('code').readOnly = true;
   const back = $('back'); back.href = 'calibrate.html'; back.setAttribute('aria-label', 'Back to calibration');
   $('title').textContent = 'Calibration set';
-  $('calib-hint').textContent = 'Tap the part the Vitruve is clipped to, then a point a measured distance away along its line. Press and drag: a magnifier shows exactly where you are.';
+  $('calib-h').textContent = 'Tap the Vitruve’s clip point';
+  $('calib-hint').textContent = 'Press and drag: a magnifier shows exactly where you are.';
+  // What moves was already chosen on the calibration page: the setup screen doesn't ask again.
+  $('g-what').hidden = true; const next = $('g-what').nextElementSibling?.querySelector('.mk'); if (next) next.textContent = '2';
+  $('setup-hint').textContent = 'Recording a calibration set. The camera follows the part the Vitruve is clipped to.';
 }
 
 let source = 'camera', stream = null, wakeLock = null, rvfc = 0, raf = 0, demoRaf = 0, starting = false;
@@ -232,6 +236,15 @@ function freeze() {
   calibText(); drawCalib();
 }
 function calibText(loupe) {
+  // Calibration mode: what moves was already chosen on the calibration page (where the Vitruve is clipped).
+  if (CALIB) {
+    $('calib-h').textContent = taps.length === 0 ? 'Tap the Vitruve’s clip point' : taps.length === 1 ? 'Tap a point a measured distance away' : 'Check the distance, then start';
+    $('calib-hint').textContent = taps.length === 0 ? 'Press and drag: a magnifier shows exactly where you are.'
+      : taps.length === 1 ? 'Along the line it moves on, e.g. the bottom of the stack or a mark on the rail. The further away, the more exact.' : 'Lifting direction and distance are remembered for this exercise.';
+    $('go').disabled = !(taps.length === 2 && Number(String($('dist').value).replace(',', '.')) > 5);
+    setStatus(taps.length < 2 ? (taps.length ? 'Now point 2' : 'Point 1: the Vitruve’s clip point') : '');
+    return;
+  }
   $('calib-h').textContent = taps.length === 0 ? 'Tap what moves' : taps.length === 1 ? 'Tap a point a measured distance away' : 'Check the distance, then start';
   $('calib-hint').textContent = taps.length === 0 ? 'The top plate of the stack, the sled, the plate horn or the belt buckle. Press and drag: a magnifier shows exactly where you are.'
     : taps.length === 1 ? 'Along the line it moves on, e.g. the bottom of the stack or a mark on the rail. The further away, the more exact.' : 'Lifting direction and distance are remembered for this exercise.';
