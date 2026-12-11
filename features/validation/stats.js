@@ -130,3 +130,35 @@ export function judgeTargets(summary, targets, minPairs = MIN_PAIRS_FOR_VERDICT)
     met: !ok || !fin(value) ? null : pass(value, targets[key]),
   }));
 }
+
+/**
+ * ICC(2,1): two-way random effects, absolute agreement, single measurement (Shrout & Fleiss 1979), for
+ * repeated trials of the same reps or the same lifters. rows: [[trial1, trial2, …], …] (one row per subject,
+ * every row the same length, k ≥ 2). ci: 95% percentile bootstrap over subjects (seeded, so it repeats).
+ */
+export function icc21(rows, { boot = 2000, seed = 1 } = {}) {
+  const ok = rows.filter((r) => r.length >= 2 && r.every(fin));
+  const k = ok[0]?.length, n = ok.length;
+  if (!n || n < 3 || ok.some((r) => r.length !== k)) return { n, k: k || 0, icc: NaN, ci: [NaN, NaN] };
+  const est = (rs) => {
+    const N = rs.length, all = rs.flat(), g = mean(all);
+    const rowM = rs.map(mean), colM = Array.from({ length: k }, (_, j) => mean(rs.map((r) => r[j])));
+    const ssR = k * rowM.reduce((a, m) => a + (m - g) ** 2, 0), ssC = N * colM.reduce((a, m) => a + (m - g) ** 2, 0);
+    const ssE = all.reduce((a, x) => a + (x - g) ** 2, 0) - ssR - ssC;
+    const msR = ssR / (N - 1), msC = ssC / (k - 1), msE = ssE / ((N - 1) * (k - 1));
+    return (msR - msE) / (msR + (k - 1) * msE + (k * (msC - msE)) / N);
+  };
+  let s = seed >>> 0; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
+  const bs = [];
+  for (let b = 0; b < boot; b++) { const v = est(Array.from({ length: n }, () => ok[Math.floor(rnd() * n)])); if (fin(v)) bs.push(v); }
+  bs.sort((a, b) => a - b);
+  return { n, k, icc: est(ok), ci: bs.length ? [bs[Math.floor(0.025 * bs.length)], bs[Math.ceil(0.975 * bs.length) - 1]] : [NaN, NaN] };
+}
+
+/** Typical error (Hopkins): SD of the trial-to-trial differences ÷ √2, for pairs [[trial1, trial2], …]; cv% when means are given. */
+export function typicalError(pairs) {
+  const ps = pairs.filter((p) => fin(p[0]) && fin(p[1]));
+  const te = sd(ps.map((p) => p[1] - p[0])) / Math.SQRT2;
+  const m = ps.length ? mean(ps.map((p) => (p[0] + p[1]) / 2)) : NaN;
+  return { n: ps.length, te, cvPct: m ? (100 * te) / m : NaN };
+}

@@ -206,3 +206,17 @@ test('trace replay re-measures each live rep on the bar trace', () => {
   const out = replayTrace(ys, reps);
   for (const r of out) { const m = r.methods['plate-trace']; assert.ok(Math.abs(m.mcv - 0.5 / 0.8) / (0.5 / 0.8) < 0.12, `mcv ${m.mcv}`); assert.ok(Math.abs(m.rom - 0.5) < 0.02); }
 });
+
+test('ICC(2,1) matches Shrout & Fleiss (1979) Table 2 (0.29), with a bootstrap interval around it; typical error is SD(diff)/√2', async () => {
+  const { icc21, typicalError } = await import('../stats.js');
+  const sf = [[9, 2, 5, 8], [6, 1, 3, 2], [8, 4, 6, 8], [7, 1, 2, 6], [10, 5, 6, 9], [6, 2, 4, 7]];
+  const r = icc21(sf);
+  assert.equal(r.n, 6); assert.equal(r.k, 4);
+  assert.ok(Math.abs(r.icc - 0.29) < 0.005, `icc ${r.icc}`);
+  assert.ok(r.ci[0] <= r.icc && r.icc <= r.ci[1], JSON.stringify(r.ci));
+  assert.deepEqual(icc21(sf), r, 'seeded: the interval repeats');
+  assert.ok(Number.isNaN(icc21([[1, 2], [2, 3]]).icc), 'under 3 subjects: no estimate');
+  const te = typicalError([[0.5, 0.52], [0.6, 0.58], [0.7, 0.71], [0.4, 0.43]]);
+  const d = [0.02, -0.02, 0.01, 0.03], m = d.reduce((a, b) => a + b) / 4, sdd = Math.sqrt(d.reduce((a, x) => a + (x - m) ** 2, 0) / 3);
+  assert.ok(Math.abs(te.te - sdd / Math.SQRT2) < 1e-12);
+});

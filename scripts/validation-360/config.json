@@ -1,0 +1,39 @@
+{
+  "version": "1.0.0",
+  "note": "Predeclared before any result was examined (ARETE_360_Velocity_Validation.md). Engineering targets, not research standards. Change only with a reason recorded in the report, and before looking at new results.",
+  "grid": {
+    "yaws": [0, 45, 90, 135, 180, 225, 270, 315],
+    "boundaryYaws": { "sagittal": [30, 60, 75, 105, 120, 150, 210, 240, 255, 285, 300, 330], "frontal": [15, 30, 60, 120, 150, 165, 195, 210, 240, 300, 330, 345], "vertical": [] },
+    "pitches": [-15, 0, 25],
+    "dists": [1.5, 2.6, 4],
+    "seeds": 3,
+    "depth": 0.4
+  },
+  "secondary": {
+    "note": "Risk-based: run at the 8 main yaws, pitch 0, 2.6 m, with the depth model; not a full factorial.",
+    "conditions": {
+      "landscape": ["--landscape"],
+      "mirror": ["--mirror"],
+      "fps60": ["--fps=60"],
+      "drop10": ["--drop=0.1"],
+      "fps15": ["--fps=15"]
+    }
+  },
+  "quick": { "yaws": [0, 90, 180, 270], "pitches": [0], "dists": [2.6], "seeds": 2, "lifts": ["curl", "pulldown"] },
+  "plate": { "yaws": "grid+boundary", "seeds": 3, "fps": 30 },
+  "criteria": {
+    "identificationShare": 0.99,
+    "unflaggedSwitches": 0,
+    "repPrecision": 0.98,
+    "repRecall": 0.98,
+    "maeMps": 0.05,
+    "absBiasMps": 0.03,
+    "within010Share": 0.95,
+    "availability": 0.95,
+    "typicalErrorMps": 0.05,
+    "relativeFloorMps": 0.2,
+    "minRepsReal": 50,
+    "minPairsPhysical": 50,
+    "repTolSim": 0.3
+  }
+}

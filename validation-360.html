@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#171513">
+<link rel="stylesheet" href="css/touch.css">
+<script src="js/auth.js"></script>
+<script src="js/authguard.js"></script>
+<title>Arete — 360° validation</title>
+<!--
+  Developer view of the 360° validation matrix (scripts/validation-360/run.mjs → docs/validation-360/), served by the
+  dev server (/__dev/validation-360). Every exercise setup's tracker × camera yaw, with the four outcomes kept apart:
+  identification, reps, velocity, repeatability. Engineering instrumentation only, not a product screen.
+-->
+<style>
+:root{--bg:#171513;--card:#211e1b;--raise:#2a2622;--t1:#f2efe9;--t2:#b3ada4;--t3:#7f786f;--bd:rgba(242,239,233,.12);--wash:rgba(242,239,233,.07);--gr:#4fb36c;--re:#ef6a52;--am:#d9a441}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color-scheme:dark}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",sans-serif;color:var(--t1);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button,select{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer}
+[hidden]{display:none!important}
+.wrap{max-width:1400px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 16px) 20px 48px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.top a{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--bd);color:var(--t1)}
+.top h1{font-size:34px;font-weight:800;letter-spacing:-.03em}
+.prov{font-size:12.5px;color:var(--t3);margin-bottom:14px;font-variant-numeric:tabular-nums}
+.warn{background:var(--card);border:1px solid var(--bd);border-left:3px solid var(--am);border-radius:12px;padding:12px 14px;color:var(--t2);font-size:13.5px;margin-bottom:16px}
+.warn b{color:var(--t1)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:14px}
+.bar label{font-size:13px;color:var(--t2);display:flex;gap:6px;align-items:center}
+select{background:var(--raise);border:1px solid var(--bd);border-radius:8px;padding:6px 8px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--t2);margin-bottom:12px}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.q{display:inline-block;width:10px;height:10px;border-radius:2px;border:1.5px solid var(--t2)}
+.q.PASS{background:var(--gr);border-color:var(--gr)}.q.FAIL{background:var(--re);border-color:var(--re)}
+.q.UNSUPPORTED{border-color:var(--t3);background:repeating-linear-gradient(135deg,var(--t3) 0 2px,transparent 2px 4px)}
+.q.NT{border-color:var(--t3)}
+.tbl{overflow-x:auto;border:1px solid var(--bd);border-radius:14px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-top:1px solid var(--bd);text-align:center;white-space:nowrap}
+thead th{border-top:0;font-size:12px;color:var(--t2);font-weight:600;position:sticky;top:0;background:var(--card)}
+td.n{text-align:left;font-weight:600}
+td.n small{display:block;font-weight:400;color:var(--t3);font-size:11.5px;white-space:normal;max-width:280px}
+.cell{display:inline-flex;gap:2px;padding:4px;border-radius:6px}
+.cell:hover,.cell:focus-visible{background:var(--wash);outline:none}
+.cell .q{width:11px;height:11px}
+h2{font-size:19px;font-weight:800;margin:24px 0 10px}
+.drawer{position:fixed;inset:auto 0 0 0;max-height:70vh;overflow:auto;background:var(--raise);border-top:1px solid var(--bd);padding:16px 20px 28px;box-shadow:0 -12px 40px rgba(0,0,0,.4)}
+.drawer h3{font-size:17px;font-weight:800;margin-bottom:4px}
+.drawer .x{position:absolute;right:16px;top:12px;width:32px;height:32px;border-radius:8px;border:1px solid var(--bd)}
+.out{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:12px 0}
+.out div{background:var(--wash);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--t2)}
+.out b{display:block;color:var(--t1)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--wash);padding:2px 6px;border-radius:6px;word-break:break-all}
+.sub{font-size:12.5px;color:var(--t3)}
+.empty{padding:20px;color:var(--t2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a href="vbt-dashboard.html" aria-label="Back to Speed accuracy"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
+    <h1>360° validation</h1>
+  </header>
+  <p class="prov" id="prov">Loading…</p>
+  <p class="warn"><b>Software PASS is not accuracy.</b> Software rows use a made-up lifter and exact plate outlines run through the real tracking code: they show what the logic does from each camera spot. Real-video rows check reps and side only. No exercise has physical velocity validation yet. Each cell reads, in order: identification, reps, velocity, repeatability.</p>
+  <div class="bar">
+    <label>Evidence <select id="f-ev"><option value="software-sim">Software simulation</option><option value="real-video">Real video</option><option value="physical">Physical reference</option></select></label>
+    <label>Condition <select id="f-cond"></select></label>
+    <label>Rows <select id="f-rows"><option value="tracker">By tracker</option><option value="setup">By exercise setup</option></select></label>
+  </div>
+  <div class="legend"><span><i class="q PASS"></i>PASS</span><span><i class="q FAIL"></i>FAIL</span><span><i class="q UNSUPPORTED"></i>UNSUPPORTED (flagged or refused)</span><span><i class="q NT"></i>NOT TESTED</span></div>
+  <div class="tbl" id="grid"></div>
+  <h2>Every setup without camera speed</h2>
+  <div class="tbl" id="nospeed"></div>
+</div>
+<div class="drawer" id="drawer" hidden role="dialog" aria-label="Cell details"><button class="x" id="dx" aria-label="Close">✕</button><div id="dbody"></div></div>
+
+<script type="module">
+import { devKey } from './features/velocity/services/vbtSync.js';
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const K = ['ident', 'reps', 'vel', 'repeat'], KL = { ident: 'Target identification', reps: 'Rep detection', vel: 'Velocity', repeat: 'Repeatability' };
+const cls = (s) => (s === 'NOT TESTED' ? 'NT' : s);
+const fmt = (v, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '–');
+let M = null, CELLS = null;
+
+async function load() {
+  const key = await devKey();
+  const get = async (file) => { const r = await fetch(`/__dev/validation-360${file ? '?file=' + file : ''}`, { headers: key ? { 'X-Dev-Key': key } : {} }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`); return r.json(); };
+  try { M = await get(''); CELLS = await get('cells'); }
+  catch (e) { $('prov').textContent = `Can't load the matrix: ${e.message}. Open this page from the dev link on the home Wi-Fi, after npm run validation:360.`; return; }
+  const P = M.provenance;
+  $('prov').textContent = `Generated ${new Date(P.generatedAt).toLocaleString()} · git ${String(P.git.sha).slice(0, 8)}${P.git.dirty ? ' (uncommitted changes)' : ''} · config v${P.configVersion} (${P.configSha}) · registry ${P.registry} · ${P.secs} s · determinism ${P.deterministic === null ? 'not run' : P.deterministic ? 'identical' : 'DIFFERENT'}${P.quick ? ' · QUICK grid' : ''}`;
+  fillConds(); render(); renderNoSpeed();
+}
+function fillConds() {
+  const ev = $('f-ev').value;
+  const conds = [...new Set(M.rows.filter((r) => r.evidence.startsWith(ev)).map((r) => (r.condition.startsWith('base') ? 'base' : ev === 'software-sim' ? r.condition : 'all')))];
+  $('f-cond').innerHTML = conds.map((c) => `<option value="${esc(c)}">${esc(c === 'base' ? 'Base grid (every pitch and distance)' : c)}</option>`).join('');
+}
+const inCond = (r, cond) => cond === 'all' || (cond === 'base' ? r.condition.startsWith('base') : r.condition === cond);
+function render() {
+  const ev = $('f-ev').value, cond = $('f-cond').value, by = $('f-rows').value;
+  const rows = M.rows.filter((r) => r.evidence.startsWith(ev) && inCond(r, cond));
+  if (!rows.length) { $('grid').innerHTML = '<p class="empty">Nothing recorded for this evidence yet.</p>'; return; }
+  const yaws = [...new Set(rows.map((r) => r.yaw))].sort((a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b))));
+  const keyOf = (r) => (by === 'tracker' ? r.tracker : r.setup);
+  const groups = [...new Set(rows.map(keyOf))].sort();
+  const label = (g) => { if (by === 'setup') { const r = rows.find((x) => x.setup === g); return `${esc(r.exercise)}${r.variant ? ' · ' + esc(r.variant) : ''}<small>${esc(r.tracker)} · ${esc(r.quantity)}</small>`; }
+    const ss = M.setups.filter((s) => s.tracker === g && (s.status === 'speed' || s.status === 'reps-only')); return `${esc(g)}<small>${ss.length} setup${ss.length === 1 ? '' : 's'}: ${esc(ss.slice(0, 4).map((s) => s.name).join(', '))}${ss.length > 4 ? '…' : ''}</small>`; };
+  $('grid').innerHTML = `<table><thead><tr><th style="text-align:left">${by === 'tracker' ? 'Tracker' : 'Setup'}</th>${yaws.map((y) => `<th>${esc(typeof y === 'number' ? y + '°' : y)}</th>`).join('')}</tr></thead><tbody>${groups.map((g) => {
+    const pick = (y) => rows.find((r) => keyOf(r) === g && r.yaw === y);
+    return `<tr><td class="n">${label(g)}</td>${yaws.map((y) => { const r = pick(y); if (!r) return '<td></td>'; const i = M.rows.indexOf(r);
+      return `<td><button class="cell" data-i="${i}" aria-label="${esc(`${keyOf(r)} at ${r.yaw}: ${K.map((k) => KL[k] + ' ' + r[k].status).join(', ')}`)}">${K.map((k) => `<i class="q ${cls(r[k].status)}"></i>`).join('')}</button></td>`; }).join('')}</tr>`;
+  }).join('')}</tbody></table>`;
+}
+function renderNoSpeed() {
+  const list = M.rows.filter((r) => r.yaw === '*');
+  $('nospeed').innerHTML = `<table><thead><tr><th style="text-align:left">Setup</th><th style="text-align:left">Status</th><th style="text-align:left">Why</th></tr></thead><tbody>${list.map((r) => `<tr><td class="n">${esc(r.exercise)}${r.variant ? ' · ' + esc(r.variant) : ''}</td><td style="text-align:left">${esc(r.vel.status)}</td><td style="text-align:left;white-space:normal">${esc(r.vel.reason)}</td></tr>`).join('')}</tbody></table>`;
+}
+function open(i) {
+  const r = M.rows[i]; if (!r) return;
+  const det = r.cellRef ? (() => { const [t, c, y] = r.cellRef.split('/'); return (CELLS[t]?.[c] || []).filter((x) => String(x.yaw) === y); })() : [];
+  $('dbody').innerHTML = `<h3>${esc(r.exercise)}${r.variant ? ' · ' + esc(r.variant) : ''} · ${esc(typeof r.yaw === 'number' ? r.yaw + '°' : r.yaw)}</h3>
+    <p class="sub">${esc(r.evidence)} · ${esc(r.condition)} · tracker ${esc(r.tracker)} · ${esc(r.quantity)} · side: ${esc(r.sideRule)} · n = ${esc(r.n)}</p>
+    <div class="out">${K.map((k) => `<div><b><i class="q ${cls(r[k].status)}"></i> ${KL[k]}: ${esc(r[k].status)}${r[k].of ? ` (${r[k].pass}/${r[k].of} spots)` : ''}</b>${esc(r[k].reason || '')}</div>`).join('')}</div>
+    <div class="out"><div><b>Precision / recall (worst)</b>${fmt(r.precisionMin)} / ${fmt(r.recallMin)}${r.precisionCi ? ` · 95% CI ${esc(r.precisionCi.join('–'))} / ${esc(r.recallCi.join('–'))}` : ''}</div>
+      <div><b>Target seen in rep frames (worst)</b>${r.idShareMin == null ? '–' : Math.round(100 * r.idShareMin) + '%'}</div>
+      <div><b>Velocity MAE / bias (worst)</b>${fmt(r.maeMax)} / ${fmt(r.biasMaxAbs)} m/s${r.loa ? ` · LoA ${esc(r.loa.join(' to '))}` : ''}</div>
+      <div><b>Valid-speed availability (worst)</b>${r.availabilityMin == null ? '–' : Math.round(100 * r.availabilityMin) + '%'}${r.falseValid ? ` · ${r.falseValid} off by >0.10 m/s yet not flagged` : ''}</div>
+      <div><b>Set-to-set SD (worst)</b>${fmt(r.setSdMax)} m/s</div></div>
+    ${det.length ? `<table><thead><tr><th>Pitch</th><th>Distance</th><th>Reps</th><th>Target seen</th><th>MAE</th><th>Bias</th><th>Valid</th><th>Flagged</th><th>View</th><th>Outcomes</th></tr></thead><tbody>${det.map((c) => `<tr><td>${esc(c.pitch)}°</td><td>${esc(c.dist)} m</td><td>${esc(c.matched)}/${esc(c.n)}${c.counted - c.matched ? ` +${c.counted - c.matched}` : ''}</td><td>${c.idShare == null ? '–' : Math.round(100 * c.idShare) + '%'}</td><td>${fmt(c.mae)}</td><td>${fmt(c.bias)}</td><td>${c.availability == null ? '–' : Math.round(100 * c.availability) + '%'}</td><td>${esc(c.flagged ?? (c.gateOk != null ? `gate ok ${c.gateOk}` : '–'))}</td><td>${fmt(c.view, 2)}</td><td>${K.map((k) => `<i class="q ${cls(c[k][0])}" title="${esc(KL[k] + ': ' + c[k][0] + (c[k][1] ? ' — ' + c[k][1] : ''))}"></i>`).join(' ')}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${r.repro ? `<p style="margin-top:12px" class="sub">Reproduce: <code>${esc(r.repro)}</code></p>` : ''}`;
+  $('drawer').hidden = false; $('dx').focus();
+}
+$('grid').addEventListener('click', (e) => { const b = e.target.closest('.cell'); if (b) open(+b.dataset.i); });
+$('dx').onclick = () => { $('drawer').hidden = true; };
+addEventListener('keydown', (e) => { if (e.key === 'Escape') $('drawer').hidden = true; });
+$('f-ev').onchange = () => { fillConds(); render(); };
+$('f-cond').onchange = render; $('f-rows').onchange = render;
+window.__v360 = { get M() { return M; }, open };
+load();
+</script>
+</body>
+</html>

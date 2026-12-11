@@ -15,6 +15,8 @@ const root = at >= 0 ? resolve(args[at + 1]) : resolve(dirname(fileURLToPath(imp
 const want = args.filter((a, i) => a !== '--root' && (at < 0 || i !== at + 1) && !a.startsWith('--'));
 // --scen=a,b: only these scenarios (names as in SCEN).
 const only = (args.find((a) => a.startsWith('--scen=')) || '--scen=').slice(7).split(',').filter(Boolean);
+// --json=<file>: per lift and scenario, for the 360° validation runner (scripts/validation-360/run.mjs).
+const jsonOut = (args.find((a) => a.startsWith('--json=')) || '').slice(7) || null;
 const imp = (p) => import(pathToFileURL(join(root, p)).href);
 const { LIFTS } = await imp('features/standard/services/liftTrackers.js');
 const { demoLiftPose, DEMO_RANGE } = await imp('features/standard/services/liftDemo.js');
@@ -177,7 +179,7 @@ function buildFrames(lift, who, sc, seed) {
   return { frames: out, segs: p.segs };
 }
 
-const total = { done: 0, counted: 0, extra: 0, doubled: 0, short: 0, unclear: 0, part: 0, runs: 0 }; const bad = [], perScen = {};
+const total = { done: 0, counted: 0, extra: 0, doubled: 0, short: 0, unclear: 0, part: 0, runs: 0 }; const bad = [], perScen = {}, perLift = {};
 for (const lift of Object.keys(LIFTS)) {
   if (want.length && !want.some((w) => lift.toLowerCase().includes(w.toLowerCase()))) continue;
   for (const who of WHO[lift] || ['B']) for (const [sn, sc] of Object.entries(SCEN)) {
@@ -219,6 +221,10 @@ for (const lift of Object.keys(LIFTS)) {
       const okRun = fullCounted === fullReps && fullOther === 0 && partCounted === 0 && extra === 0 && doubled === 0;
       const ps = (perScen[sn] ||= { runs: 0, ok: 0, done: 0, counted: 0, extra: 0, doubled: 0, part: 0 });
       ps.runs++; ps.ok += okRun ? 1 : 0; ps.done += fullReps; ps.counted += fullCounted; ps.extra += extra; ps.doubled += doubled; ps.part += partCounted;
+      // One working side (who L): a counted rep put on the other side is the tracker following the wrong limb.
+      const wrongSide = who === 'L' ? res.reps.filter((x) => x.result === 'counted' && x.side === 'R').length : 0;
+      const pl = (perLift[`${lift}|${who}|${sn}`] ||= { lift, who, scenario: sn, runs: 0, ok: 0, done: 0, counted: 0, extra: 0, doubled: 0, part: 0, short: 0, unclear: 0, wrongSide: 0 });
+      pl.runs++; pl.ok += okRun ? 1 : 0; pl.done += fullReps; pl.counted += fullCounted; pl.extra += extra; pl.doubled += doubled; pl.part += partCounted; pl.short += short; pl.unclear += unclear; pl.wrongSide += wrongSide;
       if (!okRun) bad.push(`${lift.padEnd(14)} ${who.padEnd(3)} ${sn.padEnd(14)} seed${seed}: counted ${fullCounted}/${fullReps} (all results: ${counted} counted, ${short} short, ${unclear} unclear), part-reps counted ${partCounted}, extra ${extra}, doubled ${doubled}`);
     }
   }
@@ -227,3 +233,4 @@ for (const b of bad) console.log(b);
 console.log('\nscenario        runs right   finished reps counted   extra doubled part-reps counted');
 for (const [sn, p] of Object.entries(perScen)) console.log(`${sn.padEnd(15)} ${String(p.ok).padStart(4)}/${String(p.runs).padEnd(6)} ${String(p.counted).padStart(10)}/${String(p.done).padEnd(10)} ${String(p.extra).padStart(5)} ${String(p.doubled).padStart(7)} ${String(p.part).padStart(9)}`);
 console.log(`\n${total.runs} runs · finished reps counted ${total.counted}/${total.done} (${(100 * total.counted / total.done).toFixed(1)}%) · extra ${total.extra} · doubled ${total.doubled} · part-reps counted ${total.part} · short ${total.short} · unclear ${total.unclear} · imperfect runs ${bad.length}`);
+if (jsonOut) (await import('node:fs')).writeFileSync(jsonOut, JSON.stringify({ generator: 'stress-reps', args, scenarios: Object.keys(SCEN), rows: Object.values(perLift) }));

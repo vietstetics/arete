@@ -20,7 +20,12 @@ const args = process.argv.slice(2);
 // --poses <dir>: the landmarks of another pose model (scripts/extract-poses.mjs --model lite|heavy writes
 // test-videos/.poses-lite, .poses-heavy); the truth always comes from test-videos/.poses/truth.json.
 const posesAt = args.indexOf('--poses'), dir = posesAt >= 0 ? resolve(args.splice(posesAt, 2)[1]) : truthDir;
-const verbose = args.includes('-v'); const filters = args.filter((a) => a !== '-v');
+const verbose = args.includes('-v'); const filters = args.filter((a) => a !== '-v' && !a.startsWith('--json='));
+// --json=<file>: per clip, for the 360° validation runner (scripts/validation-360/run.mjs). Each clip's camera spot
+// comes from test-videos/.poses/views.json when it has one (nearSide L/R lets the truth's near/far sides be checked).
+const jsonOut = (args.find((a) => a.startsWith('--json=')) || '').slice(7) || null;
+const views = JSON.parse(await readFile(join(truthDir, 'views.json'), 'utf8').catch(() => '{}'));
+const clips = [];
 const truth = JSON.parse(await readFile(join(truthDir, 'truth.json'), 'utf8'));
 const TOL = 1.2; // s: a rep found within this of a real rep's top is that rep
 
@@ -52,8 +57,9 @@ function score(found, reps) {
   pairs.sort((a, b) => a[0] - b[0]);
   const ti = new Set(), fj = new Set();
   const notCounted = [];
-  for (const [, i, j] of pairs) if (!ti.has(i) && !fj.has(j)) { ti.add(i); fj.add(j); if (found[j].result !== 'counted') notCounted.push(reps[i][0]); }
-  return { hit: ti.size, notCounted, missed: reps.filter((_, i) => !ti.has(i)).map(([t]) => t), extra: found.filter((_, j) => !fj.has(j)).map((f) => f.t) };
+  const matched = [];
+  for (const [, i, j] of pairs) if (!ti.has(i) && !fj.has(j)) { ti.add(i); fj.add(j); matched.push([i, j]); if (found[j].result !== 'counted') notCounted.push(reps[i][0]); }
+  return { matched, hit: ti.size, notCounted, missed: reps.filter((_, i) => !ti.has(i)).map(([t]) => t), extra: found.filter((_, j) => !fj.has(j)).map((f) => f.t) };
 }
 
 let tot = { truth: 0, hit: 0, extra: 0 };
@@ -76,6 +82,13 @@ for (const [key, tr] of Object.entries(truth)) {
     tot.extraCounted = (tot.extraCounted || 0) + found.filter((f) => s.extra.includes(f.t) && f.result === 'counted').length;
     // Part-reps (marked in the truth) must never count as full reps.
     for (const [pt] of partial) { const f = found.find((x) => Math.abs(x.t - pt) <= TOL); tot.partials = (tot.partials || 0) + 1; if (f && f.result === 'counted') { tot.partialCounted = (tot.partialCounted || 0) + 1; console.log(`  ! ${key}: part-rep at ${pt}s counted as full`); } }
+    // Side: the truth's near/far against the side each matched rep was put on, where the clip's near side is known.
+    const v = views[key] || null, far = v?.nearSide === 'L' ? 'R' : v?.nearSide === 'R' ? 'L' : null;
+    let sideChecked = 0, sideWrong = 0;
+    if (far) for (const [i, j] of s.matched) { const want = visible[i][1] === 'near' ? v.nearSide : visible[i][1] === 'far' ? far : null, got = found[j].side; if (want && (got === 'L' || got === 'R')) { sideChecked++; if (got !== want) sideWrong++; } }
+    clips.push({ key, lift: tr.lift, visible: visible.length, hidden: hidden.length, hit: s.hit, counted: s.hit - s.notCounted.length, missed: s.missed.length, extra: s.extra.length,
+      extraCounted: found.filter((x) => s.extra.includes(x.t) && x.result === 'counted').length, partials: partial.length, partialCounted: partial.filter(([pt]) => found.some((x) => Math.abs(x.t - pt) <= TOL && x.result === 'counted')).length,
+      sideChecked, sideWrong, view: v, note: tr.note || '', tol: TOL });
     console.log(`${key.padEnd(34)} ${tr.lift.padEnd(10)} ${s.hit}/${visible.length} found, ${s.extra.length} extra${hidden.length ? ` (+${hidden.length} out of sight)` : ''}${s.notCounted.length ? ` · found but judged short/unclear ${fmt(s.notCounted)}` : ''}${s.missed.length ? ` · missed ${fmt(s.missed)}` : ''}${s.extra.length ? ` · extra ${fmt(s.extra)}` : ''}`);
   }
   if (verbose) for (const f of found) console.log(`    ${f.t.toFixed(2)}s (shown ${f.shownAt.toFixed(2)}s) ${f.side ?? ''} ${f.result} ${f.fmt(f.bottom)} → ${f.fmt(f.top)}${Number.isFinite(f.mv) ? ` · ${f.mv.toFixed(2)} limb lengths/s` : ''}`);
@@ -86,3 +99,4 @@ if (tot.truth) {
   console.log(`Counted as full reps: ${tot.hit - tot.nc}/${tot.truth} (${Math.round((100 * (tot.hit - tot.nc)) / tot.truth)}%), ${tot.extraCounted} extra counted.`);
   if (tot.partials) console.log(`Part-reps counted as full: ${tot.partialCounted || 0} of ${tot.partials}.`);
 }
+if (jsonOut) (await import('node:fs')).writeFileSync(jsonOut, JSON.stringify({ generator: 'evaluate-trackers', poses: dir, tol: TOL, clips }));

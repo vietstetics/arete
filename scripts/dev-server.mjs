@@ -268,6 +268,12 @@ async function api(req, res, url) {
   // What this computer has for Claude (Speed accuracy's "What Claude can see"): exported records, the
   // pulled tracker, every clip with whether its frames were read, the sandbox and the last report.
   if (route === 'vbt-status' && req.method === 'GET') return send(res, 200, await vbtStatus());
+  // The 360° validation matrix (npm run validation:360) for validation-360.html: read-only, matrix or cells only.
+  if (route === 'validation-360' && req.method === 'GET') {
+    const which = url.searchParams.get('file') === 'cells' ? 'cells.json' : 'matrix.json';
+    const text = await readFile(join(root, 'docs', 'validation-360', which), 'utf8').catch(() => null);
+    return text ? send(res, 200, text, 'application/json') : send(res, 404, { error: 'No run yet: npm run validation:360' });
+  }
   if (route.startsWith('lab-') && await labVideos(route, req, res, url, send)) return;
 
   if (route === 'files' && req.method === 'GET') return send(res, 200, { folders: await listFiles(), jobs: jobs.map(publicJob) });
@@ -421,7 +427,7 @@ server.requestTimeout = 0; // big uploads over Wi-Fi take minutes
 server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   const q = OPEN ? '' : `?devkey=${KEY}`;
-  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Calibrate', 'calibrate.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
+  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Calibrate', 'calibrate.html'], ['360° validation', 'validation-360.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
   const now = ips.map((ip) => `http://${ip}:${PORT}/${q}`);
   const text = [
     `Arete dev links. Bookmark these on the phone (same Wi-Fi as this computer). They don't change${OPEN ? ' and need no code' : ''}:`,
