@@ -86,6 +86,33 @@ function totals(joined) {
   });
 }
 
+// Calibration fit per exercise and Vitruve setup (pulley + where it's clipped are never pooled): the factor k in
+// Vitruve ≈ k × ARETE, how well it fits, and, with 2+ sets, its error on each set left out of the fit. Computed
+// for reading only; nothing here changes ARETE's speeds. Ready = 50+ reps from 3+ sets (the validation minimum).
+export function fits(joined) {
+  const by = new Map();
+  for (const { set: s } of joined) {
+    const key = `${s.exerciseId}|${s.pulley}|${s.attachment}`;
+    const g = by.get(key) || { exercise: s.exercise || s.exerciseId, pulley: s.pulley, attachment: s.attachment, measured: s.measured, sets: new Map() };
+    const pairs = (s.rows || []).filter((r) => r.status === 'valid' && fin(r.arete) && fin(r.vitruve) && r.arete > 0).map((r) => [r.arete, r.vitruve]);
+    if (pairs.length) g.sets.set(s.code || s.id, pairs);
+    by.set(key, g);
+  }
+  const kOf = (ps) => ps.reduce((a, [x, y]) => a + x * y, 0) / ps.reduce((a, [x]) => a + x * x, 0);
+  const mae = (ps, k = 1) => ps.reduce((a, [x, y]) => a + Math.abs(k * x - y), 0) / ps.length;
+  return [...by.values()].filter((g) => g.sets.size).map((g) => {
+    const all = [...g.sets.values()].flat(), n = all.length, k = kOf(all);
+    const mx = all.reduce((a, [x]) => a + x, 0) / n, my = all.reduce((a, [, y]) => a + y, 0) / n;
+    const sxy = all.reduce((a, [x, y]) => a + (x - mx) * (y - my), 0), sxx = all.reduce((a, [x]) => a + (x - mx) ** 2, 0), syy = all.reduce((a, [, y]) => a + (y - my) ** 2, 0);
+    const held = g.sets.size > 1 ? [...g.sets].map(([code, ps]) => {
+      const rest = [...g.sets].filter(([c]) => c !== code).flatMap(([, p]) => p), kr = kOf(rest);
+      return { code, n: ps.length, k: kr, maeRaw: mae(ps), maeCal: mae(ps, kr) };
+    }) : [];
+    return { exercise: g.exercise, pulley: g.pulley, attachment: g.attachment, measured: g.measured, sets: g.sets.size, reps: n, k,
+      r: sxx && syy ? sxy / Math.sqrt(sxx * syy) : null, maeRaw: mae(all), maeCal: mae(all, k), held, ready: n >= 50 && g.sets.size >= 3 };
+  });
+}
+
 async function main() {
   const data = await loadCalibration();
   if (!data.found) { console.log(`No calibration data in ${data.dir} yet. On the phone: Calibrate → Send to computer (home Wi-Fi, dev server running).`); return; }
@@ -98,6 +125,11 @@ async function main() {
   if (!want && list.length) {
     console.log('Per exercise (genuine matched reps only):');
     for (const t of totals(list)) console.log(`  ${t.exercise}: ${t.sets} sets, ${t.matched} matched reps, precision ${pct(t.precision)}, recall ${pct(t.recall)}, MAE ${f3(t.maeMs)} m/s, MAPE ${fin(t.mapePct) ? t.mapePct.toFixed(1) + '%' : '—'}, RMSE ${f3(t.rmseMs)}, bias ${f3(t.biasMs)}`);
+    console.log('\nCalibration fit, Vitruve ≈ k × ARETE (computed, not applied):');
+    for (const f of fits(list)) {
+      console.log(`  ${f.exercise} · ARETE ${f.measured || '?'} vs Vitruve on ${f.attachment}, pulley ${f.pulley}: ${f.reps} reps, ${f.sets} set${f.sets === 1 ? '' : 's'}; k ${f3(f.k)}, r ${f2(f.r)}; MAE ${f3(f.maeRaw)} → ${f3(f.maeCal)} m/s fitted${f.ready ? '' : ' · too few to calibrate (needs 50+ reps from 3+ sets)'}`);
+      for (const h of f.held) console.log(`      ${h.code} left out: k ${f3(h.k)} from the others; its MAE ${f3(h.maeRaw)} → ${f3(h.maeCal)} m/s`);
+    }
   }
 }
 if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('calibration-report.mjs')) main();
