@@ -16,6 +16,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { validateAreas, bodyMapModule, recoveryBlock, homeBlock, replaceBlock } from '../features/muscles/services/bodyMap.js';
 import { labVideoRoutes } from './validation/lab-videos.mjs';
+import { reportRoutes } from './reports/server.mjs';
 
 const root = resolve('.'), videosDir = resolve(process.env.DEV_VIDEOS_DIR || 'test-videos'), posesDir = join(videosDir, '.poses');
 const PORT = +process.env.PORT || 8787;
@@ -24,6 +25,8 @@ const MAX_UPLOAD = 4 * 1024 ** 3; // 4 GB: a long 4K clip
 const GUIDE = 'WHAT TO RECORD.txt';
 // Validation Lab videos (validation-data/videos, gitignored): sent by the lab page, checksum-checked.
 const labVideos = labVideoRoutes({ dir: resolve(process.env.VALIDATION_DIR || 'validation-data'), root });
+// Video reports (reports.html): test-videos/reports/, behind the same pairing check as everything else here.
+let reports = null;
 
 // One key per computer, kept with the videos, so the phone stays paired across restarts.
 await mkdir(videosDir, { recursive: true });
@@ -275,6 +278,7 @@ async function api(req, res, url) {
     return text ? send(res, 200, text, 'application/json') : send(res, 404, { error: 'No run yet: npm run validation:360' });
   }
   if (route.startsWith('lab-') && await labVideos(route, req, res, url, send)) return;
+  if (route.startsWith('report') && await (reports ||= reportRoutes({ videosDir, root, readJson, send }))(route, req, res, url)) return;
 
   if (route === 'files' && req.method === 'GET') return send(res, 200, { folders: await listFiles(), jobs: jobs.map(publicJob) });
 
@@ -413,7 +417,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
   try {
     if (url.pathname.startsWith('/__dev/')) {
-      if (!/^\/__dev\/(ping|files|sheet|cover|video)$/.test(url.pathname)) console.log(`${new Date().toLocaleTimeString()} ${req.method} ${url.pathname}${url.searchParams.get('folder') ? ' ' + url.searchParams.get('folder') + '/' + (url.searchParams.get('name') || '') : ''}`);
+      if (!/^\/__dev\/(ping|files|sheet|cover|video|report-frame|report-video|report-thumb|reports|report)$/.test(url.pathname)) console.log(`${new Date().toLocaleTimeString()} ${req.method} ${url.pathname}${url.searchParams.get('folder') ? ' ' + url.searchParams.get('folder') + '/' + (url.searchParams.get('name') || '') : ''}`);
       return await api(req, res, url);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
@@ -427,7 +431,7 @@ server.requestTimeout = 0; // big uploads over Wi-Fi take minutes
 server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   const q = OPEN ? '' : `?devkey=${KEY}`;
-  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Calibrate', 'calibrate.html'], ['360° validation', 'validation-360.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
+  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Calibrate', 'calibrate.html'], ['Video reports', 'reports.html'], ['360° validation', 'validation-360.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
   const now = ips.map((ip) => `http://${ip}:${PORT}/${q}`);
   const text = [
     `Arete dev links. Bookmark these on the phone (same Wi-Fi as this computer). They don't change${OPEN ? ' and need no code' : ''}:`,
