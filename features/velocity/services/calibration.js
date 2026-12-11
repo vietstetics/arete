@@ -55,7 +55,7 @@ export const FALSE_REASONS = [
 ];
 export const STATUS_TEXT = {
   valid: 'Valid', 'needs-vitruve': 'Enter Vitruve', 'bad-reference': 'Vitruve 0', 'no-arete': 'No ARETE speed',
-  'not-comparable': 'Not comparable', false: 'False rep', missed: 'Missed rep',
+  'not-comparable': 'Not comparable', false: 'False rep', missed: 'Missed rep', 'not-counted': 'Not counted',
 };
 
 const fin = Number.isFinite;
@@ -129,22 +129,33 @@ export function detectedFromRecord(record, { clipT0 = 0 } = {}) {
   const item = (r) => ({ n: r.n, tStart: r3(r.tStart), tEnd: r3(r.tEnd), videoT: at(r.tStart), mcv: mps && fin(r.mcv) && r.mcv > 0 ? r3(r.mcv) : null, velocity: r.velocity || null, why: r.why || '',
     view: fin(r.cameraView?.score) ? r.cameraView.score : null, viewOk: r.cameraView ? r.cameraView.ok !== false : null });
   const detected = rows.filter((r) => r.result === 'counted').map((r, i) => ({ idx: i, ...item(r) }));
-  const uncounted = rows.filter((r) => r.result !== 'counted').map((r) => ({ ...item(r), result: r.result || 'unclear' }));
+  const uncounted = rows.filter((r) => r.result !== 'counted').map((r, i) => ({ uidx: i, ...item(r), result: r.result || 'unclear' }));
   return { detected, uncounted, units: record?.units || null };
 }
 
-export const emptyAnnotations = () => ({ vitruve: {}, falseReps: {}, missed: [] });
+export const emptyAnnotations = () => ({ vitruve: {}, falseReps: {}, missed: [], uncountedReps: {} });
+
+/** Where a movement ARETE didn't count sits among the counted reps: after every counted rep that started before it. */
+const slotOf = (u, detected) => (fin(u.tStart) ? detected.filter((d) => fin(d.tStart) && d.tStart <= u.tStart).length : detected.length);
 
 /**
- * The table: detected reps in order with missed reps placed between them. `actualN` numbers the reps that
- * really happened (false reps excluded, missed reps included), which is the order the Vitruve lists them in.
- * Each Vitruve reading belongs to its row (a detected rep's index or a missed rep's id), so flagging or adding
- * reps never shifts the readings already typed.
+ * The table: detected reps in order, with missed reps and the movements ARETE saw but didn't count (short or
+ * unclear) placed between them. `actualN` numbers the reps that really happened (false reps excluded, missed
+ * reps and uncounted movements marked as reps included), which is the order the Vitruve lists them in.
+ * Each Vitruve reading belongs to its row (a detected rep's index, a missed rep's id or an uncounted movement's
+ * index), so flagging or adding reps never shifts the readings already typed. An uncounted movement marked as a
+ * rep counts as a rep ARETE missed; its own speed (`seen`) is kept for reference, never compared.
  */
-export function buildRows(detected, ann = emptyAnnotations(), { comparable = true } = {}) {
+export function buildRows(detected, ann = emptyAnnotations(), { comparable = true, uncounted = [] } = {}) {
   const missedAt = (k) => (ann.missed || []).filter((m) => (m.afterDetected ?? detected.length) === k);
+  const unc = (uncounted || []).map((u, i) => ({ ...u, uidx: u.uidx ?? i }));
+  const uncAt = (k) => unc.filter((u) => slotOf(u, detected) === k);
   const rows = [];
   for (let k = 0; k <= detected.length; k++) {
+    for (const u of uncAt(k)) {
+      const mark = ann.uncountedReps?.[u.uidx];
+      rows.push({ key: `u:${u.uidx}`, kind: 'uncounted', uidx: u.uidx, n: u.n, arete: null, seen: u.mcv ?? null, result: u.result, why: u.why || '', vitruve: mark ? num(mark.vitruve) : null, videoT: u.videoT, isRep: !!mark, afterDetected: k });
+    }
     for (const m of missedAt(k)) rows.push({ key: `m:${m.id}`, kind: 'missed', missedId: m.id, arete: null, vitruve: num(m.vitruve), videoT: num(m.videoT), afterDetected: k });
     if (k < detected.length) {
       const d = detected[k], flag = ann.falseReps?.[d.idx];
@@ -153,25 +164,34 @@ export function buildRows(detected, ann = emptyAnnotations(), { comparable = tru
   }
   let n = 0;
   for (const row of rows) {
-    row.actualN = row.isFalse ? null : ++n;
-    const genuine = !row.isFalse;
+    const genuine = !row.isFalse && (row.kind !== 'uncounted' || row.isRep);
+    row.actualN = genuine ? ++n : null;
     row.diff = genuine && fin(row.arete) && fin(row.vitruve) ? r3(row.arete - row.vitruve) : null;
     row.errPct = row.diff != null && row.vitruve > 0 ? r2(Math.abs(row.diff) / row.vitruve * 100) : null;
-    row.status = row.isFalse ? 'false' : row.kind === 'missed' ? 'missed' : !fin(row.arete) ? 'no-arete'
+    row.status = row.isFalse ? 'false' : row.kind === 'uncounted' ? (row.isRep ? 'missed' : 'not-counted') : row.kind === 'missed' ? 'missed' : !fin(row.arete) ? 'no-arete'
       : row.vitruve == null ? 'needs-vitruve' : !(row.vitruve > 0) ? 'bad-reference' : !comparable ? 'not-comparable' : 'valid';
   }
   return rows;
 }
 
-/** Fills Vitruve readings, in the Vitruve's order, into the reps that happened (missed reps included). */
-export function fillInOrder(rows, values, ann) {
-  const next = { ...ann, vitruve: { ...ann.vitruve }, missed: (ann.missed || []).map((m) => ({ ...m })) };
-  const genuine = rows.filter((r) => !r.isFalse);
+/**
+ * Fills Vitruve readings, in the Vitruve's order, into the reps that happened (missed reps and uncounted
+ * movements marked as reps included). Readings beyond the last row are kept as missed reps after the last
+ * detected rep, so every reading the Vitruve gave is saved.
+ */
+export function fillInOrder(rows, values, ann, { now = Date.now() } = {}) {
+  const next = { ...ann, vitruve: { ...ann.vitruve }, missed: (ann.missed || []).map((m) => ({ ...m })), uncountedReps: { ...(ann.uncountedReps || {}) } };
+  const genuine = rows.filter((r) => r.actualN != null);
   genuine.forEach((r, i) => {
     if (i >= values.length) return;
     const v = num(values[i]);
     if (r.kind === 'detected') next.vitruve[r.detIdx] = v;
+    else if (r.kind === 'uncounted') next.uncountedReps[r.uidx] = { ...next.uncountedReps[r.uidx], vitruve: v };
     else { const m = next.missed.find((x) => x.id === r.missedId); if (m) m.vitruve = v; }
+  });
+  const afterDetected = rows.filter((r) => r.kind === 'detected').length;
+  values.slice(genuine.length).forEach((val, j) => {
+    next.missed.push({ id: `p${now.toString(36)}${j}`, afterDetected, vitruve: num(val), videoT: null, at: now, pasted: true });
   });
   return next;
 }
@@ -186,7 +206,7 @@ export function parseReadings(text) {
  */
 export function summary(rows) {
   const detected = rows.filter((r) => r.kind === 'detected');
-  const falseN = detected.filter((r) => r.isFalse).length, missedN = rows.filter((r) => r.kind === 'missed').length;
+  const falseN = detected.filter((r) => r.isFalse).length, missedN = rows.filter((r) => r.kind === 'missed' || (r.kind === 'uncounted' && r.isRep)).length;
   const tp = detected.length - falseN, actual = tp + missedN;
   const matched = rows.filter((r) => r.status === 'valid');
   const d = matched.map((r) => r.arete - r.vitruve), pct = matched.map((r) => Math.abs(r.arete - r.vitruve) / r.vitruve * 100);
@@ -210,7 +230,7 @@ export function summary(rows) {
 export function buildCalibrationSet({ id = null, previous = null, setup, ex, record, raw = {}, detected, uncounted, annotations, now = Date.now() }) {
   const comp = comparability(ex, setup);
   if (previous) { detected = previous.detected; uncounted = previous.uncounted; }
-  const rows = buildRows(detected, annotations, { comparable: comp.ok });
+  const rows = buildRows(detected, annotations, { comparable: comp.ok, uncounted });
   const frozen = previous ? { synthetic: !!previous.synthetic, code: previous.code, recordId: previous.recordId, clipKey: previous.clipKey, clipT0: previous.clipT0, page: previous.page, source: previous.source, algorithm: previous.algorithm, trackingProfile: previous.trackingProfile } : null;
   return {
     id: id || previous?.id || `cal-${now}-${Math.random().toString(36).slice(2, 8)}`,
@@ -231,7 +251,7 @@ export function buildCalibrationSet({ id = null, previous = null, setup, ex, rec
   };
 }
 
-const slimRows = (rows) => rows.map(({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason }) => ({ key, kind, detIdx, missedId, n, actualN, arete, vitruve, diff, errPct, status, videoT, reason }));
+const slimRows = (rows) => rows.map(({ key, kind, detIdx, missedId, uidx, n, actualN, arete, seen, vitruve, diff, errPct, status, videoT, reason }) => ({ key, kind, detIdx, missedId, uidx, n, actualN, arete, seen, vitruve, diff, errPct, status, videoT, reason }));
 
 /**
  * Saved sets recomputed with the current comparison rules: the rows, summary and comparability are derived
@@ -243,9 +263,9 @@ export function refreshCalibrationSets(storage) {
   for (const set of listCalibrationSets(storage)) {
     if (!set?.detected || !set.annotations) continue;
     const comp = comparability(vbtExercise(set.exerciseId), set);
-    const rows = slimRows(buildRows(set.detected, set.annotations, { comparable: comp.ok }));
+    const full = buildRows(set.detected, set.annotations, { comparable: comp.ok, uncounted: set.uncounted || [] }), rows = slimRows(full);
     if (set.comparable === comp.ok && JSON.stringify(rows) === JSON.stringify(set.rows)) continue;
-    if (saveCalibrationSet(storage, { ...set, comparable: comp.ok, comparableWhy: comp.why, rows, summary: summary(buildRows(set.detected, set.annotations, { comparable: comp.ok })) })) changed++;
+    if (saveCalibrationSet(storage, { ...set, comparable: comp.ok, comparableWhy: comp.why, rows, summary: summary(full) })) changed++;
   }
   return changed;
 }

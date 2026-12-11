@@ -182,3 +182,33 @@ test('camera provenance: the chosen spot, the phone and the recorded fps are kep
   saveSetup(storage, setup);
   assert.deepEqual(loadSetup(storage, ex.id).camera, { yaw: 90, height: 'level', distance: 'normal', orientation: 'portrait' });
 });
+
+test('movements ARETE saw but didn’t count sit in time order and can be given a Vitruve reading as reps it missed', () => {
+  const { detected, uncounted } = detectedFromRecord(record([0.6, null, 0.5, null]));
+  assert.deepEqual(uncounted.map((u) => u.uidx), [0, 1]);
+  let ann = emptyAnnotations();
+  let rows = buildRows(detected, ann, { uncounted });
+  assert.deepEqual(rows.map((r) => [r.kind, r.status, r.actualN]), [['detected', 'needs-vitruve', 1], ['uncounted', 'not-counted', null], ['detected', 'needs-vitruve', 2], ['uncounted', 'not-counted', null]]);
+  assert.equal(summary(rows).recall, 1, 'an unmarked movement is not a rep');
+  ann = { ...ann, uncountedReps: { 0: { vitruve: '0.55' } } };
+  rows = buildRows(detected, ann, { uncounted });
+  assert.deepEqual(rows.map((r) => [r.kind, r.status, r.actualN, r.vitruve]), [['detected', 'needs-vitruve', 1, null], ['uncounted', 'missed', 2, 0.55], ['detected', 'needs-vitruve', 3, null], ['uncounted', 'not-counted', null, null]]);
+  const s = summary(rows);
+  assert.equal(s.missedReps, 1); assert.equal(s.actual, 3); assert.equal(s.recall, 0.667); assert.equal(s.matched, 0);
+  // Sets saved before this keep working: no uncountedReps, no uidx.
+  const old = buildRows(detected, { vitruve: {}, falseReps: {}, missed: [] }, { uncounted: uncounted.map(({ uidx, ...u }) => u) });
+  assert.deepEqual(old.map((r) => r.key), ['d:0', 'u:0', 'd:1', 'u:1']);
+});
+
+test('pasting fills marked uncounted movements in order and keeps readings beyond the last row as missed reps', () => {
+  const { detected, uncounted } = detectedFromRecord(record([0.6, null, 0.5]));
+  const ann0 = { ...emptyAnnotations(), uncountedReps: { 0: { vitruve: null } } };
+  const ann = fillInOrder(buildRows(detected, ann0, { uncounted }), [0.61, 0.4, 0.52, 0.45, 0.3], ann0, { now: 1000 });
+  assert.deepEqual(ann.vitruve, { 0: 0.61, 1: 0.52 }); assert.equal(ann.uncountedReps[0].vitruve, 0.4);
+  assert.deepEqual(ann.missed.map((m) => [m.afterDetected, m.vitruve]), [[2, 0.45], [2, 0.3]]);
+  const rows = buildRows(detected, ann, { uncounted });
+  assert.deepEqual(rows.map((r) => r.vitruve), [0.61, 0.4, 0.52, 0.45, 0.3]);
+  assert.equal(summary(rows).actual, 5);
+  const set = buildCalibrationSet({ setup: { exerciseId: 'lat-pulldown', pulley: '1:1', attachment: 'handle' }, ex: stack, record: record([0.6, null, 0.5]), detected, uncounted, annotations: ann, now: 5 });
+  assert.equal(set.summary.missedReps, 3); assert.equal(set.rows[1].kind, 'uncounted'); assert.equal(set.rows[1].vitruve, 0.4);
+});

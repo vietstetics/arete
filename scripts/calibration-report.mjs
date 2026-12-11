@@ -59,7 +59,7 @@ function setText({ set: s, raw, clip }) {
   if (!s.comparable) lines.push(`  not comparable: ${s.comparableWhy}`);
   lines.push('  rep  kind      video s  ARETE  Vitruve   diff   err%  status');
   for (const r of s.rows || []) {
-    lines.push(`  ${String(r.actualN ?? '×').padStart(3)}  ${(r.kind === 'detected' ? `det ${r.n ?? ''}` : 'missed').padEnd(8)}  ${(fin(r.videoT) ? r.videoT.toFixed(2) : '—').padStart(7)}  ${f2(r.arete).padStart(5)}  ${f2(r.vitruve).padStart(7)}  ${(fin(r.diff) ? (r.diff > 0 ? '+' : '') + r.diff.toFixed(3) : '—').padStart(6)}  ${(fin(r.errPct) ? r.errPct.toFixed(1) : '—').padStart(5)}  ${r.status}${r.reason ? ' (' + r.reason + ')' : ''}`);
+    lines.push(`  ${String(r.actualN ?? '×').padStart(3)}  ${(r.kind === 'detected' ? `det ${r.n ?? ''}` : r.kind === 'uncounted' ? `seen ${r.n ?? ''}` : 'missed').padEnd(8)}  ${(fin(r.videoT) ? r.videoT.toFixed(2) : '—').padStart(7)}  ${f2(r.arete).padStart(5)}  ${f2(r.vitruve).padStart(7)}  ${(fin(r.diff) ? (r.diff > 0 ? '+' : '') + r.diff.toFixed(3) : '—').padStart(6)}  ${(fin(r.errPct) ? r.errPct.toFixed(1) : '—').padStart(5)}  ${r.status}${r.reason ? ' (' + r.reason + ')' : ''}`);
   }
   if (s.uncounted?.length) lines.push(`  not counted by ARETE: ${s.uncounted.map((u) => `${fin(u.videoT) ? u.videoT.toFixed(2) + ' s' : '?'} ${u.result}${u.why ? ' ' + u.why : ''}`).join('; ')}`);
   lines.push(`  algorithm: ${s.algorithm?.measurementVersion || '—'}, tracker ${JSON.stringify(s.algorithm?.tracker || null)}, ${fin(s.algorithm?.fps) ? s.algorithm.fps.toFixed(1) + ' fps' : '—'}; profile ${s.trackingProfile ? JSON.stringify(s.trackingProfile) : '—'}`);

@@ -72,6 +72,9 @@ canvas#trace{display:block;width:100%;height:120px;margin-top:10px;border-radius
 .rep{border:1px solid var(--bd);border-radius:16px;padding:12px}
 .rep.false{background:var(--re-s);border-color:transparent}
 .rep.missed{background:var(--bl-s);border-color:transparent}
+.rep.uncounted{border-style:dashed}
+.rep.uncounted .rh .seek{color:var(--t2)}
+.ra .why{font-size:12.5px;color:var(--t2);flex:1;min-width:180px}
 .rh{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .rh .seek{font-size:15px;font-weight:600;display:flex;align-items:center;gap:6px;min-height:32px}
 .rh .seek small{font-weight:500;color:var(--t2);font-size:13px;font-variant-numeric:tabular-nums}
@@ -80,6 +83,7 @@ canvas#trace{display:block;width:100%;height:120px;margin-top:10px;border-radius
 .st.bad-reference,.st.no-arete{background:var(--am-s);color:var(--am)}
 .st.false{background:var(--card);color:var(--re)}
 .st.missed{background:var(--card);color:var(--bl)}
+.st.not-counted{background:var(--wash);color:var(--t3)}
 .rg{display:grid;grid-template-columns:1fr 1.2fr 1fr 1fr;gap:8px;align-items:end}
 .rg div span{display:block;font-size:11.5px;color:var(--t2);margin-bottom:2px}
 .rg div b{display:block;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;min-height:44px;line-height:44px}
@@ -333,7 +337,7 @@ $('analyse').onclick = () => { if (!upload) return; const p = setupProblem(); if
 // ── Review ──
 let R = null;   // { recordId, editId, previous, record, raw, detected, uncounted, annotations, setup, code }
 function draftSave() { if (R) writeJson(DRAFT_KEY, { recordId: R.recordId, editId: R.editId, setup: R.setup, annotations: R.annotations, code: R.code, at: Date.now() }); }
-const rowsNow = () => buildRows(R.detected, R.annotations, { comparable: comparability(vbtExercise(R.setup.exerciseId), R.setup).ok });
+const rowsNow = () => buildRows(R.detected, R.annotations, { comparable: comparability(vbtExercise(R.setup.exerciseId), R.setup).ok, uncounted: R.uncounted || [] });
 
 async function openReview({ recordId = null, editId = null }) {
   const draft = readJson(DRAFT_KEY) || {};
@@ -360,7 +364,8 @@ async function openReview({ recordId = null, editId = null }) {
   const ex = vbtExercise(rSetup.exerciseId);
   rSetup.attachment ||= defaultAttachment(ex);
   rSetup.pulley = needsPulley(ex) ? rSetup.pulley || 'unknown' : 'na';
-  R = { recordId, editId, previous, record, raw, detected, uncounted, annotations: annotations || emptyAnnotations(), setup: rSetup,
+  annotations = annotations || emptyAnnotations(); annotations.uncountedReps ||= {};   // sets saved before uncounted movements could be marked
+  R = { recordId, editId, previous, record, raw, detected, uncounted, annotations, setup: rSetup,
     code: previous?.code ?? raw?.code ?? record?.code ?? draft.pending?.code ?? null };
   draftSave();
   $('v-setup').hidden = true; $('resume').hidden = true; $('v-review').hidden = false;
@@ -377,18 +382,22 @@ function renderLine() {
 }
 function repHead(r) {
   const t = fin(r.videoT) ? `${r.videoT.toFixed(1)} s` : '';
-  const name = r.isFalse ? `Detected ${r.n ?? ''}` : r.kind === 'missed' ? `Rep ${r.actualN} · missed` : `Rep ${r.actualN}`;
+  const name = r.isFalse ? `Detected ${r.n ?? ''}` : r.kind === 'uncounted' ? (r.isRep ? `Rep ${r.actualN} · not counted` : 'Movement · not counted') : r.kind === 'missed' ? `Rep ${r.actualN} · missed` : `Rep ${r.actualN}`;
   return `<button type="button" class="seek" data-t="${fin(r.videoT) ? r.videoT : ''}">${esc(name)} <small>${t}</small></button><span class="st ${r.status}" data-st>${esc(STATUS_TEXT[r.status] || r.status)}</span>`;
 }
 function renderReps() {
   const rows = rowsNow();
   $('reps').innerHTML = rows.length ? rows.map((r) => {
-    const v = r.kind === 'missed' ? (R.annotations.missed.find((m) => m.id === r.missedId)?.vitruve ?? '') : (R.annotations.vitruve[r.detIdx] ?? '');
-    const actions = r.isFalse
+    const v = r.kind === 'missed' ? (R.annotations.missed.find((m) => m.id === r.missedId)?.vitruve ?? '')
+      : r.kind === 'uncounted' ? (R.annotations.uncountedReps[r.uidx]?.vitruve ?? '') : (R.annotations.vitruve[r.detIdx] ?? '');
+    const actions = r.kind === 'uncounted'
+      ? (r.isRep ? `<button type="button" class="undo" data-unmark>Not a rep</button>` : `<button type="button" class="undo" data-mark>This was a rep</button>`)
+        + `<span class="why">ARETE didn’t count it (${esc(r.result || 'unclear')}${r.why ? ': ' + esc(r.why) : ''})${fin(r.seen) ? `, it read ${f2(r.seen)} m/s` : ''}. Type the Vitruve reading if it was a rep.</span>`
+      : r.isFalse
       ? `<select class="in" data-reason>${[{ id: '', label: 'Reason (optional)' }, ...FALSE_REASONS].map((o) => `<option value="${o.id}"${(r.reason || '') === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select><button type="button" class="undo" data-undo>Undo</button>`
       : r.kind === 'missed' ? `<button type="button" class="undo" data-remove>Remove</button>`
       : `<button type="button" class="flag" data-flag>False rep — did not happen</button>`;
-    return `<div class="rep ${r.isFalse ? 'false' : r.kind === 'missed' ? 'missed' : ''}" data-key="${r.key}">
+    return `<div class="rep ${r.isFalse ? 'false' : r.kind === 'missed' || r.isRep ? 'missed' : r.kind === 'uncounted' ? 'uncounted' : ''}" data-key="${r.key}">
       <div class="rh">${repHead(r)}</div>
       <div class="rg">
         <div><span>ARETE</span><b>${f2(r.arete)}</b></div>
@@ -400,6 +409,13 @@ function renderReps() {
     </div>`;
   }).join('') : '<p class="hint">ARETE found no reps in this set. Add the reps that happened with “Add missed rep”.</p>';
   renderComputed(rows);
+}
+/** Rebuilds the list (a row's numbering changed) and puts the cursor back where it was typing. */
+function renderRepsKeepFocus(key) {
+  const el = document.activeElement, pos = el?.selectionStart;
+  renderReps();
+  const inp = $('reps').querySelector(`[data-key="${key}"] .vin`);
+  if (inp) { inp.focus(); if (pos != null) inp.setSelectionRange(pos, pos); }
 }
 /** Updates the numbers without rebuilding the inputs (so typing keeps its place). */
 function renderComputed(rows = rowsNow()) {
@@ -425,6 +441,14 @@ $('reps').addEventListener('input', (e) => {
   if (!e.target.classList.contains('vin')) return;
   const r = rowFor(e.target), val = e.target.value.trim().replace(',', '.');
   if (r.kind === 'missed') { const m = R.annotations.missed.find((x) => x.id === r.missedId); if (m) m.vitruve = val === '' ? null : val; }
+  else if (r.kind === 'uncounted') {
+    // A reading makes the movement a rep; clearing it leaves it marked until "Not a rep".
+    const was = !!R.annotations.uncountedReps[r.uidx];
+    if (val !== '' || was) R.annotations.uncountedReps[r.uidx] = { ...R.annotations.uncountedReps[r.uidx], vitruve: val === '' ? null : val };
+    draftSave();
+    if (!was && val !== '') { renderRepsKeepFocus(r.key); return; }
+    renderComputed(); return;
+  }
   else if (val === '') delete R.annotations.vitruve[r.detIdx]; else R.annotations.vitruve[r.detIdx] = val;
   draftSave(); renderComputed();
 });
@@ -446,6 +470,8 @@ $('reps').addEventListener('click', (e) => {
   if (e.target.closest('[data-flag]')) R.annotations.falseReps[r.detIdx] = { reason: null, at: Date.now() };
   else if (e.target.closest('[data-undo]')) delete R.annotations.falseReps[r.detIdx];
   else if (e.target.closest('[data-remove]')) R.annotations.missed = R.annotations.missed.filter((m) => m.id !== r.missedId);
+  else if (e.target.closest('[data-mark]')) R.annotations.uncountedReps[r.uidx] = { vitruve: null, at: Date.now() };
+  else if (e.target.closest('[data-unmark]')) delete R.annotations.uncountedReps[r.uidx];
   else return;
   draftSave(); renderReps();
 });
@@ -597,7 +623,7 @@ else {
     $('resume-drop').onclick = () => { try { store.removeItem(DRAFT_KEY); } catch {} $('resume').hidden = true; };
   }
 }
-window.__calib = { get state() { return R; }, rowsNow: () => (R ? rowsNow() : []) };
+window.__calib = { get state() { return R; }, rowsNow: () => (R ? rowsNow() : []), render: () => R && renderReps() };
 </script>
 </body>
 </html>

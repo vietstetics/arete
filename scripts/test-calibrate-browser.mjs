@@ -181,6 +181,30 @@ try {
   rows = await page.evaluate(() => window.__calib.rowsNow());
   assert.deepEqual(rows.map((r) => r.status), ['valid', 'false', 'valid', 'missed']);
 
+  // A movement ARETE saw but didn't count (between reps 1 and 2) gets a row; typing its Vitruve reading makes it a rep.
+  await page.evaluate(() => { const s = window.__calib.state, d = s.detected; s.uncounted = [...(s.uncounted || []), { uidx: 99, n: 9, tStart: d[0].tStart + 0.5, videoT: d[0].videoT + 0.5, mcv: 0.12, result: 'short', why: 'too little travel' }]; window.__calib.render(); });
+  rows = await page.evaluate(() => window.__calib.rowsNow());
+  assert.deepEqual(rows.map((r) => [r.kind, r.status, r.actualN]), [['detected', 'valid', 1], ['uncounted', 'not-counted', null], ['detected', 'false', null], ['detected', 'valid', 2], ['missed', 'missed', 3]]);
+  await page.click('#reps .rep:nth-child(2) .vin'); await page.keyboard.type('0.18');
+  rows = await page.evaluate(() => window.__calib.rowsNow());
+  assert.deepEqual(rows.map((r) => [r.kind, r.status, r.actualN, r.vitruve]), [['detected', 'valid', 1, 0.19], ['uncounted', 'missed', 2, 0.18], ['detected', 'false', null, null], ['detected', 'valid', 3, 0.21], ['missed', 'missed', 4, 0.19]]);
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('#reps .rep:nth-child(2) .vin')), true, 'typing keeps its place');
+  assert.equal(await page.$eval('#reps .rep:nth-child(2) .vin', (e) => e.value), '0.18');
+  await page.click('#reps .rep:nth-child(2) [data-unmark]');
+  assert.equal((await page.evaluate(() => window.__calib.rowsNow()))[1].status, 'not-counted');
+  await page.click('#reps .rep:nth-child(2) [data-mark]');
+  assert.equal((await page.evaluate(() => window.__calib.rowsNow()))[1].actualN, 2, '"This was a rep" numbers it');
+  await page.click('#reps .rep:nth-child(2) [data-unmark]');
+  await page.evaluate(() => { const s = window.__calib.state; s.uncounted = s.uncounted.filter((u) => u.uidx !== 99); window.__calib.render(); });
+  // Pasting more readings than rows keeps the extra ones as missed reps.
+  await page.click('#paste-btn'); await page.type('#paste', '0.19 0.21 0.19 0.17');
+  await page.click('#paste-go');
+  rows = await page.evaluate(() => window.__calib.rowsNow());
+  assert.deepEqual(rows.map((r) => [r.kind, r.vitruve]), [['detected', 0.19], ['detected', null], ['detected', 0.21], ['missed', 0.19], ['missed', 0.17]]);
+  await page.click('#reps .rep:nth-child(5) [data-remove]');
+  assert.equal((await page.evaluate(() => window.__calib.rowsNow())).length, 4);
+  step('9b', 'an uncounted movement takes a Vitruve reading as a rep ARETE missed; extra pasted readings become missed reps');
+
   // 10. Save, then edit without touching ARETE's original output.
   await page.click('#save');
   await page.waitForFunction(() => !document.getElementById('v-setup').hidden, { timeout: 5000 }).catch(async (e) => { console.log(await page.evaluate(() => document.getElementById('rv-msg').textContent), errors); throw e; });
