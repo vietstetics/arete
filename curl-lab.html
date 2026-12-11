@@ -43,6 +43,8 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .status{position:absolute;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));z-index:3;max-width:calc(100% - 32px);padding:9px 14px;border-radius:999px;background:rgba(14,17,12,.72);color:#fff;font-size:13.5px;font-weight:600;text-align:center;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .status.good{background:rgba(35,122,18,.85)}
 .status.warn{background:rgba(138,90,18,.88)}
+.file-prog{position:absolute;left:16px;right:16px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:3;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}
+.file-prog i{display:block;height:100%;width:0;background:#fff;transition:width .2s linear}
 .legend{position:absolute;right:12px;bottom:12px;z-index:3;display:flex;gap:10px;font-size:11.5px;font-weight:600;color:#fff;background:rgba(14,17,12,.6);padding:6px 10px;border-radius:999px}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
 
@@ -279,6 +281,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       <button class="ibtn" id="flip-btn" aria-label="Switch camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><polyline points="14 9 14.5 11 12.5 11.5"/><polyline points="10 17 9.5 15 11.5 14.5"/></svg></button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite">&nbsp;</div>
+    <div class="file-prog" id="file-prog" hidden role="progressbar" aria-label="Reading the video"><i></i></div>
     <aside class="vp" id="vp" hidden aria-label="Bar speed per rep">
       <div class="vp-k" id="vp-k">Bar speed</div>
       <div class="vp-src" id="vp-src" hidden></div>
@@ -1039,6 +1042,8 @@ const stillWindow = (r, end) => (EX.concentricFirst ? [r.topT - 1.5, r.topT + 0.
 // ?debug=1: the plate session's workings, for checking a set by hand (or from a test).
 // ?debug (tests): the set record as it would be saved, built on demand.
 if (new URLSearchParams(location.search).has('debug')) window.__setRecord = () => (counter?.reps.length ? currentLiveRecord() : null);
+// ?debug (tests): where the set is (a file analysis is over at 'done'), and what the page shows for each rep.
+if (new URLSearchParams(location.search).has('debug')) window.__setState = () => ({ phase, chips: [...document.querySelectorAll('#chips .chip')].map((c) => c.className + ':' + c.textContent), speed: [$('vp-k').textContent, $('vp-v').textContent, $('vp-u').textContent, $('vp-loss').textContent], bars: $('vp-bars').innerHTML, reps: (counter ? counter.reps : []).map((r) => ({ n: r.n, result: r.result, startT: r.startT, topT: r.topT, mv: r.vel ? r.vel.mv : null, estimate: !!(r.vel && r.vel.estimate) })) });
 if (new URLSearchParams(location.search).has('debug')) window.__plateDebug = () => ({ source: barSource, note: plateNote, quality: plateFinal && plateFinal.quality, reps: plateFinal && plateFinal.metrics && plateFinal.metrics.reps, trace: barTrace.map((q) => [+q.t.toFixed(3), Number.isFinite(q.y) ? +q.y.toFixed(4) : null]), poseReps: counter && counter.reps.map((r) => ({ n: r.n, result: r.result, topT: r.topT, vel: r.vel, point: r.point })), phase: typeof phaseTr !== 'undefined' && phaseTr ? phaseTr.summary() : null });
 /**
  * After the set: every frame again in 3D with what the whole set showed; the reps' numbers come from that.
@@ -1164,7 +1169,12 @@ function measureRep(rep, t) {
     // The phone must see the lift's movement face-on (side-on for a curl, in front or behind for a lateral
     // raise): seen edge-on, the movement is squeezed and the speed is off by tens of per cent. Such a rep's
     // speed is kept but marked an estimate, and the set says where to stand.
+    // Read for much of the lift from a stand-in point (the hand hidden: the wrist kept from a faint reading, or
+    // the elbow) or not read at all: the rep stands, its speed is an estimate.
+    const src = liftSess.sourcesOf(rep), stand = (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0);
+    if (rep.vel) { rep.vel.sources = src; if (stand > 0.3) { rep.vel.estimate = true; rep.vel.standIn = Math.round(stand * 100) / 100; } }
     const vc = liftSess.viewCheck(rep);
+
     if (rep.vel && vc.score != null) {
       rep.vel.view = Math.round(vc.score * 100) / 100;
       if (!vc.ok) { rep.vel.estimate = true; rep.vel.viewOk = false; if (!viewNote) { viewNote = `Speeds are estimates — the phone wasn’t ${vc.advice} for this lift. Film with the phone ${vc.advice}`; viewWarnDue = true; } }
@@ -1245,7 +1255,19 @@ function rollNumber(el, to, fmt) {
 function showPanel(on) { $('vp').hidden = !on; $('stage').classList.toggle('has-vp', on); }
 
 // ── Feedback ─────────────────────────────────────────────
+// Reps read again (a set re-read part way): drawn without their cues.
+let quiet = false;
+// How long the lift must be out of sight before the page says so, and what it says.
+const LOST_WARN_SECS = 0.5;
+const PART_WORD = { hand: 'hand', wrist: 'hand', elbow: 'elbow', shoulder: 'shoulder', hip: 'hips', knee: 'knee', ankle: 'foot' };
+function lostText(o) {
+  if (o.why === 'nobody') return EX.finding || 'Get set — finding you';
+  if (o.why === 'blocked') return 'Someone is in front of you';
+  const w = PART_WORD[o.part];
+  return w ? `Can’t see your ${w} clearly` : EX.lost;
+}
 function beep(freq, dur = 0.09) {
+  if (quiet) return;
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     const o = audio.createOscillator(), g = audio.createGain();
@@ -1254,7 +1276,7 @@ function beep(freq, dur = 0.09) {
     o.start(); o.stop(audio.currentTime + dur + 0.02);
   } catch {}
 }
-const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+const buzz = (p) => { if (quiet) return; try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 /** A rep's tap: one light tap when it counts, two when it's short. The app's own haptics where there are some. */
 // iPhone browsers can't vibrate, and the silent switch mutes the beeps: a lifter on silent would get no
 // rep cue at all. So the screen's edge flashes too (green counted, amber short).
@@ -1266,6 +1288,7 @@ function flashCue(kind) {
   requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transition = 'opacity .35s ease-out'; f.style.opacity = '0'; }));
 }
 function haptic(kind) {
+  if (quiet) return;
   const H = window.Capacitor?.Plugins?.Haptics;
   if (!H && !('vibrate' in navigator)) flashCue(kind);
   if (!H) { buzz(kind === 'short' ? [18, 70, 18] : 14); return; }
@@ -1329,10 +1352,12 @@ const SFX = {
   unclear: () => tone(520, 0, 0.09, { vol: 0.35 }),                                                                 // one soft blip
   end: () => tone(196, 0, 1.2, { type: 'triangle', flat: true }),                                                   // one long low tone
 };
-function sfx(name) { if (!soundOn || !actx) return; try { SFX[name](); } catch {} }
+function sfx(name) { if (quiet || !soundOn || !actx) return; try { SFX[name](); } catch {} }
 let reasonTimer = 0;
 function flash(kind, text) {
+  if (quiet) return;
   const f = $('flash');
+
   f.className = 'flash ' + kind; void f.offsetWidth; f.classList.add('go');
   if (!text) return;
   const r = $('reason'); r.textContent = text; r.classList.add('on');
@@ -1432,6 +1457,17 @@ async function loadTracker() {
       catch { handLandmarker = await HandLandmarker.createFromOptions(files, hopts('CPU')); }
     } catch (err) { console.warn('hand model unavailable:', err); handLandmarker = null; }
   }
+  // A model's first frame takes far longer than the rest (it sets itself up on the GPU): done now, on a blank
+  // picture, so the first frames of the set aren't lost waiting for it (the camera's frames don't wait). A blank
+  // picture has nobody in it, so the model has nothing to carry into the set's first frame.
+  try {
+    const blank = document.createElement('canvas'); blank.width = 64; blank.height = 64;
+    blank.getContext('2d').fillRect(0, 0, 64, 64);
+    const ts = Math.max(0, lastTs + 1);
+    landmarker.detectForVideo(blank, ts);
+    if (handLandmarker) handLandmarker.detectForVideo(blank, ts);
+    lastTs = ts;
+  } catch (err) { console.warn('model warm-up failed:', err); }
   return landmarker;
 }
 
@@ -1485,36 +1521,97 @@ async function startCamera() {
   }
 }
 
+// A video file is read frame by frame, never played. Played, the pose model read whichever frames it kept up
+// with: the first half second went while the model warmed up (rep 1 was often lost), and a busy phone dropped
+// different frames on every run, so the same video gave different reps and speeds. Instead the video stays
+// paused and is stepped through a fixed grid of times (FILE_FPS a second, half a step in: the middle of each
+// frame of a 30 or 60 fps video); each step waits until that frame is on screen, and every step is read.
+// The model is made afresh for each file: it follows the body from one frame to the next, so what it last saw
+// (another clip, an earlier run) would change this one's first frames. Same video, same tracker, same model,
+// same device → the same frames, reps and speeds.
+const FILE_FPS = 30;
 async function startFile(file) {
   if (starting) return;
   starting = true;
   const generation = ++startGeneration;
   source = 'file';
   try {
-    await loadTracker();
-    if (generation !== startGeneration) return;
     stopStream();
+    await freshModels();
+    if (generation !== startGeneration) return;
     if (sourceURL) URL.revokeObjectURL(sourceURL);
     sourceURL = URL.createObjectURL(file);
-    video.srcObject = null; video.src = sourceURL; video.classList.remove('mirror');
+    video.pause(); video.srcObject = null; video.onended = null; video.muted = true; video.playsInline = true; video.preload = 'auto';
+    video.src = sourceURL; video.classList.remove('mirror');
     lensUsed = '1x'; showLens();
-    video.onended = () => endSet();
-    await playVideo(video);
-    if (generation !== startGeneration) { video.pause(); return; }
-    begin();
-  } catch (e) { setStatus(e && e.name === 'NotAllowedError' ? 'The phone blocked the video — tap Start again' : 'Couldn’t analyse this video: ' + (e.message || e), 'warn'); }
+    await new Promise((ok, bad) => {
+      if (video.readyState >= 2) return ok();
+      video.onloadeddata = () => { video.onloadeddata = null; video.onerror = null; ok(); };
+      video.onerror = () => { video.onloadeddata = null; video.onerror = null; bad(new Error('this video can’t be read here')); };
+    });
+    if (generation !== startGeneration) return;
+    begin({ stepped: true });
+    stepFile(generation).catch((e) => { console.error('file analysis stopped:', e); if (generation === startGeneration) { setStatus('Couldn’t read the rest of this video: ' + (e.message || e), 'warn'); endSet(); } });
+  } catch (e) { setStatus('Couldn’t analyse this video: ' + (e.message || e), 'warn'); }
   finally { starting = false; }
 }
+/** Seek the paused video to t (s) and wait until that frame is ready to be read. */
+function seekFrame(t) {
+  return new Promise((ok) => {
+    const done = () => { video.removeEventListener('seeked', done); clearTimeout(slow); ok(); };
+    // A seek that never reports back (a broken file): carry on rather than hang; the frame read is whatever is shown.
+    const slow = setTimeout(done, 5000);
+    video.addEventListener('seeked', done);
+    video.currentTime = t;
+  });
+}
+/** Every step of the file, in order, each read once (see FILE_FPS). The set ends at the last step. */
+async function stepFile(generation) {
+  const dur = video.duration, step = 1 / FILE_FPS;
+  if (!(dur > 0)) throw new Error('the video has no length');
+  const n = Math.max(1, Math.floor((dur - step / 2) / step) + 1);
+  fileProgress(0);
+  for (let k = 0; k < n; k++) {
+    const t = Math.min(dur - 0.001, (k + 0.5) * step);
+    await seekFrame(t);
+    if (generation !== startGeneration || phase === 'idle' || phase === 'done' || source !== 'file') { fileProgress(null); return; }
+    // The frame's time is the time stepped to (frames stay 1/FILE_FPS s apart), never the clock's.
+    processFrame(Math.round(t * 1e6) / 1e3);
+    if (k % 15 === 0) fileProgress((k + 1) / n);
+  }
+  fileProgress(null);
+  if (generation === startGeneration && phase !== 'idle' && phase !== 'done') endSet();
+}
+/** Progress through a file being read (0–1), or null to hide it. */
+function fileProgress(p) {
+  const el = $('file-prog');
+  if (!el) return;
+  el.hidden = p == null;
+  if (p != null) el.firstElementChild.style.width = `${Math.round(p * 100)}%`;
+}
+/**
+ * The pose (and hand) model made afresh, with its clock from zero. For each file, so nothing another clip or an
+ * earlier run left in the model's tracking changes this file's frames.
+ */
+async function freshModels() {
+  try { landmarker?.close?.(); } catch {}
+  try { handLandmarker?.close?.(); } catch {}
+  landmarker = null; handLandmarker = null; lastTs = -1; tsShift = 0;
+  await loadTracker();
+}
 
-function begin() {
+function begin({ stepped = false } = {}) {
   if (!EX.pullup) beep(660, 0.04);
   startRecording();
   if (LAB) { LAB.rec.reset(); LAB.rec.setOffset(recT0); LAB.camera = stream?.getVideoTracks?.()[0]?.getSettings?.() || null; }
   resetSet(); phase = 'finding'; show('live'); showPanel(SPEED); plateStart(); if (SPEED) renderPanel();
   setStatus(EX.finding);
-  cancelAnimationFrame(raf); if (!RVFC) raf = requestAnimationFrame(loop);
+  cancelAnimationFrame(raf); stopFrames();
   setLastMs = -Infinity; lastVideoT = -1; frameClock.reset();
-  if (RVFC) { stopFrames(); if (!demo) rvfcId = video.requestVideoFrameCallback(onVideoFrame); }
+  // A file is stepped through by stepFile (every frame, in order): no playback loop.
+  if (stepped) return;
+  if (!RVFC) raf = requestAnimationFrame(loop);
+  else if (!demo) rvfcId = video.requestVideoFrameCallback(onVideoFrame);
 }
 
 function stopStream() { if (RVFC) stopFrames(); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
@@ -1902,11 +1999,15 @@ function liftFrame(poses, t, vw, vh, worlds) {
   // followed so far, whatever was counted belonged to them, so the count started again. So did a change of
   // measure mid-set (the elbow went out of view, so it's the hand now): a standard in elbow degrees can't
   // judge reps measured in hand lengths.
+  // A re-read (ev.rebuilt): the set's frames so far were read again on the decision, and its reps come back
+  // in this frame's events: redrawn quietly (no beeps for reps already done), and the page says they were kept.
+  let rebuilt = null;
   for (const ev of out.events) {
     if (ev.type !== 'restart') continue;
     barTrace = []; trace = []; pendingVel = null; liveHist = [];
     $('chips').innerHTML = ''; updateCounts();
-    setStatus(ev.why === 'switched' ? 'Found you — counting from your next rep' : 'Following your hand now — counting from your next rep', 'good');
+    if (ev.rebuilt) rebuilt = ev;
+    else setStatus(ev.why === 'switched' ? 'Found you — counting from your next rep' : 'Following your hand now — counting from your next rep', 'good');
   }
   if (phase === 'finding') {
     // Lifting straight away: the rep is already counted (the session counts from the first frame).
@@ -1925,8 +2026,15 @@ function liftFrame(poses, t, vw, vh, worlds) {
   // position never joins the other's).
   pushBar(t, out.side === barSide ? out.path : NaN);
   barSide = out.side;
-  for (const ev of out.events) if (ev.type !== 'restart') onEvent(ev);
-  if (!ok && phase === 'live') setStatus(EX.lost, 'warn');
+  if (rebuilt) quiet = true;
+  try { for (const ev of out.events) if (ev.type !== 'restart') onEvent(ev); } finally { quiet = false; }
+  if (rebuilt) {
+    const n = counter ? counter.summary().counted : 0;
+    setStatus(rebuilt.why === 'switched' ? `Found you — set read again on you${n ? ` (${n} counted)` : ''}` : `Following your hand now — set read again${n ? ` (${n} counted)` : ''}`, 'good');
+  }
+  // Out of sight for a moment (a frame the model missed, a jump held back): nothing to say. Only a loss that
+  // lasts is told, naming what can't be seen.
+  if (!ok && phase === 'live' && out.lostFor >= LOST_WARN_SECS) setStatus(lostText(out), 'warn');
   updateMeter();
   draw(out.lm ? { p: out.lm, ok, a } : null, vw, vh);
 }
@@ -2063,7 +2171,7 @@ function onEvent(ev) {
     if (r.result === 'counted') { sfx('counted'); buzz(35); flash('good'); setStatus(`Rep ${counter.summary().counted}`, 'good'); }
     else if (r.result === 'short') { const why = shortReasons(r); sfx('short'); buzz([200, 100, 200]); flash('bad', why); setStatus(`Short — ${why}`, 'warn'); }
     else { sfx('unclear'); setStatus(`Unclear rep — the camera lost your ${EX.part}`, 'warn'); }
-  } else if (ev.type === 'rep' || ev.type === 'update') {
+  } else if ((ev.type === 'rep' || ev.type === 'update') && !ev.removed) { // a merge (two sides' reps found to be one): redrawn above, no new cue
     if (r.result === 'counted') { beep(988); haptic('counted'); setStatus(`Rep ${counter.summary().counted}`, 'good'); }
     else if (r.result === 'short') { beep(330, 0.14); haptic('short'); setStatus(r.shortFinish && r.shortStart ? `Short — missed the ${EX.start} and the ${EX.finish}` : r.shortFinish ? `Short — missed the ${EX.finish}` : `Short — missed the ${EX.start}`, 'warn'); }
     else setStatus(`Unclear rep — the camera lost your ${EX.part}`, 'warn');

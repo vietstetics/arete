@@ -46,7 +46,12 @@ export const LIFTS = {
   curl: { name: 'Curl', plane: 'sagittal', action: 'Elbow flexion', muscles: 'Biceps, brachialis', limb: 'arm', value: sided('elbow'), both: false, minRange: 40, hysteresis: 20, fmt: deg, per: Math.PI / 180, unit: 0.2, end: 'wrist', start: 'stretch', finish: 'top' },
   triceps: { name: 'Triceps extension', plane: 'sagittal', action: 'Elbow extension', muscles: 'Triceps', limb: 'arm', value: inv('elbow'), both: false, minRange: 35, hysteresis: 15, fmt: fromInv, per: Math.PI / 180, unit: 0.2, handPath: { minRange: 150, hysteresis: 60 }, end: 'wrist', start: 'bent', finish: 'lockout' },
   press: { name: 'Chest press', plane: 'sagittal', action: 'Shoulder flexion + elbow extension', muscles: 'Chest, front delts, triceps', limb: 'arm', value: (f, s) => 100 - 100 * f['reach' + s], depth: 'toward', both: true, minRange: 12, hysteresis: 6, fmt: (v) => `${Math.round(100 - v)}%`, per: 1 / 100, unit: 0.332, end: 'wrist', start: 'hands back', finish: 'lockout' },
-  shoulderPress: { name: 'Shoulder press', plane: 'frontal', action: 'Shoulder abduction / flexion overhead', muscles: 'Delts, triceps', limb: 'arm', value: (f, s) => -100 * f['handUp' + s], both: true, minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.186, end: 'wrist', start: 'bottom', finish: 'lockout' },
+  shoulderPress: { name: 'Shoulder press', plane: 'frontal', action: 'Shoulder abduction / flexion overhead', muscles: 'Delts, triceps', limb: 'arm', value: (f, s) => -100 * f['handUp' + s], both: true, minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(-v)}%`, end: 'wrist', start: 'bottom', finish: 'lockout',
+    // Speed: the wrists' travel along the line they move on (travelAxis), in the set's arm lengths × the arm
+    // (shoulder → wrist, 0.332 of height). Hand height along the torso in upper arms read 1.7× the Vitruve on the
+    // handle (CAL-1211-11): the model's upper arm is short against its forearm, and a reclined seat tilts the torso
+    // the height was measured along (hands in front of the chest at the bottom read far below the shoulder).
+    travelAxis: true, armRef: true, per: 1, unit: 0.332 },
   pulldown: { name: 'Pull-down', plane: 'frontal', action: 'Shoulder adduction / extension', muscles: 'Lats, biceps, rear delts', limb: 'arm', value: (f, s) => 100 * f['handUp' + s], both: true, minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.186, end: 'wrist', start: 'arms up', finish: 'chest' },
   row: { name: 'Row', plane: 'sagittal', action: 'Shoulder extension + elbow flexion', muscles: 'Lats, mid back, biceps', limb: 'arm', value: (f, s) => 100 * f['reach' + s], depth: 'away', both: true, minRange: 15, hysteresis: 8, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.332, end: 'wrist', start: 'arms long', finish: 'chest' },
   dip: { name: 'Dip', plane: 'sagittal', action: 'Elbow extension + shoulder flexion', muscles: 'Chest, triceps, front delts', limb: 'arm', value: inv('elbow'), both: true, minRange: 40, hysteresis: 20, fmt: fromInv, travel: (f) => { const v = [f.handUpL, f.handUpR].filter(Number.isFinite); return v.length ? -v.reduce((a, b) => a + b, 0) / v.length : NaN; }, per: 1, unit: 0.186, end: 'shoulder', start: 'bottom', finish: 'lockout' },
@@ -81,6 +86,9 @@ export const LIFTS = {
 // Registry-led versions (features/velocity/data/trackingRegistry.js): the same movement and rep counting,
 // with speed read at the point the exercise tracking registry names. Each is chosen by the camera plan
 // (features/velocity/services/cameraPlan.js); the originals stay for anything still using them.
+// A side's wrist rise can be read: shoulder and elbow clear, the wrist at least as clear as a stand-in wrist needs
+// (FB_WRIST_VIS: the frames a hidden hand is read from still have a travel).
+const riseOk = (f, s) => f.visSE[s] >= 0.5 && f.visW[s] >= 0.2;
 const meanOf = (a, b) => { const v = [a, b].filter(Number.isFinite); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN; };
 const RAD = Math.PI / 180;
 Object.assign(LIFTS, {
@@ -95,6 +103,26 @@ Object.assign(LIFTS, {
   // travel away from the fixed feet (shoulder→ankle in leg lengths × leg length).
   hackSquatShoulders: { ...LIFTS.hackSquat, name: 'Hack squat (shoulders)', travel: (f) => meanOf(f.shAnkleL, f.shAnkleR), per: 1, end: 'shoulders' },
 });
+
+// What a lift must see. The lateral raise is the upper arm's angle (shoulder and elbow): the hand holding the
+// dumbbell isn't part of it, so a wrist hidden behind the weight must never stop it (it did: up to a third of a
+// machine lateral raise's frames had no reading). Every other arm lift needs shoulder, elbow and wrist.
+LIFTS.lateralRaise.need = 'upperArm';
+LIFTS.lateralRaiseWrist.need = 'upperArm';
+// Secondary readings, in order: when the joints a lift is measured on aren't clearly seen, the first of these that
+// is takes over for those frames (createLiftTracker, `handover`). Nothing else ever stands in.
+//   'wrist': the wrist where the pose model places it from the forearm. A dumbbell or the hand over the wrist
+//     lowers its score first while the model still places it from the forearm; trusted only while the shoulder and
+//     elbow are clearly seen and the forearm keeps the length it has when clearly seen (within FORE_TOL). The same
+//     point, so the same value: on real clips it reads within about 5° of a clearly seen wrist at the median
+//     (2° clearly seen), so a rep that leans on it has its speed marked an estimate.
+//   'elbow': another point, which moves less than the hands: the elbow's own height (shoulder press, pull-down)
+//     or the elbows' gap (fly), put on the lift's own scale by a straight-line fit over this set's frames where
+//     both were seen, used only once that fit is close (ELBOW_FIT_RMS) over a rep-sized range.
+for (const k of ['curl', 'triceps', 'press', 'row', 'shoulderPress', 'pulldown', 'dip', 'fly']) LIFTS[k].fallback = ['wrist'];
+LIFTS.shoulderPress.fallback.push('elbow'); LIFTS.shoulderPress.elbowValue = (f, s) => -100 * f['elbowUp' + s];
+LIFTS.pulldown.fallback.push('elbow'); LIFTS.pulldown.elbowValue = (f, s) => 100 * f['elbowUp' + s];
+LIFTS.fly.fallback.push('elbow'); LIFTS.fly.elbowValue = (f) => 100 * f.elbowGap;
 
 /**
  * Is the phone where this lift's speed can be read? 1 = looking straight at the plane the measured point
@@ -138,6 +166,15 @@ const SLOW_SECS = 1.0; // seconds of a body width's readings its running median 
 // of straight on for an average build), or at PALM_FACING_MIN or more with the model's at PALM_FACING_3D
 // or more. An average build 45° round reads 0.71 in the picture: joints.
 const PALM_FACING = 0.9, PALM_FACING_MIN = 0.75, PALM_FACING_3D = 0.6;
+// Secondary readings (LIFTS[..].fallback): the wrist placed from the forearm needs at least FB_WRIST_VIS (the
+// model's score) and a forearm within FORE_TOL of its clearly seen length (the median of the last FIT_SECS, once
+// FORE_MIN_N clear frames exist); the elbow's fit needs FIT_MIN_N pairs over half a rep's range, with its residual
+// under ELBOW_FIT_RMS of the lift's hysteresis. A hand-over keeps the reading where it was (HANDOVER_SECS at most
+// since the last reading), and going back to the primary blends any difference out over BLEND_SECS: the speed
+// never jumps where the point read changes.
+const AXIS_SECS = 6; // seconds of wrist positions a press's line of travel is found from (def.travelAxis)
+const FB_WRIST_VIS = 0.2, FORE_TOL = 0.15, FORE_MIN_N = 15, FIT_SECS = 20, FIT_MIN_N = 15, ELBOW_FIT_RMS = 0.35, HANDOVER_SECS = 0.3, BLEND_SECS = 0.2;
+
 
 export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0.04, side: fixedSide = null, medianSecs = 0.15, otherRest = 0, preset = null } = {}) {
   const def = LIFTS[key];
@@ -163,11 +200,53 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
   let locked = null, lead = null, frameNo = 0, switched = false;
   const leadLog = []; // who was followed, frame by frame, over the last 2 s
   const hp = { sh: null, last: null, refs: [], seenArm: [], jointOk: [], vals: [], sideVals: { L: [], R: [] }, fixed: false, path: [], axis: null, fore: [] };
+  // A set re-read on a decision made later in it (liftSession.js): the measure it changed to (elbow or hand),
+  // kept for the whole re-read, and who turned out to be the lifter (where they were and their size in the
+  // picture), followed from the first frame they're seen.
+  if (def.handPath && preset && (preset.hand === 'hand' || preset.hand === 'joints')) { mode = preset.hand; hp.locked = true; }
+  // …and where the shoulder was, as the set had smoothed it so far (the hand is measured from it: started cold,
+  // it wanders between the bodies in the picture for the first second and moves the hand's reading with it).
+  if (def.handPath && preset && Array.isArray(preset.sh) && preset.sh.every(Number.isFinite)) hp.sh = preset.sh.slice();
+  const presetLifter = preset && preset.lifter && Array.isArray(preset.lifter.c) && preset.lifter.size > 0 ? preset.lifter : null;
   const travelEuro = oneEuro({ minCutoff, beta });
   // The same running median as the value: a frame or two where the model jumps the shoulders or
   // wrists would otherwise be read as the body flying up (a dip rep twice as fast as the rest).
   let travelWin = [];
   const travelFilter = (v, t) => travelEuro.filter(medianOf(travelWin, v, t), t);
+  // def.armRef: the arm's length a travel is measured in, as its median over the arms clearly seen in the last
+  // FIT_SECS (an arm pointing at the phone reads short: one frame's length would stretch that frame's travel).
+  let armHist = [], axHist = [], axFixed = null;
+  // def.travelAxis: the wrists (from the shoulders, 3D) along the line they have moved on over the last AXIS_SECS, in
+  // the set's arm lengths. The line is the main direction of their positions (a press goes where the machine
+  // sends it, whichever way the seat leans and wherever the phone is); "lifting" is the end along the torso's up.
+  // Until the wrists have moved more than a tenth of an arm: the torso's up. Once they have moved like a rep (a
+  // quarter of an arm), the line is kept for the set: a line found again every frame wobbles, and the wobble
+  // shortens the lift the speed is timed over.
+  function axisTravel(f, t) {
+    const sides = ['L', 'R'].filter((s) => riseOk(f, s) && Array.isArray(f['wristRel' + s]));
+    const arm = armRef(f, t);
+    if (!sides.length || !(arm > 0) || !Array.isArray(f.up)) return NaN;
+    const v = [0, 1, 2].map((k) => sides.reduce((a, s) => a + f['wristRel' + s][k], 0) / sides.length);
+    axHist.push({ t, v }); while (axHist.length > 1 && t - axHist[0].t > AXIS_SECS) axHist.shift();
+    let axis = axFixed || f.up;
+    if (!axFixed && axHist.length >= 15) {
+      const n = axHist.length, m = [0, 1, 2].map((k) => axHist.reduce((a, q) => a + q.v[k], 0) / n);
+      const C = [0, 1, 2].map((i) => [0, 1, 2].map((j) => axHist.reduce((a, q) => a + (q.v[i] - m[i]) * (q.v[j] - m[j]), 0) / n));
+      let e = f.up.slice();
+      for (let it = 0; it < 30; it++) { const x = [0, 1, 2].map((i) => C[i][0] * e[0] + C[i][1] * e[1] + C[i][2] * e[2]); const l = Math.hypot(...x); if (!(l > 0)) break; e = x.map((q) => q / l); }
+      const spread = C[0][0] * e[0] * e[0] + C[1][1] * e[1] * e[1] + C[2][2] * e[2] * e[2] + 2 * (C[0][1] * e[0] * e[1] + C[0][2] * e[0] * e[2] + C[1][2] * e[1] * e[2]);
+      if (spread > (0.1 * arm) ** 2) axis = e[0] * f.up[0] + e[1] * f.up[1] + e[2] * f.up[2] < 0 ? e.map((q) => -q) : e;
+      if (spread > (0.25 * arm) ** 2) axFixed = axis;
+    }
+    return (v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2]) / arm;
+  }
+  function armRef(f, t) {
+    const a = meanOf(f.vis.L >= minVis ? f.armLenL : NaN, f.vis.R >= minVis ? f.armLenR : NaN);
+    if (Number.isFinite(a) && a > 0) { armHist.push({ t, v: a }); while (armHist.length > 1 && t - armHist[0].t > FIT_SECS) armHist.shift(); }
+    if (armHist.length < 5) return Number.isFinite(a) && a > 0 ? a : NaN;
+    const s = armHist.map((q) => q.v).sort((x, y) => x - y);
+    return s[s.length >> 1];
+  }
   const whoReset = () => {};
   // A jump no body makes between two frames (more than 1.2 × the lift's smallest rep in 1/30 s): the model
   // put a limb somewhere else for a moment (left and right swapped, a joint snapped to the wrong place).
@@ -204,7 +283,87 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
   let shown = null; // the lifter's landmarks this frame (left and right put right), for drawing
   let shownWorld = null; // the same lifter's world landmarks (point-path speed: features/velocity/services/pointPath.js)
   const facings = [], palmHist = { L: [], R: [] }, palmRef = { L: preset?.palmRef?.L ?? null, R: preset?.palmRef?.R ?? null };
-  const visOf = (f, s) => (def.limb === 'leg' ? f.legVis[s] : def.limb === 'hip' ? f.hipVis[s] : def.limb === 'body' ? f.hipsVis[s] : f.vis[s]);
+  const visOf = (f, s) => (def.limb === 'leg' ? f.legVis[s] : def.limb === 'hip' ? f.hipVis[s] : def.limb === 'body' ? f.hipsVis[s] : def.need === 'upperArm' ? f.visSE[s] : f.vis[s]);
+  // Which of the lift's joints is least clearly seen on a side (what to tell the lifter when nothing can be read).
+  const PART_OF = { arm: [[11, 12, 'shoulder'], [13, 14, 'elbow'], [15, 16, 'hand']], leg: [[23, 24, 'hip'], [25, 26, 'knee'], [27, 28, 'ankle']], hip: [[11, 12, 'shoulder'], [23, 24, 'hip'], [25, 26, 'knee']], body: [[23, 24, 'hip']] };
+  function hiddenPart(lm, s) {
+    const parts = (PART_OF[def.limb] || PART_OF.arm).slice(0, def.need === 'upperArm' ? 2 : 3);
+    let worst = null, wv = Infinity;
+    for (const [l, r, name] of parts) { const q = lm && lm[s === 'R' ? r : l]; const v = q ? q.visibility ?? 1 : 0; if (v < wv) { wv = v; worst = name; } }
+    return worst;
+  }
+  // Secondary readings (def.fallback), per side ('P': lifts measured between both sides): the forearm's clearly
+  // seen lengths, the elbow fit's pairs, and the hand-over between them (source, offset, blend).
+  const fbState = () => ({ seen: [], fore: [], pairs: [], fit: null, fitN: -1, src: null, off: 0, last: NaN, lastT: -Infinity, back: null });
+  const fb = { L: fbState(), R: fbState(), P: fbState() };
+  const median = (xs) => { const v = xs.slice().sort((a, b) => a - b); return v.length ? v[(v.length - 1) >> 1] : NaN; };
+  function learnFore(f, s, t) {
+    const st = fb[s];
+    if (f.vis[s] >= minVis && f.foreLen[s] > 0) { st.fore.push({ t, v: f.foreLen[s] }); while (st.fore.length > 1 && t - st.fore[0].t > FIT_SECS) st.fore.shift(); }
+  }
+  /** The wrist the model placed from the forearm, on side s: usable now? (see FB_WRIST_VIS, FORE_TOL) */
+  function wristOk(f, s) {
+    const st = fb[s];
+    if (!(f.visSE[s] >= minVis) || !(f.visW[s] >= FB_WRIST_VIS) || st.fore.length < FORE_MIN_N) return false;
+    const ref = median(st.fore.map((q) => q.v));
+    return ref > 0 && Math.abs(f.foreLen[s] / ref - 1) <= FORE_TOL;
+  }
+  /** The elbow's straight-line fit onto the lift's value ({ a, b, rms }), or null until it is close enough. */
+  function elbowFit(st) {
+    if (st.fitN === st.pairs.length && st.fit !== undefined) return st.fit;
+    st.fitN = st.pairs.length; st.fit = null;
+    const P = st.pairs;
+    if (P.length < FIT_MIN_N) return null;
+    const ps = P.map((q) => q.p).sort((a, b) => a - b);
+    if (ps[Math.floor(0.9 * (ps.length - 1))] - ps[Math.floor(0.1 * (ps.length - 1))] < 0.5 * def.minRange) return null;
+    let me = 0, mp = 0; for (const q of P) { me += q.e; mp += q.p; } me /= P.length; mp /= P.length;
+    let see = 0, sep = 0; for (const q of P) { see += (q.e - me) ** 2; sep += (q.e - me) * (q.p - mp); }
+    if (!(see > 0)) return null;
+    const b = sep / see, a = mp - b * me;
+    if (!(b > 0)) return null; // the elbow must move the same way as the hands
+    let rr = 0; for (const q of P) rr += (q.p - a - b * q.e) ** 2;
+    const rms = Math.sqrt(rr / P.length);
+    if (rms > ELBOW_FIT_RMS * def.hysteresis) return null;
+    st.fit = { a, b, rms };
+    return st.fit;
+  }
+  /**
+   * One side's reading this frame: the primary (the lift's own joints, clearly seen) or the first secondary that
+   * can be read (def.fallback), with the hand-over kept continuous. prim / primOk: the primary's value and whether
+   * it was seen. wrist(): the wrist placed from the forearm can be read; elbow(): the elbow's raw value (NaN: not
+   * seen). Returns { v, src } (src 'primary' | 'wrist' | 'elbow' | null).
+   */
+  function handover(st, t, prim, primOk, wrist, elbow) {
+    if (primOk && def.elbowValue) { const e = elbow(); if (Number.isFinite(e)) { st.pairs.push({ t, p: prim, e }); while (st.pairs.length > 1 && t - st.pairs[0].t > FIT_SECS) st.pairs.shift(); } }
+    let v = NaN, src = null;
+    // How clearly this side was read over the last second: a stand-in takes over only from a side read clearly up
+    // to then (a hand hidden by the weight mid-set), never for a side the model only half sees all along (a far
+    // arm, a bystander's), then keeps going while it stays usable without a break.
+    st.seen.push({ t, ok: !!primOk }); while (st.seen.length > 1 && t - st.seen[0].t > 1) st.seen.shift();
+    const going = st.src && st.src !== 'primary' && t - st.lastT <= HANDOVER_SECS;
+    const clearBefore = st.seen.filter((q) => q.ok).length >= 0.6 * st.seen.length;
+    if (primOk) { v = prim; src = 'primary'; }
+    else if (going || clearBefore) for (const k of def.fallback || []) {
+      // The wrist placed from the forearm: the primary's own formula on that wrist (prim, computed whatever its score).
+      if (k === 'wrist' && Number.isFinite(prim) && wrist()) { v = prim; src = 'wrist'; break; }
+      if (k === 'elbow') { const m = elbowFit(st), e = elbow(); if (m && Number.isFinite(e)) { v = m.a + m.b * e; src = 'elbow'; break; } }
+    }
+    if (!Number.isFinite(v)) return { v: NaN, src: null };
+    const near = t - st.lastT <= HANDOVER_SECS && Number.isFinite(st.last);
+    let out;
+    if (src === 'primary') {
+      if (st.src && st.src !== 'primary' && near) st.back = { r: st.last - v, t0: t };
+      const k = st.back ? 1 - (t - st.back.t0) / BLEND_SECS : 0;
+      if (k <= 0) st.back = null;
+      out = v + (st.back ? st.back.r * k : 0);
+    } else {
+      if (src !== st.src) { st.off = near ? st.last - v : 0; st.back = null; }
+      out = v + st.off;
+    }
+    st.src = src; st.last = out; st.lastT = t;
+    return { v: out, src };
+  }
+
   const spread = (xs) => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length > 5 ? v[Math.floor(v.length * 0.95)] - v[Math.floor(v.length * 0.05)] : 0; };
   return {
     def,
@@ -230,7 +389,17 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       if (def.depth) return mode === 'joints' || (mode === 'palm' && (palmRef.L != null || palmRef.R != null));
       return true;
     },
-    get calibration() { return { mode: def.depth ? mode : null, scaleRef, palmRef: { ...palmRef } }; },
+    get calibration() {
+      return {
+        mode: def.depth ? mode : null, scaleRef, palmRef: { ...palmRef },
+        hand: def.handPath && (mode === 'hand' || mode === 'joints') ? mode : null,
+        sh: def.handPath && hp.sh ? hp.sh.slice() : null,
+
+        lifter: locked ? { c: locked.c.slice(), size: locked.size, first: locked.first } : null,
+      };
+    },
+    /** When the person followed as the lifter was first seen (s), or null before anyone is. */
+    get lifterSince() { return locked ? locked.first : null; },
     /** In hand mode: is the hand's size in metres this lifter's own (measured against their forearm) or the adult average? */
     get unitMeasured() { return mode === 'hand' ? hp.fore.length >= FORE_MIN : true; },
     /** Smallest movement that is a rep, and how far past a turn it must go, in this set's measure. */
@@ -255,8 +424,9 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       // The moving point's path: how far it has travelled, counted up while lifting (the value falling)
       // and down while lowering, in the lift's own body unit, so speed is the same from any angle.
       // Travel so far, counted up while lifting (the value falls as you lift).
-      const tv = r.ok && def.travel ? def.travel(r.f) : NaN;
-      const path = !r.ok ? NaN : mode === 'palm' ? -r.value / 100 : def.travel ? (Number.isFinite(tv) ? travelFilter(tv, t) : NaN) : -r.value * def.per;
+      const tv = !r.ok ? NaN : def.travelAxis ? axisTravel(r.f, t) : def.travel ? def.travel(r.f, def.armRef ? armRef(r.f, t) : undefined) : NaN;
+
+      const path = !r.ok ? NaN : mode === 'palm' ? -r.value / 100 : def.travel || def.travelAxis ? (Number.isFinite(tv) ? travelFilter(tv, t) : NaN) : -r.value * def.per;
       // switched: it had been following someone else (the lifter only showed who they are by lifting):
       // anything counted until now was that other person, so the count should start again.
       return { ...r, path, switched, lm: shown, world: shownWorld, view: viewScore(def, r.f) };
@@ -287,32 +457,51 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
   }
   function chooseLifter(t, list, vw, vh, hands) {
     const seen = [];
-    for (let q of list) {
+    // Every body first, then who each one is: the closest body-person pairs first, so a body further away
+    // (someone in front of the phone) never takes the record of the lifter standing nearer it because the
+    // model happened to list it first.
+    const bodies = [];
+    for (const q of list) {
       // A pull-up is read from the hips alone (the shoulders can be at the picture's top edge, scored low);
       // hip hinges lie back or fold over, so the model scores the shoulders lower while placing them well.
       const fopts = { vw, vh, hands, ...(def.limb === 'body' ? { minVis: 0 } : def.limb === 'hip' ? { minVis: 0.15 } : {}) };
-      let f = liftFeatures(q.lm, q.w, fopts);
+      const f = liftFeatures(q.lm, q.w, fopts);
       if (!f) continue;
-      const src = q.lm;
       const c = [(q.lm[11].x + q.lm[12].x + q.lm[23].x + q.lm[24].x) / 4 * vw, (q.lm[11].y + q.lm[12].y + q.lm[23].y + q.lm[24].y) / 4 * vh];
       const size = pickSize(q, vw, vh);
-      let who = null, bd = Infinity;
-      // The only body in the picture, with a lifter already found: it's them (a hip thrust or a pull-up moves
-      // the body's centre further between frames than anyone walks).
-      // Someone else alone in the picture (walking in front while the lifter is hidden) is far bigger or
-      // somewhere else, so it must be about the lifter's size (within 1.7×) and within 2 of their sizes.
-      if (list.length === 1 && locked && Math.abs(Math.log(size / locked.size)) < Math.log(1.7) && Math.hypot(c[0] - locked.c[0], c[1] - locked.c[1]) < 2 * locked.size) who = locked;
-      for (const pp of who ? [] : people) {
-        if (seen.includes(pp)) continue;
+      // The same person listed twice by the model (it does, for a frame or two): one body, never a second
+      // person (left as someone new right where the lifter is, it could be nearer them next frame than the
+      // lifter's own record, handing that record to a bystander).
+      if (bodies.some((o) => Math.hypot(o.c[0] - c[0], o.c[1] - c[1]) < 0.15 * Math.min(o.size, size) && Math.abs(Math.log(o.size / size)) < Math.log(1.6))) continue;
+      bodies.push({ q, f, fopts, c, size, who: null });
+    }
+    // The only body in the picture, with a lifter already found: it's them (a hip thrust or a pull-up moves
+    // the body's centre further between frames than anyone walks).
+    // Someone else alone in the picture (walking in front while the lifter is hidden) is far bigger or
+    // somewhere else, so it must be about the lifter's size (within 1.7×) and within 2 of their sizes.
+    if (bodies.length === 1 && list.length === 1 && locked && Math.abs(Math.log(bodies[0].size / locked.size)) < Math.log(1.7) && Math.hypot(bodies[0].c[0] - locked.c[0], bodies[0].c[1] - locked.c[1]) < 2 * locked.size) bodies[0].who = locked;
+    const pairs = [];
+    for (const bd of bodies) {
+      if (bd.who) continue;
+      for (const pp of people) {
         // The lifter gets more room (a dip or a jump in the model moves the whole body).
-        const d = Math.hypot(c[0] - pp.c[0], c[1] - pp.c[1]), reach = pp.size * ((pp === locked ? 1.2 : 0.6) + 2 * (t - pp.t));
+        const d = Math.hypot(bd.c[0] - pp.c[0], bd.c[1] - pp.c[1]), reach = pp.size * ((pp === locked ? 1.2 : 0.6) + 2 * (t - pp.t));
         // Someone walking between the lifter and the phone can stand right where the lifter is, but is
         // much bigger in the picture: never the same person.
         // (With only one person in the picture there's no one to mistake them for: the model's size for a
         // body seen from behind can swing by half from one moment to the next.)
-        if (list.length > 1 && Math.abs(Math.log(size / pp.size)) > Math.log(1.35)) continue;
-        if (d < reach && d < bd) { bd = d; who = pp; }
+        if (list.length > 1 && Math.abs(Math.log(bd.size / pp.size)) > Math.log(1.35)) continue;
+        if (d < reach) pairs.push({ d, bd, pp });
       }
+    }
+    pairs.sort((x, y) => x.d - y.d);
+    const taken = new Set();
+    for (const { bd, pp } of pairs) if (!bd.who && !taken.has(pp)) { bd.who = pp; taken.add(pp); }
+    for (const bd of bodies) {
+      let { q, f } = bd;
+      const { fopts, c, size } = bd;
+      const src = q.lm;
+      let who = bd.who;
       if (!who) { who = { c, size, t, first: t, firstFrame: frameNo, seenFrames: 0, vals: [] }; people.push(who); }
       // Left and right the other way round from this person's last frame: the model swapped them (it does,
       // for a few frames, mostly side-on). Put back, so one arm's reading never jumps to the other arm's.
@@ -323,7 +512,19 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       who.vals.push({ t, v: quick(f), L: sideOf(f, 'L'), R: sideOf(f, 'R') }); while (who.vals.length && t - who.vals[0].t > 5) who.vals.shift();
       seen.push(who);
     }
+    // Re-reading a set on who turned out to be the lifter: the body nearest where they were, about their size, is
+    // them from the first frame it's seen (no waiting for them to lift again: what they lifted is what's re-read).
+    // Nearest of everyone in the picture, never just the first close enough: someone can stand right behind them.
+    if (!locked && presetLifter) {
+      let best = null, bd = Infinity;
+      for (const pp of seen) {
+        const d = Math.hypot(pp.c[0] - presetLifter.c[0], pp.c[1] - presetLifter.c[1]) / presetLifter.size + 2 * Math.abs(Math.log(pp.size / presetLifter.size));
+        if (d < bd) { bd = d; best = pp; }
+      }
+      if (best && Math.hypot(best.c[0] - presetLifter.c[0], best.c[1] - presetLifter.c[1]) < 1.5 * presetLifter.size && Math.abs(Math.log(best.size / presetLifter.size)) < Math.log(1.6)) locked = best;
+    }
     frameNo++;
+
     // The lifter gone for over 2 s (the phone moved, they stepped away): choose again.
     if (locked && t - locked.t > 2) locked = null;
     for (let i = people.length - 1; i >= 0; i--) if (t - people[i].t > 3 && people[i] !== locked) people.splice(i, 1);
@@ -409,7 +610,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       const d = Math.hypot(c[0] - anchor[0], c[1] - anchor[1]);
       if (d < bd) { bd = d; best = { c, size }; }
     }
-    if (!best || !hp.sh) return { ok: false, value: NaN, f: null, path: NaN, switched, side: 'hand' };
+    if (!best || !hp.sh) return { ok: false, value: NaN, f: null, path: NaN, switched, side: 'hand', why: 'hidden', part: 'hand' };
     hp.last = best.c;
     // This lifter's palm against their own forearm, whenever the arm holding this hand is clearly seen
     // (elbow and wrist both sure, the forearm near its longest in the picture, i.e. square to the phone).
@@ -442,10 +643,11 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
     if (hp.axis && !hp.fixed && axis) hp.axis = axis; else if (!hp.axis && axis) hp.axis = axis;
     const along = hp.axis ? (rel[0] - hp.sh[0]) * hp.axis[0] + (rel[1] - hp.sh[1]) * hp.axis[1] : Math.hypot(rel[0] - hp.sh[0], rel[1] - hp.sh[1]);
     const value = settle((-100 * along) / palm, t, def.handPath.minRange);
-    if (!Number.isFinite(value)) return { ok: false, value: NaN, f: null, path: NaN, switched, side: 'hand' };
+    if (!Number.isFinite(value)) return { ok: false, value: NaN, f: null, path: NaN, switched, side: 'hand', why: 'jump' };
     hp.vals.push({ t, v: value }); keep(hp.vals, t, 300 * FRAME - 1e-6);
     if (spreadOf(hp.vals) >= def.handPath.minRange) hp.fixed = true;
-    return { ok: true, value, f: null, path: -value / 100, switched, side: 'hand' };
+    return { ok: true, value, f: null, path: -value / 100, switched, side: 'hand', src: 'hand' };
+
   }
   function read(t, poses, worlds, vw, vh, hands) {
     {
@@ -453,7 +655,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       const p = chooseLifter(t, list, vw, vh, hands);
       const f = p ? p.f : null;
       shown = p ? p.lm : null; shownWorld = p ? p.w : null;
-      if (!f) return { ok: false, value: NaN, f: null };
+      if (!f) return { ok: false, value: NaN, f: null, why: 'nobody' };
       // Someone between the lifter and the phone (bigger in the picture than the lifter, so nearer the
       // lens) overlapping them: the model guesses the hidden joints with full confidence, so these frames
       // don't count. People behind the lifter look smaller and never block anything.
@@ -465,12 +667,12 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
         if (!(qs > f.torso2d * 1.1)) continue;
         const b = box(q.lm); if (!b) continue;
         const ix = Math.max(0, Math.min(b[2], mine[2]) - Math.max(b[0], mine[0])), iy = Math.max(0, Math.min(b[3], mine[3]) - Math.max(b[1], mine[1]));
-        if (ix * iy > 0.05 * (mine[2] - mine[0]) * (mine[3] - mine[1])) return { ok: false, value: NaN, f: null, blocked: true };
+        if (ix * iy > 0.05 * (mine[2] - mine[0]) * (mine[3] - mine[1])) return { ok: false, value: NaN, f: null, blocked: true, why: 'blocked' };
         // Or covers one of the joints this lift is measured on (their body reaches the hand first).
         const padX = 0.25 * (b[2] - b[0]), padY = 0.05 * (b[3] - b[1]);
         for (const j of def.limb === 'leg' ? [25, 26, 27, 28] : [13, 14, 15, 16]) {
           const x = p.lm[j].x * vw, y = p.lm[j].y * vh;
-          if (x > b[0] - padX && x < b[2] + padX && y > b[1] - padY && y < b[3] + padY) return { ok: false, value: NaN, f: null, blocked: true };
+          if (x > b[0] - padX && x < b[2] + padX && y > b[1] - padY && y < b[3] + padY) return { ok: false, value: NaN, f: null, blocked: true, why: 'blocked' };
         }
       }
       prev = p;
@@ -491,8 +693,16 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
           const xs = slowHist.map((q) => q.v).sort((a, b) => a - b); ref = xs[(xs.length - 1) >> 1];
         }
         const v = def.value(f, null, ref);
-        const sv = ok ? settle(v, t) : NaN;
-        return { ok: Number.isFinite(sv), value: sv, side: 'both', f };
+        let raw = ok ? v : NaN, src = ok ? 'primary' : null;
+        if (def.fallback) {
+          for (const s of ['L', 'R']) learnFore(f, s, t);
+          const r = handover(fb.P, t, v, ok && Number.isFinite(v), () => ['L', 'R'].every((s) => visOf(f, s) >= minVis * 0.6 || wristOk(f, s)),
+            () => (def.elbowValue && Math.min(f.visSE.L, f.visSE.R) >= minVis * 0.6 ? def.elbowValue(f) : NaN));
+          raw = r.v; src = r.src;
+        }
+        const sv = Number.isFinite(raw) ? settle(raw, t) : NaN;
+        const why = Number.isFinite(sv) ? null : Number.isFinite(raw) ? 'jump' : 'hidden';
+        return { ok: Number.isFinite(sv), value: sv, side: 'both', f, src: Number.isFinite(sv) ? src : null, why, part: why === 'hidden' ? hiddenPart(p.lm, visOf(f, 'L') <= visOf(f, 'R') ? 'L' : 'R') : null };
       }
       // Pushes and pulls filmed from in front: the hands travel straight at the lens, which neither the
       // picture nor the model's depth guess shows well, but the hands' size in the picture does. Each
@@ -529,6 +739,15 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
         const b = visOf(f, 'L') >= visOf(f, 'R') ? 'L' : 'R';
         if (visOf(f, b) >= 0.3 && Number.isFinite(val[b]) && (!side || side === b)) seen[b] = true;
       }
+      // A side whose joints aren't clearly seen: its first secondary reading that can be read (def.fallback).
+      const src = { L: seen.L ? 'primary' : null, R: seen.R ? 'primary' : null };
+      if (def.limb === 'arm') for (const s of ['L', 'R']) learnFore(f, s, t);
+      if (def.fallback) for (const s of ['L', 'R']) {
+        const r = handover(fb[s], t, val[s], seen[s], () => wristOk(f, s), () => (def.elbowValue && f.visSE[s] >= minVis ? def.elbowValue(f, s) : NaN));
+        // Nothing to read on this side: its faint reading stays (alternating lifts read a resting far arm from it).
+        if (Number.isFinite(r.v)) { val[s] = r.v; seen[s] = true; src[s] = r.src; }
+
+      }
       for (const s of ['L', 'R']) { hist[s].push({ t, v: seen[s] ? val[s] : NaN }); keep(hist[s], t, 240 * FRAME - 1e-6); }
       let v = NaN, used = null;
       if (fixedSide && def.handPath) {
@@ -551,9 +770,14 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
         const inPicture = J.every((j) => p.lm[j].x > -0.02 && p.lm[j].x < 1.02 && p.lm[j].y > -0.02 && p.lm[j].y < 1.02);
         const ok = Number.isFinite(val[fixedSide]) && (seen[fixedSide] || (resting && inPicture && visOf(f, fixedSide) >= 0.05));
         const sv = ok ? settle(val[fixedSide], t) : NaN;
-        return { ok: Number.isFinite(sv), value: sv, side: fixedSide, f, anySeen };
+        const why = Number.isFinite(sv) ? null : ok ? 'jump' : 'hidden';
+        return { ok: Number.isFinite(sv), value: sv, side: fixedSide, f, anySeen, src: Number.isFinite(sv) ? src[fixedSide] || 'resting' : null, why, part: why === 'hidden' ? hiddenPart(p.lm, fixedSide) : null };
       }
-      if (fixedSide) { const sv = seen[fixedSide] ? settle(val[fixedSide], t) : NaN; return { ok: Number.isFinite(sv), value: sv, side: fixedSide, f, anySeen }; }
+      if (fixedSide) {
+        const sv = seen[fixedSide] ? settle(val[fixedSide], t) : NaN;
+        const why = Number.isFinite(sv) ? null : seen[fixedSide] ? 'jump' : 'hidden';
+        return { ok: Number.isFinite(sv), value: sv, side: fixedSide, f, anySeen, src: Number.isFinite(sv) ? src[fixedSide] : null, why, part: why === 'hidden' ? hiddenPart(p.lm, fixedSide) : null };
+      }
       if (def.both && seen.L && seen.R && Math.abs(val.L - val.R) < 2 * def.minRange) { v = (val.L * visOf(f, 'L') + val.R * visOf(f, 'R')) / (visOf(f, 'L') + visOf(f, 'R')); used = 'both'; }
       else {
         // The side that moves most so far (one-arm lifts), else the side seen best.
@@ -566,7 +790,8 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       }
       const out = settle(v, t), ok = Number.isFinite(out);
       if (def.handPath && ok) { hp.vals.push({ t, v: out }); keep(hp.vals, t, 300 * FRAME - 1e-6); if (spreadOf(hp.vals) >= def.minRange) hp.fixed = true; }
-      return { ok, value: out, side: used, f };
+      const why = ok ? null : Number.isFinite(v) ? 'jump' : 'hidden';
+      return { ok, value: out, side: used, f, src: ok ? (used === 'both' ? (src.L === 'primary' && src.R === 'primary' ? 'primary' : src.L !== 'primary' ? src.L : src.R) : src[used]) : null, why, part: why === 'hidden' ? hiddenPart(p.lm, side || 'L') : null };
     }
   }
 }

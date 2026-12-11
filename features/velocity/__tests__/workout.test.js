@@ -57,7 +57,9 @@ test('relative records never infer physical units and missing original reference
   assert.equal(r.rep1, null);
   assert.equal(r.lossPct, null);
   assert.ok(r.reps.every((x) => x.rel === null && x.loss === null));
-  assert.ok(r.reps.filter((x) => x.result === 'counted').every((x) => x.velocity === 'unclear' && x.mcv === null));
+  // The standard rep's own speed is missing; the other counted reps keep theirs (relative values stay empty).
+  assert.equal(r.reps[0].velocity, 'unclear');
+  assert.ok(r.reps.filter((x) => x.result === 'counted' && x.n !== 1).every((x) => x.velocity === 'ok'));
   missing[0].velocityWhy = 'First rep was occluded';
   assert.equal(buildLiveSetRecord({ reps: missing }).reps[0].why, 'First rep was occluded');
   const none = buildLiveSetRecord({ reps: reps().map((x) => ({ ...x, isStandard: false })) });

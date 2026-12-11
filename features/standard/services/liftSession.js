@@ -39,6 +39,9 @@ const RANK = { counted: 2, short: 1, unclear: 0 };
 // Seconds of frames kept while a side's set-up decision is pending (they take about 1 s from the lifter
 // first being seen; longer only if the lifter isn't found at first, and then there was nothing to read).
 const WARM_SECS = 3;
+// Seconds of the set's frames kept to read it again on a decision made part way through (a new measure, a new
+// lifter): longer than any set; and how many times one set may be re-read (each re-read is from its start).
+const HISTORY_SECS = 180, MAX_REBUILDS = 3;
 const KEYS = ['result', 'isStandard', 'bottom', 'top', 'startT', 'liftT', 'topT', 'shortStart', 'shortFinish'];
 
 /**
@@ -61,13 +64,13 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
   // One-arm lifts done alternately, filmed side-on: the far arm is often scored as hidden. Its reading
   // is still taken while the near arm rests (a copy of the near arm can't rest while it moves).
   const make = (side, preset = null) => createLiftTracker(lift, { ...(side ? { side, otherRest: def.both ? 0 : 25 } : {}), preset });
-  let chans, merged, std, lastSide, locked, act, inputs;
+  let chans, merged, std, lastSide, locked, act, inputs, history, rebuilds, lastOkT = -Infinity;
   // Session decisions (shown, merged, refused), with times; rep ids never repeat within the session.
   let seq = 0, decisions = [], nowT = NaN;
   const decide = (kind, reason, extra = {}) => { decisions.push({ t: nowT, kind, reason, ...extra }); if (decisions.length > 300) decisions.shift(); };
   function reset() {
     chans = sides.map((side) => { const tr = make(side); return { side, tr, warm: tr.warming, rc: null, minRange: null, trace: [], m: null }; });
-    merged = []; std = null; lastSide = null; locked = false; act = null; inputs = [];
+    merged = []; std = null; lastSide = null; locked = false; act = null; inputs = []; history = []; rebuilds = 0;
   }
   reset();
   const counterFor = (c) => {
@@ -96,7 +99,24 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     if (ev.type === 'finish') return;
     if (ev.type === 'settled') {
       const v = viewOf(ev.rep);
-      if (v) { const before = v.result; sync(v); events.push({ type: 'settled', rep: v, ...(v.result !== before ? { changed: true } : {}) }); }
+      if (!v) return;
+      const before = v.result; sync(v);
+      // Its top final now, the rep turns out to be the other side's rep shown just before or after it (one arm
+      // read on both sides, each giving the rep before its top was known): one rep, shown once. Sides that move
+      // on their own only (tied sides are merged on giving, with slack).
+      const twin = sides.length > 1 && slack === 0 ? merged.slice(-4).find((w) => w !== v && !w.parts.some((p) => v.parts.some((q) => q.side === p.side))
+        && w.parts.some((p) => v.parts.some((q) => sameRep(p.rep, q.rep, slack)))) : null;
+      if (twin) {
+        const [keep, gone] = twin.n < v.n ? [twin, v] : [v, twin];
+        keep.parts.push(...gone.parts); keep.cycles.push(...gone.cycles);
+        merged.splice(merged.indexOf(gone), 1);
+        merged.forEach((w, i) => { w.n = i + 1; });
+        const was = keep.result; sync(keep);
+        decide('merged', `${gone.id} and ${keep.id}: one rep read on both sides (found once its top was final)`, { id: keep.id });
+        events.push({ type: 'update', rep: keep, removed: gone.id, ...(keep.result !== was ? { changed: true } : {}) });
+        return;
+      }
+      events.push({ type: 'settled', rep: v, ...(v.result !== before ? { changed: true } : {}) });
       return;
     }
     // A rep given while held part way, judged again as the lift went on: the same shown rep, never a new one.
@@ -110,7 +130,10 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     // One concentric, one shown rep: a side's rep that is already shown is never shown again.
     if (viewOf(rep)) { decide('refused', `side ${c.side ?? '-'} cycle ${rep.cycle}: already shown`, { id: viewOf(rep).id }); return; }
     // The other side's rep at the same time: one rep, done with both.
-    const twin = sides.length > 1 ? merged.slice(-3).reverse().find((v) => v.parts.some((p) => p.side !== c.side && sameRep(p.rep, rep, slack)) && (slack > 0 || !v.parts.some((p) => p.side === c.side))) : null;
+    // A side's unclear rep (it lost the hand part way) on a tied lift has its top placed less surely: a top
+    // within twice the slack of the other side's top is the same rep.
+    const near = (a) => sameRep(a, rep, slack) || (slack > 0 && (a.result === 'unclear' || rep.result === 'unclear') && Math.abs(a.topT - rep.topT) <= 2 * slack);
+    const twin = sides.length > 1 ? merged.slice(-3).reverse().find((v) => v.parts.some((p) => p.side !== c.side && near(p.rep)) && (slack > 0 || !v.parts.some((p) => p.side === c.side))) : null;
     if (twin) {
       twin.parts.push({ side: c.side, rep });
       twin.cycles.push({ side: c.side, cycle: rep.cycle ?? null });
@@ -141,7 +164,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
 
   // One frame's reading of one side into its rep counter.
   function feed(c, t, m, events) {
-    c.trace.push({ t, y: m.ok ? m.path : NaN, view: m.ok ? m.view ?? NaN : NaN });
+    c.trace.push({ t, y: m.ok ? m.path : NaN, view: m.ok ? m.view ?? NaN : NaN, src: m.ok ? m.src || 'primary' : null });
     while (c.trace.length > 2 && t - c.trace[0].t > traceSecs) c.trace.shift();
     const ev = c.rc.push(t, m.ok ? m.value : NaN, m.ok);
     if (ev) onEvent(c, ev, events);
@@ -149,31 +172,87 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
 
   function push(t, poses, worlds, vw, vh, hands = null) {
     const events = [];
-    let restart = null;
     nowT = t;
-    if (chans.some((c) => c.warm)) { inputs.push({ t, poses, worlds, vw, vh, hands }); while (inputs.length > 1 && t - inputs[0].t > WARM_SECS) inputs.shift(); }
+    const frame = { t, poses, worlds, vw, vh, hands };
+    if (chans.some((c) => c.warm)) { inputs.push(frame); while (inputs.length > 1 && t - inputs[0].t > WARM_SECS) inputs.shift(); }
     else if (inputs.length) inputs = [];
+    // The whole set's frames (up to HISTORY_SECS): a decision made later in the set is read back over it.
+    history.push(frame); while (history.length > 1 && t - history[0].t > HISTORY_SECS) history.shift();
+    let restart = null;
     for (const c of chans) {
       c.m = c.tr.push(t, poses, worlds, vw, vh, hands);
+      if (c.m.ok) lastOkT = t;
       if (c.m.switched) restart = 'switched';
       else if (c.tr.counter.minRange !== c.minRange) restart = restart || 'remeasured';
     }
+    if (restart && rebuilds < MAX_REBUILDS) return rebuild(restart, t);
     if (restart) {
-      // Someone else turned out to be the lifter, or the measure changed (the elbow went out of view,
-      // so it's the hand now): what was counted can't be judged on the new reading. Start again.
+      // Re-read too often already (never seen on real sets): what was counted can't be judged on the new
+      // reading, so the count starts again, as it did before re-reading existed.
       const had = merged.length > 0;
       for (const c of chans) { counterFor(c); c.trace = []; }
       merged = []; std = null; lastSide = null;
       decide('restart', restart === 'switched' ? 'someone else turned out to be the lifter: the count started again' : 'the measure changed: the count started again');
       if (had) events.push({ type: 'restart', why: restart });
     }
+    step(t, events);
+    return out(events);
+  }
+
+  /**
+   * A set-up decision changed part way through the set: someone else turned out to be the lifter, or the
+   * measure changed (the elbow went out of view, so it's the hand now). The reps counted so far were read on
+   * the old decision, so they're read again, from the set's frames, on the new one: from the set's start for a
+   * new measure, from when the lifter was first seen for a new lifter. Nothing the lifter did is thrown away
+   * (it used to be: the count started again, and reps 1, 2 and sometimes 3 were lost). The page is told with
+   * { type: 'restart', why, rebuilt: true }, then the re-read reps as usual ('standard', 'rep', 'settled', …).
+   */
+  function rebuild(why, t) {
+    rebuilds++;
+    const events = [];
+    const presets = chans.map((c) => c.tr.calibration);
+    // A new lifter: their own frames only (before they were first seen, someone else was followed).
+    const since = why === 'switched' ? Math.min(...chans.map((c) => c.tr.lifterSince ?? Infinity)) : -Infinity;
+    const frames = history.filter((q) => q.t >= since);
+    const had = merged.length;
+    merged = []; std = null; lastSide = null; locked = false; act = null; inputs = [];
+    chans.forEach((c, i) => {
+      // The measure (and, for a new lifter, who it is) stays as decided; anything decided from the set's first
+      // moments is decided again from the frames read (presses and rows: a fresh palm reference).
+      const p = presets[i];
+      c.tr = make(c.side, { hand: p.hand, sh: p.sh, lifter: why === 'switched' ? p.lifter : null, ...(c.tr.warming ? {} : { scaleRef: p.scaleRef }) });
+
+      c.warm = c.tr.warming && !c.tr.ready;
+      counterFor(c); c.trace = [];
+    });
+    decide('rebuilt', why === 'switched'
+      ? `someone else turned out to be the lifter: the set was read again from ${frames.length ? frames[0].t.toFixed(2) : t.toFixed(2)} s on them`
+      : 'the measure changed: the set was read again from its start on the new measure', { frames: frames.length, had });
+    events.push({ type: 'restart', why, rebuilt: true, had });
+    for (const q of frames) {
+      nowT = q.t;
+      if (chans.some((c) => c.warm)) { inputs.push(q); while (inputs.length > 1 && q.t - inputs[0].t > WARM_SECS) inputs.shift(); }
+      else if (inputs.length) inputs = [];
+      for (const c of chans) c.m = c.tr.push(q.t, q.poses, q.worlds, q.vw, q.vh, q.hands);
+      // A further change while re-reading: counted from here on that one (rare: a lifter found again while the
+      // measure is re-read). The reps before stay as read.
+      for (const c of chans) if (c.tr.counter.minRange !== c.minRange) { counterFor(c); c.trace = []; }
+      step(q.t, events);
+    }
+    nowT = t;
+    return out(events);
+  }
+
+  // One frame, after every side's tracker has read it: each side's counter, then the lock on the measure.
+  function step(t, events) {
     for (const c of chans) {
       if (c.warm && c.tr.ready) {
         // The side's set-up is decided: read the frames kept so far again on it (this one included), from
         // a fresh tracker and counter, so a rep begun before the decision is counted whole. Its counter
         // had nothing yet (no reading before the decision), so nothing shown is undone.
         c.warm = false;
-        c.tr = make(c.side, c.tr.calibration);
+        const cal = c.tr.calibration;
+        c.tr = make(c.side, { mode: cal.mode, scaleRef: cal.scaleRef, palmRef: cal.palmRef, hand: cal.hand });
         counterFor(c); c.trace = [];
         for (const q of inputs) { c.m = c.tr.push(q.t, q.poses, q.worlds, q.vw, q.vh, q.hands); feed(c, q.t, c.m, events); }
         continue;
@@ -181,12 +260,26 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       feed(c, t, c.m, events);
     }
     // Two full reps fix the measure (elbow or hand) for the rest of the set: walking off at the end
-    // can't switch it and wipe the set. (Not after one: a movement while getting set can pass for rep 1.)
+    // can't switch it. (Not after one: a movement while getting set can pass for rep 1.)
     if (!locked && merged.filter((v) => v.result === 'counted').length >= lockAfter) { locked = true; for (const c of chans) c.tr.lock(); }
+  }
+
+  // What the page is given for the frame just read.
+  function out(events) {
+    const poses = history.length ? history[history.length - 1].poses : [];
     act = active();
     const sc = shownChan(), lmc = chans.find((c) => c.m.lm);
+    const ok = chans.some((c) => c.m.ok);
+    // Nothing read this frame: why (the side lifting now, else any side that says), and for how long nothing has been.
+    const miss = ok ? null : (act && act.m.why ? act.m : chans.map((c) => c.m).find((m) => m.why) || null);
     return {
-      events, ok: chans.some((c) => c.m.ok),
+      events, ok,
+      why: miss ? miss.why : null, part: miss ? miss.part || null : null,
+      lostFor: ok ? 0 : Number.isFinite(lastOkT) ? nowT - lastOkT : Infinity,
+      // Where this frame's reading came from on the side lifting now: 'primary' (the lift's own joints), a secondary
+      // ('wrist': placed from the forearm; 'elbow'), 'hand' (measured by the hand), or null.
+      src: act && act.m.ok ? act.m.src || 'primary' : null,
+
       // The reading and the standard to show (always the same side's), and the side lifting now with its
       // moving point (for the live speed line: a change of side is a new line, never a jump).
       value: sc && sc.m && sc.m.ok ? sc.m.value : NaN, standard: sc ? sc.rc.standard : null,
@@ -264,7 +357,20 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       const score = vs.length ? vs[(vs.length - 1) >> 1] : null;
       return { score, ok: score == null ? true : score >= VIEW_MIN, advice: VIEW_ADVICE[def.plane] };
     },
-    /** The moving point's path of a rep's side, for its speed: [{ t, y, view }]. */
+    /**
+     * Where a rep's lift was read from: the share of its frames from the lift's own joints and from each secondary
+     * ({ primary, wrist, elbow, hand, missing }, shares of the frames from leaving the start to the top).
+     */
+    sourcesOf(rep) {
+      const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0];
+      const t0 = rep ? rep.liftT ?? rep.startT : -Infinity, t1 = rep ? rep.topT : Infinity;
+      const w = c.trace.filter((q) => q.t >= t0 && q.t <= t1), out = {};
+      for (const q of w) { const k = q.src || 'missing'; out[k] = (out[k] || 0) + 1; }
+      for (const k in out) out[k] = Math.round((1000 * out[k]) / w.length) / 1000;
+      return out;
+    },
+    /** The moving point's path of a rep's side, for its speed: [{ t, y, view, src }]. */
+
     traceOf(rep) { const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0]; return c.trace; },
     /** The reading now on the side shown (for the meter), on the same side as `standard`. */
     get current() { const c = shownChan(); return c && c.m && c.m.ok ? c.m.value : NaN; },

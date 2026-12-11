@@ -121,11 +121,15 @@ export function buildLiveSetRecord(options = {}) {
   const duration = (v) => v?.T ?? v?.dur;
   const displacement = (v) => v?.dist ?? v?.range;
   const own = (v) => positive(displacement(v)) && positive(duration(v)) ? displacement(v) / duration(v) : null;
+  // Each counted rep's speed stands on its own measurement: a standard rep the camera half lost no longer blanks
+  // every other rep's speed. Relative values (rel, loss, standardRel) are against the standard rep only, and stay
+  // empty without its speed (the reference never moves to a later rep: a loss from rep 2 isn't a loss from rep 1).
+  const measured = (r) => r?.result === 'counted' && positive(own(r.vel));
   const original = reps.find((r) => r.isStandard);
-  const reference = original?.result === 'counted' && positive(own(original.vel)) ? original : null;
+  const reference = measured(original) ? original : null;
   const first = reference ? own(reference.vel) : null;
   const rows = reps.map((r, i) => {
-    const v = reference && r.result === 'counted' && positive(own(r.vel)) ? r.vel : null;
+    const v = measured(r) ? r.vel : null;
     const value = v ? own(v) : null;
     const rel = v && reference ? value / first : null;
     const standardRel = v && positive(reference?.vel.mv) && positive(v.mv) ? v.mv / reference.vel.mv : null;
@@ -141,8 +145,11 @@ export function buildLiveSetRecord(options = {}) {
       rel: r3(rel), loss: finite(rel) ? r3(1 - rel) : null, standardRel: r3(standardRel),
       rom: { start: r3(r.bottom ?? r.lockout), finish: r3(r.top ?? r.trough) },
       avgPower: v && scaled ? r3(v.avgPower) : null, peakPower: v && scaled ? r3(v.peakPower) : null, peakForce: v && scaled ? r3(v.peakForce) : null,
-      why: r.why || r.velocityWhy || (!v && r.result === 'counted' ? reference ? 'No complete concentric measurement' : 'Original reference measurement unavailable' : ''),
+      why: r.why || r.velocityWhy || (!v && r.result === 'counted' ? 'No complete concentric measurement' : ''),
       estimate: safe(v?.estimate), badges: safe(v?.badges),
+      // Shares of the rep's lift read from each point (primary, wrist, elbow, missing): a stand-in for the hidden
+      // hand makes the speed an estimate (body-tracked lifts).
+      sources: v && v.sources && typeof v.sources === 'object' ? { ...v.sources } : null,
       // How squarely the phone saw the lift's movement (liftSession.viewCheck: 1 = face-on, below 0.71 = too
       // far round, the speed then an estimate). Body-tracked lifts only.
       cameraView: v && finite(v.view) ? { score: r3(v.view), ok: v.viewOk !== false } : null,

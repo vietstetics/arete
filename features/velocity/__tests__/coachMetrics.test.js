@@ -145,3 +145,17 @@ test('offline records persist own and native conventions while retaining explici
   assert.equal(r.quality.accepted, true);
   near(coachMetrics(r).summary.lossPct, 100 / 3);
 });
+
+test('a standard rep without a speed no longer blanks the other reps; relative values stay empty', () => {
+  const r1 = { ...rep(1, 0.5, 1), vel: null };
+  const record = buildLiveSetRecord({ reps: [r1, rep(2, 0.48, 0.6), rep(3, 0.45, 0.75, { sources: { primary: 0.6, wrist: 0.4 }, estimate: true })],
+    source: 'pose', scaled: true, fps: 30, at: 7 });
+  assert.equal(record.reps[0].velocity, 'unclear');
+  assert.equal(record.reps[0].why, 'No complete concentric measurement');
+  assert.equal(record.reps[1].velocity, 'ok');
+  assert.equal(record.reps[1].mcv, 0.8);
+  assert.equal(record.reps[1].rel, null);
+  assert.equal(record.reps[2].rel, null);
+  assert.equal(record.reps[2].estimate, true);
+  assert.deepEqual(record.reps[2].sources, { primary: 0.6, wrist: 0.4 });
+});

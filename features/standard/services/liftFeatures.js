@@ -81,6 +81,16 @@ export function pickLifter(poses, prev = null, { vw = 1, vh = 1 } = {}) {
  *              facing away, falling towards 0 side-on (the shoulders overlap). From the picture alone, so the
  *              pose model's depth (its weakest part) doesn't come into it
  *   vis        { L, R } how clearly each arm is seen (min of shoulder, elbow, wrist visibility)
+ *   visSE      { L, R } how clearly the upper arm is seen (min of shoulder and elbow): lifts that don't use the wrist
+ *   visW       { L, R } how clearly the wrist itself is seen (a dumbbell or the hand over it lowers it first)
+ *   foreLen    { L, R } elbow → wrist length (3D, metres; pixels without 3D): a wrist the model places from the
+ *              forearm when the hand is hidden is only trusted while the forearm keeps its length
+ *   elbowUpL/R elbow above the shoulder along the torso, in upper-arm lengths (the elbow's own height: rises and
+ *              falls with the hands in a press or pull-down)
+ *   handRiseL/R the wrist above the shoulder straight up the picture, and armLenL/R shoulder → elbow → wrist, both
+ *              in 3D metres (pixels without 3D); wristRelL/R the wrist from the shoulder ([x, y, z], same units);
+ *   up         the torso's up direction ([x, y, z]): which way along a travel line is "lifting" 
+
  *   legVis     { L, R } the same for each leg (hip, knee, ankle)
  */
 export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3, hands = null } = {}) {
@@ -101,12 +111,15 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
   // Moving points relative to the joint they turn about, in that limb's length (for speed):
   // wrist from the shoulder in arm lengths, ankle from the knee in shin lengths, and the shoulder
   // from the wrists in arm lengths (dips: the body moves, the hands don't).
-  const out = { three, vis: {}, legVis: {}, pts: { wrist: {}, ankle: {}, shoulder: {} } };
+  const out = { three, up: U, vis: {}, visSE: {}, visW: {}, foreLen: {}, legVis: {}, pts: { wrist: {}, ankle: {}, shoulder: {} } };
   for (const s of ['L', 'R']) {
     const j = SIDES[s];
     const S = P(j.S), E = P(j.E), W = P(j.W), H = P(j.H), K = P(j.K), A = P(j.A);
     const upper = dist(S, E), fore = dist(E, W);
     out.vis[s] = Math.min(v(j.S), v(j.E), v(j.W));
+    out.visSE[s] = Math.min(v(j.S), v(j.E));
+    out.visW[s] = v(j.W);
+    out.foreLen[s] = fore;
     if (upper + fore > 0) { out.pts.wrist[s] = mul(sub(W, S), 1 / (upper + fore)); out.pts.shoulder[s] = mul(sub(S, W), 1 / (upper + fore)); }
     const shinLen = dist(K, A);
     if (shinLen > 0) out.pts.ankle[s] = mul(sub(A, K), 1 / shinLen);
@@ -125,6 +138,15 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
     out['elev' + s] = n > 1e-9 ? Math.acos(Math.max(-1, Math.min(1, -dot(arm, U) / n))) * DEG : NaN;
     out['reach' + s] = upper + fore > 0 ? Math.min(1.05, dist(S, W) / (upper + fore)) : NaN;
     out['handUp' + s] = upper > 0 ? dot(sub(W, S), U) / upper : NaN;
+    out['elbowUp' + s] = upper > 0 ? dot(sub(E, S), U) / upper : NaN;
+    // The wrist's rise above the shoulder, straight up the picture (not along the torso: a seat leaning back
+    // tilts the torso, and hands in front of the chest then read as far below the shoulder), and the arm's
+    // length (shoulder → elbow → wrist), in the same units: a press's travel for its speed.
+    out['handRise' + s] = S[1] - W[1];
+    out['armLen' + s] = upper + fore;
+    out['wristRel' + s] = sub(W, S);
+
+
     out['handFwd' + s] = upper > 0 ? dot(sub(W, S), F) / upper : NaN;
     const shin = unit(sub(K, A)), foot = dist(P(j.heel), P(j.toe));
     out['footUp' + s] = shin && foot > 0 ? dot(sub(P(j.heel), P(j.toe)), shin) / foot : NaN;
