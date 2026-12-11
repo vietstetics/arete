@@ -1,0 +1,2102 @@
+ARETE 360° validation · registry 1.0.0 · 185 setups · 20 body trackers + plate · full grid
+144 harness jobs on 11 workers…
+
+### sim:backExtension:base (exit 0, 854.8 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+backExtension  speed 0.71 m/s · all 5 reps from 180/180 spots · speed within 61.9% of the middle (worst 0° round, 25° up: +61.9%) · set to set ±3.5% (worst ±13.8%)
+    vs the true speed (0.719 m/s): 88/180 spots pass the view check, their error median 4.9%, worst 23.8% · 92 flagged, their error median 23.7%, worst 60.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension  88/180: 4.9% / 23.8%   ·   92 flagged: 23.7% / 60.3%
+
+1 lifts · 1 not the same from every spot: backExtension
+
+### sim:backExtension:landscape (exit 0, 36.9 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+backExtension  speed 0.72 m/s · all 5 reps from 8/8 spots · speed within 8.5% of the middle (worst 180° round, 0° up: +8.5%) · set to set ±4.5% (worst ±5.7%)
+    vs the true speed (0.719 m/s): 2/8 spots pass the view check, their error median 1.8%, worst 1.8% · 6 flagged, their error median 3.5%, worst 8.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension   2/8: 1.8% / 1.8%   ·   6 flagged: 3.5% / 8.6%
+
+1 lifts · 1 not the same from every spot: backExtension
+
+### sim:backExtension:mirror (exit 0, 38.9 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+backExtension  speed 0.73 m/s · all 5 reps from 8/8 spots · speed within 4.0% of the middle (worst 0° round, 0° up: +4.0%) · set to set ±4.6% (worst ±5.9%)
+    vs the true speed (0.719 m/s): 2/8 spots pass the view check, their error median 1.8%, worst 1.8% · 6 flagged, their error median 2.1%, worst 6.1%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension   2/8: 1.8% / 1.8%   ·   6 flagged: 2.1% / 6.1%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:backExtension:fps60 (exit 0, 70.0 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+backExtension  speed 0.75 m/s · all 5 reps from 8/8 spots · speed within 9.1% of the middle (worst 180° round, 0° up: +9.1%) · set to set ±4.3% (worst ±5.5%)
+    vs the true speed (0.723 m/s): 2/8 spots pass the view check, their error median 3.0%, worst 3.0% · 6 flagged, their error median 5.0%, worst 12.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension   2/8: 3.0% / 3.0%   ·   6 flagged: 5.0% / 12.6%
+
+1 lifts · 1 not the same from every spot: backExtension
+
+### sim:backExtension:drop10 (exit 0, 32.5 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+backExtension  speed 0.74 m/s · all 5 reps from 8/8 spots · speed within 5.6% of the middle (worst 45° round, 0° up: -5.6%) · set to set ±4.8% (worst ±8.5%)
+    vs the true speed (0.712 m/s): 2/8 spots pass the view check, their error median 0.4%, worst 0.4% · 6 flagged, their error median 5.1%, worst 8.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension   2/8: 0.4% / 0.4%   ·   6 flagged: 5.1% / 8.6%
+
+1 lifts · 1 not the same from every spot: backExtension
+
+### sim:backExtension:fps15 (exit 0, 29.5 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+backExtension  speed 0.70 m/s · all 5 reps from 8/8 spots · speed within 6.1% of the middle (worst 90° round, 0° up: -6.1%) · set to set ±5.6% (worst ±11.1%)
+    vs the true speed (0.710 m/s): 2/8 spots pass the view check, their error median 7.6%, worst 7.6% · 6 flagged, their error median 1.8%, worst 4.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension   2/8: 7.6% / 7.6%   ·   6 flagged: 1.8% / 4.3%
+
+1 lifts · 1 not the same from every spot: backExtension
+
+### stress:backExtension (exit 0, 45.3 s)
+$ node scripts/stress-reps.mjs backExtension
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 0
+
+### sim:calfRaise:base (exit 0, 299.2 s)
+$ node scripts/velocity-angles.mjs calfRaise --yaws=0,45,90,135,180,225,270,315 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+calfRaise      speed 0.07 m/s · all 5 reps from 65/72 spots · speed within 78.5% of the middle (worst 0° round, -15° up: +78.5%) · set to set ±10.1% (worst ±22.4%) · short of 5: 0°/-15°:1 315°/-15°:4 135°/0°:0 0°/25°:4 90°/25°:4 315°/25°:2 90°/-15°:1
+    vs the true speed (0.074 m/s): 65/65 spots pass the view check, their error median 14.6%, worst 61.7% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+calfRaise      65/65: 14.6% / 61.7%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: calfRaise
+
+### sim:calfRaise:landscape (exit 0, 33.5 s)
+$ node scripts/velocity-angles.mjs calfRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+calfRaise      speed 0.07 m/s · all 5 reps from 8/8 spots · speed within 8.2% of the middle (worst 135° round, 0° up: +8.2%) · set to set ±7.6% (worst ±17.2%)
+    vs the true speed (0.074 m/s): 8/8 spots pass the view check, their error median 11.3%, worst 13.8% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+calfRaise       8/8: 11.3% / 13.8%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: calfRaise
+
+### sim:calfRaise:mirror (exit 0, 33.6 s)
+$ node scripts/velocity-angles.mjs calfRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+calfRaise      speed 0.07 m/s · all 5 reps from 8/8 spots · speed within 8.2% of the middle (worst 135° round, 0° up: +8.2%) · set to set ±7.6% (worst ±17.2%)
+    vs the true speed (0.074 m/s): 8/8 spots pass the view check, their error median 11.3%, worst 13.8% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+calfRaise       8/8: 11.3% / 13.8%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: calfRaise
+
+### sim:calfRaise:fps60 (exit 0, 82.3 s)
+$ node scripts/velocity-angles.mjs calfRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+calfRaise      speed 0.07 m/s · all 5 reps from 8/8 spots · speed within 11.6% of the middle (worst 0° round, 0° up: -11.6%) · set to set ±11.0% (worst ±23.5%)
+    vs the true speed (0.075 m/s): 8/8 spots pass the view check, their error median 14.5%, worst 23.5% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+calfRaise       8/8: 14.5% / 23.5%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: calfRaise
+
+### sim:calfRaise:drop10 (exit 0, 42.6 s)
+$ node scripts/velocity-angles.mjs calfRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+calfRaise      speed 0.07 m/s · all 5 reps from 8/8 spots · speed within 8.5% of the middle (worst 315° round, 0° up: -8.5%) · set to set ±10.1% (worst ±13.9%)
+    vs the true speed (0.073 m/s): 8/8 spots pass the view check, their error median 8.8%, worst 15.1% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+calfRaise       8/8: 8.8% / 15.1%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: calfRaise
+
+### sim:calfRaise:fps15 (exit 0, 25.9 s)
+$ node scripts/velocity-angles.mjs calfRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+calfRaise      speed 0.07 m/s · all 5 reps from 7/8 spots · speed within 9.9% of the middle (worst 90° round, 0° up: -9.9%) · set to set ±10.1% (worst ±16.9%) · short of 5: 315°/0°:4
+    vs the true speed (0.072 m/s): 7/7 spots pass the view check, their error median 9.7%, worst 16.1% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+calfRaise       7/7: 9.7% / 16.1%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: calfRaise
+
+### stress:calfRaise (exit 0, 14.0 s)
+$ node scripts/stress-reps.mjs calfRaise
+calfRaise      B   slowEcc        seed1: counted 6/6 (all results: 6 counted, 0 short, 1 unclear), part-reps counted 0, extra 1, doubled 0
+calfRaise      B   slowEcc        seed2: counted 6/6 (all results: 6 counted, 2 short, 0 unclear), part-reps counted 0, extra 0, doubled 2
+calfRaise      B   slowEcc        seed3: counted 6/6 (all results: 6 counted, 1 short, 0 unclear), part-reps counted 0, extra 1, doubled 0
+calfRaise      B   midPause       seed3: counted 5/6 (all results: 5 counted, 2 short, 0 unclear), part-reps counted 0, extra 0, doubled 1
+calfRaise      B   tenReps        seed3: counted 10/10 (all results: 10 counted, 0 short, 1 unclear), part-reps counted 0, extra 0, doubled 1
+calfRaise      B   fatigue        seed2: counted 6/6 (all results: 8 counted, 0 short, 0 unclear), part-reps counted 2, extra 0, doubled 0
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              1/3              17/18             2       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            0/3              18/18             2       2         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           2/3              17/18             0       1         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            2/3              30/30             0       1         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            2/3              18/18             0       0         2
+
+90 runs · finished reps counted 550/552 (99.6%) · extra 4 · doubled 4 · part-reps counted 2 · short 16 · unclear 5 · imperfect runs 8
+
+### sim:curl:base (exit 0, 965.8 s)
+$ node scripts/velocity-angles.mjs curl --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+curl           speed 0.72 m/s · all 5 reps from 177/180 spots · speed within 50.7% of the middle (worst 0° round, -15° up: +50.7%) · set to set ±3.0% (worst ±13.3%) · short of 5: 180°/-15°:0 180°/0°:0 180°/25°:0
+    vs the true speed (0.722 m/s): 90/177 spots pass the view check, their error median 4.8%, worst 13.6% · 87 flagged, their error median 11.6%, worst 50.5%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+curl           90/177: 4.8% / 13.6%   ·   87 flagged: 11.6% / 50.5%
+
+1 lifts · 1 not the same from every spot: curl
+
+### sim:curl:landscape (exit 0, 57.6 s)
+$ node scripts/velocity-angles.mjs curl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+curl           speed 0.78 m/s · all 5 reps from 8/8 spots · speed within 29.0% of the middle (worst 180° round, 0° up: +29.0%) · set to set ±3.2% (worst ±9.3%)
+    vs the true speed (0.722 m/s): 2/8 spots pass the view check, their error median 3.2%, worst 3.2% · 6 flagged, their error median 12.5%, worst 39.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+curl            2/8: 3.2% / 3.2%   ·   6 flagged: 12.5% / 39.6%
+
+1 lifts · 1 not the same from every spot: curl
+
+### sim:curl:mirror (exit 0, 37.9 s)
+$ node scripts/velocity-angles.mjs curl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+curl           speed 0.78 m/s · all 5 reps from 8/8 spots · speed within 29.0% of the middle (worst 0° round, 0° up: +29.0%) · set to set ±3.2% (worst ±9.3%)
+    vs the true speed (0.722 m/s): 2/8 spots pass the view check, their error median 3.2%, worst 3.2% · 6 flagged, their error median 12.5%, worst 39.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+curl            2/8: 3.2% / 3.2%   ·   6 flagged: 12.5% / 39.7%
+
+1 lifts · 1 not the same from every spot: curl
+
+### sim:curl:fps60 (exit 0, 106.1 s)
+$ node scripts/velocity-angles.mjs curl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+curl           speed 0.80 m/s · all 5 reps from 8/8 spots · speed within 34.8% of the middle (worst 0° round, 0° up: +34.8%) · set to set ±2.8% (worst ±4.5%)
+    vs the true speed (0.724 m/s): 2/8 spots pass the view check, their error median 4.5%, worst 4.5% · 6 flagged, their error median 10.1%, worst 48.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+curl            2/8: 4.5% / 4.5%   ·   6 flagged: 10.1% / 48.4%
+
+1 lifts · 1 not the same from every spot: curl
+
+### sim:curl:drop10 (exit 0, 34.5 s)
+$ node scripts/velocity-angles.mjs curl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+curl           speed 0.75 m/s · all 5 reps from 8/8 spots · speed within 32.4% of the middle (worst 0° round, 0° up: +32.4%) · set to set ±3.3% (worst ±6.9%)
+    vs the true speed (0.714 m/s): 2/8 spots pass the view check, their error median 8.7%, worst 8.7% · 6 flagged, their error median 9.7%, worst 39.8%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+curl            2/8: 8.7% / 8.7%   ·   6 flagged: 9.7% / 39.8%
+
+1 lifts · 1 not the same from every spot: curl
+
+### sim:curl:fps15 (exit 0, 29.0 s)
+$ node scripts/velocity-angles.mjs curl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+curl           speed 0.77 m/s · all 5 reps from 8/8 spots · speed within 33.6% of the middle (worst 0° round, 0° up: +33.6%) · set to set ±3.1% (worst ±7.1%)
+    vs the true speed (0.713 m/s): 2/8 spots pass the view check, their error median 5.2%, worst 5.2% · 6 flagged, their error median 10.1%, worst 44.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+curl            2/8: 5.2% / 5.2%   ·   6 flagged: 10.1% / 44.9%
+
+1 lifts · 1 not the same from every spot: curl
+
+### stress:curl (exit 0, 160.9 s)
+$ node scripts/stress-reps.mjs curl
+curl           alt farHidden      seed1: counted 3/6 (all results: 3 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+curl           alt farHidden      seed2: counted 3/6 (all results: 3 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+curl           alt farHidden      seed3: counted 3/6 (all results: 3 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean             12/12             72/72             0       0         0
+noisy             12/12             72/72             0       0         0
+front             12/12             72/72             0       0         0
+farHidden          9/12             63/72             0       0         0
+swaps             12/12             72/72             0       0         0
+dropouts          12/12             72/72             0       0         0
+jumpy             12/12             72/72             0       0         0
+bystander         12/12             72/72             0       0         0
+fps60             12/12             72/72             0       0         0
+fps15             12/12             72/72             0       0         0
+slowEcc           12/12             72/72             0       0         0
+fastReps          12/12             72/72             0       0         0
+partials          12/12             60/60             0       0         0
+asym               6/6              36/36             0       0         0
+visDips           12/12             72/72             0       0         0
+startNow          12/12             72/72             0       0         0
+startTop          12/12             72/72             0       0         0
+startNowTop       12/12             72/72             0       0         0
+enterMoving       12/12             60/60             0       0         0
+slowFirst         12/12             72/72             0       0         0
+explosiveFirst    12/12             72/72             0       0         0
+fastDrop          12/12             72/72             0       0         0
+dropBounce        12/12             72/72             0       0         0
+midPause          12/12             72/72             0       0         0
+topPause          12/12             72/72             0       0         0
+bottomPause       12/12             72/72             0       0         0
+leaveFrame        12/12             72/72             0       0         0
+occluded          12/12             72/72             0       0         0
+tenReps           12/12            120/120            0       0         0
+failedLast        12/12             72/72             0       0         0
+dropSet           12/12             96/96             0       0         0
+fatigue           12/12             72/72             0       0         0
+
+378 runs · finished reps counted 2307/2316 (99.6%) · extra 0 · doubled 0 · part-reps counted 0 · short 48 · unclear 12 · imperfect runs 3
+
+### sim:dip:base (exit 0, 825.5 s)
+$ node scripts/velocity-angles.mjs dip --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+dip            speed 0.16 m/s · all 5 reps from 177/180 spots · speed within 94.4% of the middle (worst 0° round, 25° up: -94.4%) · set to set ±4.5% (worst ±77.7%) · short of 5: 0°/-15°:0 0°/0°:0 0°/25°:0
+    vs the true speed (0.194 m/s): 90/176 spots pass the view check, their error median 6.7%, worst 24.1% · 86 flagged, their error median 41.0%, worst 95.5%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+dip            90/176: 6.7% / 24.1%   ·   86 flagged: 41.0% / 95.5%
+
+1 lifts · 1 not the same from every spot: dip
+
+### sim:dip:landscape (exit 0, 49.8 s)
+$ node scripts/velocity-angles.mjs dip --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+dip            speed 0.12 m/s · all 5 reps from 8/8 spots · speed within 88.2% of the middle (worst 180° round, 0° up: -88.2%) · set to set ±8.3% (worst ±77.7%)
+    vs the true speed (0.194 m/s): 2/8 spots pass the view check, their error median 6.0%, worst 6.0% · 6 flagged, their error median 41.2%, worst 92.8%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+dip             2/8: 6.0% / 6.0%   ·   6 flagged: 41.2% / 92.8%
+
+1 lifts · 1 not the same from every spot: dip
+
+### sim:dip:mirror (exit 0, 35.3 s)
+$ node scripts/velocity-angles.mjs dip --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+dip            speed 0.12 m/s · all 5 reps from 8/8 spots · speed within 88.7% of the middle (worst 180° round, 0° up: -88.7%) · set to set ±5.2% (worst ±27.6%)
+    vs the true speed (0.194 m/s): 2/8 spots pass the view check, their error median 6.0%, worst 6.0% · 6 flagged, their error median 41.0%, worst 93.0%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+dip             2/8: 6.0% / 6.0%   ·   6 flagged: 41.0% / 93.0%
+
+1 lifts · 1 not the same from every spot: dip
+
+### sim:dip:fps60 (exit 0, 66.4 s)
+$ node scripts/velocity-angles.mjs dip --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+dip            speed 0.12 m/s · all 5 reps from 8/8 spots · speed within 92.2% of the middle (worst 180° round, 0° up: -92.2%) · set to set ±4.2% (worst ±67.0%)
+    vs the true speed (0.198 m/s): 2/8 spots pass the view check, their error median 7.0%, worst 7.0% · 6 flagged, their error median 43.8%, worst 95.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+dip             2/8: 7.0% / 7.0%   ·   6 flagged: 43.8% / 95.4%
+
+1 lifts · 1 not the same from every spot: dip
+
+### sim:dip:drop10 (exit 0, 52.9 s)
+$ node scripts/velocity-angles.mjs dip --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+dip            speed 0.12 m/s · all 5 reps from 8/8 spots · speed within 89.5% of the middle (worst 0° round, 0° up: -89.5%) · set to set ±7.7% (worst ±64.1%)
+    vs the true speed (0.192 m/s): 2/8 spots pass the view check, their error median 2.4%, worst 2.4% · 6 flagged, their error median 42.2%, worst 93.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+dip             2/8: 2.4% / 2.4%   ·   6 flagged: 42.2% / 93.7%
+
+1 lifts · 1 not the same from every spot: dip
+
+### sim:dip:fps15 (exit 0, 21.0 s)
+$ node scripts/velocity-angles.mjs dip --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+dip            speed 0.11 m/s · all 5 reps from 8/8 spots · speed within 72.2% of the middle (worst 0° round, 0° up: -72.2%) · set to set ±4.6% (worst ±49.8%)
+    vs the true speed (0.191 m/s): 2/8 spots pass the view check, their error median 7.2%, worst 7.2% · 6 flagged, their error median 44.0%, worst 83.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+dip             2/8: 7.2% / 7.2%   ·   6 flagged: 44.0% / 83.3%
+
+1 lifts · 1 not the same from every spot: dip
+
+### stress:dip (exit 0, 36.5 s)
+$ node scripts/stress-reps.mjs dip
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 2 · imperfect runs 0
+
+### sim:fly:base (exit 0, 833.2 s)
+$ node scripts/velocity-angles.mjs fly --yaws=0,15,30,45,60,90,120,135,150,165,180,195,210,225,240,270,300,315,330,345 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+fly            speed 0.42 m/s · all 5 reps from 122/180 spots · speed within 40.5% of the middle (worst 270° round, 0° up: +40.5%) · set to set ±5.4% (worst ±24.8%) · short of 5: 90°/-15°:0 120°/-15°:0 135°/-15°:0 150°/-15°:0 165°/-15°:0 195°/-15°:0 210°/-15°:0 225°/-15°:0 240°/-15°:0 270°/-15°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 90°/-15°:0 120°/-15°:0 135°/-15°:0 150°/-15°:0 165°/-15°:0 195°/-15°:0 210°/-15°:0 225°/-15°:0 240°/-15°:0 270°/-15°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 120°/-15°:0 135°/-15°:0 150°/-15°:0 165°/-15°:0 195°/-15°:0 210°/-15°:0 225°/-15°:0 240°/-15°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 270°/25°:1
+    vs the true speed (NaN m/s): 90/122 spots pass the view check, their error median NaN%, worst NaN% · 32 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+fly            90/122: NaN% / NaN%   ·   32 flagged: —
+
+1 lifts · 1 not the same from every spot: fly
+
+### sim:fly:landscape (exit 0, 35.6 s)
+$ node scripts/velocity-angles.mjs fly --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+fly            speed 0.44 m/s · all 5 reps from 5/8 spots · speed within 20.5% of the middle (worst 90° round, 0° up: +20.5%) · set to set ±4.4% (worst ±14.8%) · short of 5: 135°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 4/5 spots pass the view check, their error median NaN%, worst NaN% · 1 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+fly             4/5: NaN% / NaN%   ·   1 flagged: —
+
+1 lifts · 1 not the same from every spot: fly
+
+### sim:fly:mirror (exit 0, 49.0 s)
+$ node scripts/velocity-angles.mjs fly --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+fly            speed 0.44 m/s · all 5 reps from 5/8 spots · speed within 20.5% of the middle (worst 90° round, 0° up: +20.5%) · set to set ±4.4% (worst ±14.8%) · short of 5: 135°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 4/5 spots pass the view check, their error median NaN%, worst NaN% · 1 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+fly             4/5: NaN% / NaN%   ·   1 flagged: —
+
+1 lifts · 1 not the same from every spot: fly
+
+### sim:fly:fps60 (exit 0, 70.3 s)
+$ node scripts/velocity-angles.mjs fly --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+fly            speed 0.43 m/s · all 5 reps from 5/8 spots · speed within 20.8% of the middle (worst 270° round, 0° up: +20.8%) · set to set ±5.9% (worst ±18.2%) · short of 5: 135°/0°:0 225°/0°:0 270°/0°:4
+    vs the true speed (NaN m/s): 4/5 spots pass the view check, their error median NaN%, worst NaN% · 1 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+fly             4/5: NaN% / NaN%   ·   1 flagged: —
+
+1 lifts · 1 not the same from every spot: fly
+
+### sim:fly:drop10 (exit 0, 34.3 s)
+$ node scripts/velocity-angles.mjs fly --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+fly            speed 0.44 m/s · all 5 reps from 4/8 spots · speed within 18.7% of the middle (worst 270° round, 0° up: -18.7%) · set to set ±3.4% (worst ±10.3%) · short of 5: 90°/0°:0 135°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 4/4 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+fly             4/4: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: fly
+
+### sim:fly:fps15 (exit 0, 26.1 s)
+$ node scripts/velocity-angles.mjs fly --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+fly            speed 0.43 m/s · all 5 reps from 4/8 spots · speed within 30.6% of the middle (worst 90° round, 0° up: +30.6%) · set to set ±2.9% (worst ±10.5%) · short of 5: 90°/0°:0 135°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 4/4 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+fly             4/4: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: fly
+
+### stress:fly (exit 0, 19.3 s)
+$ node scripts/stress-reps.mjs fly
+fly            B   farHidden      seed1: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+fly            B   farHidden      seed2: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+fly            B   farHidden      seed3: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          0/3               0/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+90 runs · finished reps counted 534/552 (96.7%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 3
+
+### sim:hackSquat:base (exit 0, 867.5 s)
+$ node scripts/velocity-angles.mjs hackSquat --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+hackSquat      speed 0.32 m/s · all 5 reps from 174/180 spots · speed within 71.7% of the middle (worst 180° round, 0° up: -71.7%) · set to set ±2.4% (worst ±18.9%) · short of 5: 180°/0°:4 180°/25°:0 180°/0°:4 180°/25°:0 180°/0°:4 180°/25°:0
+    vs the true speed (0.366 m/s): 90/174 spots pass the view check, their error median 3.4%, worst 14.9% · 84 flagged, their error median 33.0%, worst 73.1%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquat      90/174: 3.4% / 14.9%   ·   84 flagged: 33.0% / 73.1%
+
+1 lifts · 1 not the same from every spot: hackSquat
+
+### sim:hackSquat:landscape (exit 0, 59.9 s)
+$ node scripts/velocity-angles.mjs hackSquat --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+hackSquat      speed 0.27 m/s · all 5 reps from 7/8 spots · speed within 66.8% of the middle (worst 180° round, 0° up: -66.8%) · set to set ±3.6% (worst ±7.5%) · short of 5: 180°/0°:4
+    vs the true speed (0.366 m/s): 2/7 spots pass the view check, their error median 2.9%, worst 2.9% · 5 flagged, their error median 26.6%, worst 71.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquat       2/7: 2.9% / 2.9%   ·   5 flagged: 26.6% / 71.9%
+
+1 lifts · 1 not the same from every spot: hackSquat
+
+### sim:hackSquat:mirror (exit 0, 36.6 s)
+$ node scripts/velocity-angles.mjs hackSquat --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+hackSquat      speed 0.27 m/s · all 5 reps from 7/8 spots · speed within 68.1% of the middle (worst 180° round, 0° up: -68.1%) · set to set ±3.2% (worst ±13.5%) · short of 5: 180°/0°:4
+    vs the true speed (0.366 m/s): 2/7 spots pass the view check, their error median 2.9%, worst 2.9% · 5 flagged, their error median 26.2%, worst 72.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquat       2/7: 2.9% / 2.9%   ·   5 flagged: 26.2% / 72.3%
+
+1 lifts · 1 not the same from every spot: hackSquat
+
+### sim:hackSquat:fps60 (exit 0, 96.5 s)
+$ node scripts/velocity-angles.mjs hackSquat --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+hackSquat      speed 0.28 m/s · all 5 reps from 7/8 spots · speed within 65.3% of the middle (worst 0° round, 0° up: -65.3%) · set to set ±2.0% (worst ±7.0%) · short of 5: 0°/0°:4
+    vs the true speed (0.370 m/s): 2/7 spots pass the view check, their error median 2.6%, worst 2.6% · 5 flagged, their error median 25.6%, worst 69.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquat       2/7: 2.6% / 2.6%   ·   5 flagged: 25.6% / 69.9%
+
+1 lifts · 1 not the same from every spot: hackSquat
+
+### sim:hackSquat:drop10 (exit 0, 55.2 s)
+$ node scripts/velocity-angles.mjs hackSquat --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+hackSquat      speed 0.26 m/s · all 5 reps from 6/8 spots · speed within 61.6% of the middle (worst 180° round, 0° up: -61.6%) · set to set ±5.4% (worst ±8.8%) · short of 5: 0°/0°:4 180°/0°:4
+    vs the true speed (0.363 m/s): 2/6 spots pass the view check, their error median 2.8%, worst 2.8% · 4 flagged, their error median 27.8%, worst 29.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquat       2/6: 2.8% / 2.8%   ·   4 flagged: 27.8% / 29.2%
+
+1 lifts · 1 not the same from every spot: hackSquat
+
+### sim:hackSquat:fps15 (exit 0, 34.7 s)
+$ node scripts/velocity-angles.mjs hackSquat --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+hackSquat      speed 0.26 m/s · all 5 reps from 7/8 spots · speed within 60.5% of the middle (worst 180° round, 0° up: -60.5%) · set to set ±5.4% (worst ±17.7%) · short of 5: 0°/0°:4
+    vs the true speed (0.361 m/s): 2/7 spots pass the view check, their error median 4.8%, worst 4.8% · 5 flagged, their error median 27.9%, worst 71.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquat       2/7: 4.8% / 4.8%   ·   5 flagged: 27.9% / 71.4%
+
+1 lifts · 1 not the same from every spot: hackSquat
+
+### stress:hackSquat (exit 0, 52.9 s)
+$ node scripts/stress-reps.mjs hackSquat
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              6/6              36/36             0       0         0
+noisy              6/6              36/36             0       0         0
+front              6/6              36/36             0       0         0
+farHidden          6/6              36/36             0       0         0
+swaps              6/6              36/36             0       0         0
+dropouts           6/6              36/36             0       0         0
+jumpy              6/6              36/36             0       0         0
+bystander          6/6              36/36             0       0         0
+fps60              6/6              36/36             0       0         0
+fps15              6/6              36/36             0       0         0
+slowEcc            6/6              36/36             0       0         0
+fastReps           6/6              36/36             0       0         0
+partials           6/6              30/30             0       0         0
+asym               6/6              36/36             0       0         0
+visDips            6/6              36/36             0       0         0
+startNow           6/6              36/36             0       0         0
+startTop           6/6              36/36             0       0         0
+startNowTop        6/6              36/36             0       0         0
+enterMoving        6/6              30/30             0       0         0
+slowFirst          6/6              36/36             0       0         0
+explosiveFirst     6/6              36/36             0       0         0
+fastDrop           6/6              36/36             0       0         0
+dropBounce         6/6              36/36             0       0         0
+midPause           6/6              36/36             0       0         0
+topPause           6/6              36/36             0       0         0
+bottomPause        6/6              36/36             0       0         0
+leaveFrame         6/6              36/36             0       0         0
+occluded           6/6              36/36             0       0         0
+tenReps            6/6              60/60             0       0         0
+failedLast         6/6              36/36             0       0         0
+dropSet            6/6              48/48             0       0         0
+fatigue            6/6              36/36             0       0         0
+
+192 runs · finished reps counted 1176/1176 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 24 · unclear 6 · imperfect runs 0
+
+### sim:hackSquatShoulders:base (exit 0, 828.3 s)
+$ node scripts/velocity-angles.mjs hackSquatShoulders --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+hackSquatShoulders speed 0.24 m/s · all 5 reps from 174/180 spots · speed within 98.2% of the middle (worst 180° round, -15° up: -98.2%) · set to set ±2.9% (worst ±46.5%) · short of 5: 180°/0°:4 180°/25°:0 180°/0°:4 180°/25°:0 180°/0°:4 180°/25°:0
+    vs the true speed (0.312 m/s): 90/170 spots pass the view check, their error median 6.6%, worst 23.2% · 80 flagged, their error median 54.5%, worst 98.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquatShoulders 90/170: 6.6% / 23.2%   ·   80 flagged: 54.5% / 98.6%
+
+1 lifts · 1 not the same from every spot: hackSquatShoulders
+
+### sim:hackSquatShoulders:landscape (exit 0, 40.5 s)
+$ node scripts/velocity-angles.mjs hackSquatShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+hackSquatShoulders speed 0.16 m/s · all 5 reps from 7/8 spots · speed within 88.5% of the middle (worst 90° round, 0° up: +88.5%) · set to set ±4.5% (worst ±10.7%) · short of 5: 180°/0°:4
+    vs the true speed (0.312 m/s): 2/6 spots pass the view check, their error median 3.0%, worst 3.0% · 4 flagged, their error median 49.1%, worst 52.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquatShoulders  2/6: 3.0% / 3.0%   ·   4 flagged: 49.1% / 52.4%
+
+1 lifts · 1 not the same from every spot: hackSquatShoulders
+
+### sim:hackSquatShoulders:mirror (exit 0, 43.8 s)
+$ node scripts/velocity-angles.mjs hackSquatShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+hackSquatShoulders speed 0.16 m/s · all 5 reps from 7/8 spots · speed within 88.5% of the middle (worst 90° round, 0° up: +88.5%) · set to set ±4.6% (worst ±10.7%) · short of 5: 180°/0°:4
+    vs the true speed (0.312 m/s): 2/6 spots pass the view check, their error median 3.0%, worst 3.0% · 4 flagged, their error median 50.1%, worst 52.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquatShoulders  2/6: 3.0% / 3.0%   ·   4 flagged: 50.1% / 52.4%
+
+1 lifts · 1 not the same from every spot: hackSquatShoulders
+
+### sim:hackSquatShoulders:fps60 (exit 0, 85.0 s)
+$ node scripts/velocity-angles.mjs hackSquatShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+hackSquatShoulders speed 0.16 m/s · all 5 reps from 7/8 spots · speed within 96.9% of the middle (worst 0° round, 0° up: -96.9%) · set to set ±1.6% (worst ±3.5%) · short of 5: 0°/0°:4
+    vs the true speed (0.317 m/s): 2/6 spots pass the view check, their error median 1.7%, worst 1.7% · 4 flagged, their error median 50.2%, worst 50.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquatShoulders  2/6: 1.7% / 1.7%   ·   4 flagged: 50.2% / 50.2%
+
+1 lifts · 1 not the same from every spot: hackSquatShoulders
+
+### sim:hackSquatShoulders:drop10 (exit 0, 57.1 s)
+$ node scripts/velocity-angles.mjs hackSquatShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+hackSquatShoulders speed 0.16 m/s · all 5 reps from 6/8 spots · speed within 97.9% of the middle (worst 90° round, 0° up: +97.9%) · set to set ±1.6% (worst ±9.5%) · short of 5: 0°/0°:4 180°/0°:4
+    vs the true speed (0.310 m/s): 2/6 spots pass the view check, their error median 1.3%, worst 1.3% · 4 flagged, their error median 49.5%, worst 51.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquatShoulders  2/6: 1.3% / 1.3%   ·   4 flagged: 49.5% / 51.7%
+
+1 lifts · 1 not the same from every spot: hackSquatShoulders
+
+### sim:hackSquatShoulders:fps15 (exit 0, 27.2 s)
+$ node scripts/velocity-angles.mjs hackSquatShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+hackSquatShoulders speed 0.16 m/s · all 5 reps from 7/8 spots · speed within 95.2% of the middle (worst 180° round, 0° up: -95.2%) · set to set ±3.1% (worst ±6.9%) · short of 5: 0°/0°:4
+    vs the true speed (0.310 m/s): 2/7 spots pass the view check, their error median 3.7%, worst 3.7% · 5 flagged, their error median 50.6%, worst 97.5%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hackSquatShoulders  2/7: 3.7% / 3.7%   ·   5 flagged: 50.6% / 97.5%
+
+1 lifts · 1 not the same from every spot: hackSquatShoulders
+
+### stress:hackSquatShoulders (exit 0, 42.8 s)
+$ node scripts/stress-reps.mjs hackSquatShoulders
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 0
+
+### sim:hipAbduction:base (exit 0, 808.3 s)
+$ node scripts/velocity-angles.mjs hipAbduction --yaws=0,15,30,45,60,90,120,135,150,165,180,195,210,225,240,270,300,315,330,345 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+hipAbduction   speed 0.12 m/s · all 5 reps from 94/180 spots · speed within 13.5% of the middle (worst 90° round, -15° up: -13.5%) · set to set ±3.4% (worst ±18.0%) · short of 5: 60°/-15°:0 90°/-15°:0 120°/-15°:0 135°/-15°:0 150°/-15°:0 210°/-15°:0 225°/-15°:0 240°/-15°:0 270°/-15°:0 300°/-15°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 180°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 60°/25°:0 90°/25°:0 120°/25°:0 135°/25°:0 150°/25°:0 165°/25°:0 180°/25°:0 195°/25°:0 210°/25°:0 225°/25°:0 240°/25°:0 270°/25°:0 300°/25°:0 90°/-15°:0 120°/-15°:0 135°/-15°:0 225°/-15°:0 240°/-15°:0 270°/-15°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 180°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 90°/25°:0 120°/25°:0 135°/25°:0 150°/25°:0 165°/25°:0 180°/25°:0 195°/25°:0 210°/25°:0 225°/25°:0 240°/25°:0 270°/25°:0 90°/-15°:0 120°/-15°:0 240°/-15°:0 270°/-15°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 180°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 90°/25°:0 135°/25°:0 150°/25°:0 165°/25°:0 180°/25°:0 195°/25°:0 210°/25°:0 225°/25°:0 270°/25°:0
+    vs the true speed (NaN m/s): 78/94 spots pass the view check, their error median NaN%, worst NaN% · 16 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAbduction   78/94: NaN% / NaN%   ·   16 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAbduction
+
+### sim:hipAbduction:landscape (exit 0, 59.0 s)
+$ node scripts/velocity-angles.mjs hipAbduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+hipAbduction   speed 0.12 m/s · all 5 reps from 3/8 spots · speed within 7.8% of the middle (worst 45° round, 0° up: -7.8%) · set to set ±3.0% (worst ±3.5%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAbduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAbduction
+
+### sim:hipAbduction:mirror (exit 0, 38.5 s)
+$ node scripts/velocity-angles.mjs hipAbduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+hipAbduction   speed 0.12 m/s · all 5 reps from 3/8 spots · speed within 7.8% of the middle (worst 45° round, 0° up: -7.8%) · set to set ±3.0% (worst ±3.5%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAbduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAbduction
+
+### sim:hipAbduction:fps60 (exit 0, 65.4 s)
+$ node scripts/velocity-angles.mjs hipAbduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+hipAbduction   speed 0.12 m/s · all 5 reps from 3/8 spots · speed within 5.4% of the middle (worst 315° round, 0° up: -5.4%) · set to set ±4.0% (worst ±4.7%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAbduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAbduction
+
+### sim:hipAbduction:drop10 (exit 0, 44.0 s)
+$ node scripts/velocity-angles.mjs hipAbduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+hipAbduction   speed 0.12 m/s · all 5 reps from 3/8 spots · speed within 1.4% of the middle (worst 315° round, 0° up: -1.4%) · set to set ±3.3% (worst ±5.9%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAbduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAbduction
+
+### sim:hipAbduction:fps15 (exit 0, 29.4 s)
+$ node scripts/velocity-angles.mjs hipAbduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+hipAbduction   speed 0.12 m/s · all 5 reps from 3/8 spots · speed within 5.2% of the middle (worst 315° round, 0° up: -5.2%) · set to set ±2.7% (worst ±5.6%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAbduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAbduction
+
+### stress:hipAbduction (exit 0, 15.3 s)
+$ node scripts/stress-reps.mjs hipAbduction
+hipAbduction   B   farHidden      seed1: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+hipAbduction   B   farHidden      seed2: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+hipAbduction   B   farHidden      seed3: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          0/3               0/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+90 runs · finished reps counted 534/552 (96.7%) · extra 0 · doubled 0 · part-reps counted 0 · short 13 · unclear 2 · imperfect runs 3
+
+### sim:hipAdduction:base (exit 0, 765.4 s)
+$ node scripts/velocity-angles.mjs hipAdduction --yaws=0,15,30,45,60,90,120,135,150,165,180,195,210,225,240,270,300,315,330,345 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+hipAdduction   speed 0.11 m/s · all 5 reps from 91/180 spots · speed within 45.2% of the middle (worst 270° round, -15° up: -45.2%) · set to set ±4.9% (worst ±30.8%) · short of 5: 60°/-15°:0 90°/-15°:0 120°/-15°:0 135°/-15°:0 150°/-15°:0 210°/-15°:0 225°/-15°:0 240°/-15°:0 270°/-15°:0 300°/-15°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 180°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 60°/25°:0 90°/25°:0 120°/25°:0 135°/25°:0 150°/25°:0 165°/25°:0 180°/25°:0 195°/25°:0 210°/25°:0 225°/25°:0 240°/25°:0 270°/25°:0 300°/25°:0 90°/-15°:0 120°/-15°:0 135°/-15°:0 225°/-15°:0 240°/-15°:0 270°/-15°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 180°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 90°/25°:0 120°/25°:0 135°/25°:0 150°/25°:0 165°/25°:0 180°/25°:0 195°/25°:0 210°/25°:0 225°/25°:0 240°/25°:0 270°/25°:0 90°/-15°:0 120°/-15°:0 135°/-15°:0 225°/-15°:0 240°/-15°:0 270°/-15°:0 60°/0°:0 90°/0°:0 120°/0°:0 135°/0°:0 150°/0°:0 165°/0°:0 180°/0°:0 195°/0°:0 210°/0°:0 225°/0°:0 240°/0°:0 270°/0°:0 90°/25°:0 135°/25°:0 150°/25°:0 165°/25°:0 180°/25°:0 195°/25°:0 210°/25°:0 225°/25°:0 270°/25°:0
+    vs the true speed (NaN m/s): 76/91 spots pass the view check, their error median NaN%, worst NaN% · 15 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAdduction   76/91: NaN% / NaN%   ·   15 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAdduction
+
+### sim:hipAdduction:landscape (exit 0, 48.7 s)
+$ node scripts/velocity-angles.mjs hipAdduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+hipAdduction   speed 0.11 m/s · all 5 reps from 3/8 spots · speed within 3.4% of the middle (worst 45° round, 0° up: +3.4%) · set to set ±7.0% (worst ±9.9%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAdduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAdduction
+
+### sim:hipAdduction:mirror (exit 0, 32.5 s)
+$ node scripts/velocity-angles.mjs hipAdduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+hipAdduction   speed 0.11 m/s · all 5 reps from 3/8 spots · speed within 3.4% of the middle (worst 45° round, 0° up: +3.4%) · set to set ±7.0% (worst ±9.9%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAdduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAdduction
+
+### sim:hipAdduction:fps60 (exit 0, 95.8 s)
+$ node scripts/velocity-angles.mjs hipAdduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+hipAdduction   speed 0.11 m/s · all 5 reps from 3/8 spots · speed within 7.9% of the middle (worst 0° round, 0° up: +7.9%) · set to set ±3.5% (worst ±3.6%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAdduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAdduction
+
+### sim:hipAdduction:drop10 (exit 0, 28.9 s)
+$ node scripts/velocity-angles.mjs hipAdduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+hipAdduction   speed 0.11 m/s · all 5 reps from 3/8 spots · speed within 3.9% of the middle (worst 45° round, 0° up: +3.9%) · set to set ±7.1% (worst ±9.4%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAdduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAdduction
+
+### sim:hipAdduction:fps15 (exit 0, 28.4 s)
+$ node scripts/velocity-angles.mjs hipAdduction --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+hipAdduction   speed 0.11 m/s · all 5 reps from 3/8 spots · speed within 8.3% of the middle (worst 315° round, 0° up: -8.3%) · set to set ±8.5% (worst ±8.9%) · short of 5: 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0
+    vs the true speed (NaN m/s): 3/3 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipAdduction    3/3: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: hipAdduction
+
+### stress:hipAdduction (exit 0, 15.6 s)
+$ node scripts/stress-reps.mjs hipAdduction
+hipAdduction   B   farHidden      seed1: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+hipAdduction   B   farHidden      seed2: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+hipAdduction   B   farHidden      seed3: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+hipAdduction   B   fps15          seed1: counted 5/6 (all results: 5 counted, 0 short, 1 unclear), part-reps counted 0, extra 1, doubled 0
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          0/3               0/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              2/3              17/18             1       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+90 runs · finished reps counted 533/552 (96.6%) · extra 1 · doubled 0 · part-reps counted 0 · short 12 · unclear 4 · imperfect runs 4
+
+### sim:hipThrust:base (exit 0, 1038.7 s)
+$ node scripts/velocity-angles.mjs hipThrust --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+hipThrust      speed 0.24 m/s · all 5 reps from 173/180 spots · speed within 104.8% of the middle (worst 180° round, 25° up: +104.8%) · set to set ±4.4% (worst ±39.0%) · short of 5: 180°/0°:0 180°/25°:0 180°/-15°:4 180°/0°:0 180°/25°:0 180°/0°:0 180°/25°:0
+    vs the true speed (0.257 m/s): 74/173 spots pass the view check, their error median 7.3%, worst 27.1% · 99 flagged, their error median 33.8%, worst 76.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipThrust      74/173: 7.3% / 27.1%   ·   99 flagged: 33.8% / 76.4%
+
+1 lifts · 1 not the same from every spot: hipThrust
+
+### sim:hipThrust:landscape (exit 0, 69.3 s)
+$ node scripts/velocity-angles.mjs hipThrust --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+hipThrust      speed 0.22 m/s · all 5 reps from 7/8 spots · speed within 46.6% of the middle (worst 0° round, 0° up: -46.6%) · set to set ±4.9% (worst ±9.0%) · short of 5: 180°/0°:0
+    vs the true speed (0.257 m/s): 2/7 spots pass the view check, their error median 3.5%, worst 3.5% · 5 flagged, their error median 23.4%, worst 54.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipThrust       2/7: 3.5% / 3.5%   ·   5 flagged: 23.4% / 54.3%
+
+1 lifts · 1 not the same from every spot: hipThrust
+
+### sim:hipThrust:mirror (exit 0, 43.6 s)
+$ node scripts/velocity-angles.mjs hipThrust --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+hipThrust      speed 0.22 m/s · all 5 reps from 7/8 spots · speed within 47.3% of the middle (worst 0° round, 0° up: -47.3%) · set to set ±8.0% (worst ±10.2%) · short of 5: 180°/0°:0
+    vs the true speed (0.257 m/s): 2/7 spots pass the view check, their error median 3.5%, worst 3.5% · 5 flagged, their error median 23.5%, worst 54.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipThrust       2/7: 3.5% / 3.5%   ·   5 flagged: 23.5% / 54.9%
+
+1 lifts · 1 not the same from every spot: hipThrust
+
+### sim:hipThrust:fps60 (exit 0, 116.4 s)
+$ node scripts/velocity-angles.mjs hipThrust --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+hipThrust      speed 0.22 m/s · all 5 reps from 7/8 spots · speed within 57.7% of the middle (worst 0° round, 0° up: -57.7%) · set to set ±4.0% (worst ±24.2%) · short of 5: 180°/0°:0
+    vs the true speed (0.259 m/s): 2/7 spots pass the view check, their error median 2.6%, worst 2.6% · 5 flagged, their error median 21.9%, worst 64.8%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipThrust       2/7: 2.6% / 2.6%   ·   5 flagged: 21.9% / 64.8%
+
+1 lifts · 1 not the same from every spot: hipThrust
+
+### sim:hipThrust:drop10 (exit 0, 40.1 s)
+$ node scripts/velocity-angles.mjs hipThrust --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+hipThrust      speed 0.20 m/s · all 5 reps from 7/8 spots · speed within 41.7% of the middle (worst 0° round, 0° up: -41.7%) · set to set ±4.0% (worst ±22.4%) · short of 5: 180°/0°:0
+    vs the true speed (0.254 m/s): 2/7 spots pass the view check, their error median 1.5%, worst 1.5% · 5 flagged, their error median 20.6%, worst 53.1%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipThrust       2/7: 1.5% / 1.5%   ·   5 flagged: 20.6% / 53.1%
+
+1 lifts · 1 not the same from every spot: hipThrust
+
+### sim:hipThrust:fps15 (exit 0, 45.1 s)
+$ node scripts/velocity-angles.mjs hipThrust --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+hipThrust      speed 0.20 m/s · all 5 reps from 7/8 spots · speed within 43.6% of the middle (worst 0° round, 0° up: -43.6%) · set to set ±5.9% (worst ±15.7%) · short of 5: 180°/0°:0
+    vs the true speed (0.253 m/s): 2/7 spots pass the view check, their error median 4.9%, worst 4.9% · 5 flagged, their error median 19.8%, worst 54.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+hipThrust       2/7: 4.9% / 4.9%   ·   5 flagged: 19.8% / 54.4%
+
+1 lifts · 1 not the same from every spot: hipThrust
+
+### stress:hipThrust (exit 0, 37.2 s)
+$ node scripts/stress-reps.mjs hipThrust
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 0
+
+### sim:lateralRaise:base (exit 0, 877.5 s)
+$ node scripts/velocity-angles.mjs lateralRaise --yaws=0,15,30,45,60,90,120,135,150,165,180,195,210,225,240,270,300,315,330,345 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+lateralRaise   speed 0.42 m/s · all 5 reps from 180/180 spots · speed within 54.0% of the middle (worst 270° round, 25° up: -54.0%) · set to set ±3.8% (worst ±55.4%)
+    vs the true speed (0.436 m/s): 126/180 spots pass the view check, their error median 4.1%, worst 22.0% · 54 flagged, their error median 22.0%, worst 55.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaise   126/180: 4.1% / 22.0%   ·   54 flagged: 22.0% / 55.2%
+
+1 lifts · 1 not the same from every spot: lateralRaise
+
+### sim:lateralRaise:landscape (exit 0, 55.3 s)
+$ node scripts/velocity-angles.mjs lateralRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+lateralRaise   speed 0.42 m/s · all 5 reps from 8/8 spots · speed within 4.5% of the middle (worst 315° round, 0° up: -4.5%) · set to set ±2.7% (worst ±5.3%)
+    vs the true speed (0.436 m/s): 6/8 spots pass the view check, their error median 3.5%, worst 7.1% · 2 flagged, their error median 6.9%, worst 6.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaise    6/8: 3.5% / 7.1%   ·   2 flagged: 6.9% / 6.9%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaise:mirror (exit 0, 34.3 s)
+$ node scripts/velocity-angles.mjs lateralRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+lateralRaise   speed 0.42 m/s · all 5 reps from 8/8 spots · speed within 4.0% of the middle (worst 45° round, 0° up: -4.0%) · set to set ±2.3% (worst ±5.3%)
+    vs the true speed (0.436 m/s): 6/8 spots pass the view check, their error median 4.9%, worst 8.1% · 2 flagged, their error median 6.9%, worst 6.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaise    6/8: 4.9% / 8.1%   ·   2 flagged: 6.9% / 6.9%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaise:fps60 (exit 0, 95.1 s)
+$ node scripts/velocity-angles.mjs lateralRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+lateralRaise   speed 0.42 m/s · all 5 reps from 8/8 spots · speed within 4.6% of the middle (worst 270° round, 0° up: -4.6%) · set to set ±3.0% (worst ±7.4%)
+    vs the true speed (0.438 m/s): 6/8 spots pass the view check, their error median 3.5%, worst 5.2% · 2 flagged, their error median 7.9%, worst 7.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaise    6/8: 3.5% / 5.2%   ·   2 flagged: 7.9% / 7.9%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaise:drop10 (exit 0, 31.1 s)
+$ node scripts/velocity-angles.mjs lateralRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+lateralRaise   speed 0.41 m/s · all 5 reps from 8/8 spots · speed within 4.9% of the middle (worst 45° round, 0° up: +4.9%) · set to set ±3.3% (worst ±11.7%)
+    vs the true speed (0.432 m/s): 6/8 spots pass the view check, their error median 5.0%, worst 6.6% · 2 flagged, their error median 7.1%, worst 7.1%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaise    6/8: 5.0% / 6.6%   ·   2 flagged: 7.1% / 7.1%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaise:fps15 (exit 0, 31.6 s)
+$ node scripts/velocity-angles.mjs lateralRaise --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+lateralRaise   speed 0.40 m/s · all 5 reps from 8/8 spots · speed within 3.5% of the middle (worst 270° round, 0° up: -3.5%) · set to set ±5.9% (worst ±8.9%)
+    vs the true speed (0.431 m/s): 6/8 spots pass the view check, their error median 6.0%, worst 7.5% · 2 flagged, their error median 9.3%, worst 9.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaise    6/8: 6.0% / 7.5%   ·   2 flagged: 9.3% / 9.3%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### stress:lateralRaise (exit 0, 61.7 s)
+$ node scripts/stress-reps.mjs lateralRaise
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              6/6              36/36             0       0         0
+noisy              6/6              36/36             0       0         0
+front              6/6              36/36             0       0         0
+farHidden          6/6              36/36             0       0         0
+swaps              6/6              36/36             0       0         0
+dropouts           6/6              36/36             0       0         0
+jumpy              6/6              36/36             0       0         0
+bystander          6/6              36/36             0       0         0
+fps60              6/6              36/36             0       0         0
+fps15              6/6              36/36             0       0         0
+slowEcc            6/6              36/36             0       0         0
+fastReps           6/6              36/36             0       0         0
+partials           6/6              30/30             0       0         0
+asym               6/6              36/36             0       0         0
+visDips            6/6              36/36             0       0         0
+startNow           6/6              36/36             0       0         0
+startTop           6/6              36/36             0       0         0
+startNowTop        6/6              36/36             0       0         0
+enterMoving        6/6              30/30             0       0         0
+slowFirst          6/6              36/36             0       0         0
+explosiveFirst     6/6              36/36             0       0         0
+fastDrop           6/6              36/36             0       0         0
+dropBounce         6/6              36/36             0       0         0
+midPause           6/6              36/36             0       0         0
+topPause           6/6              36/36             0       0         0
+bottomPause        6/6              36/36             0       0         0
+leaveFrame         6/6              36/36             0       0         0
+occluded           6/6              36/36             0       0         0
+tenReps            6/6              60/60             0       0         0
+failedLast         6/6              36/36             0       0         0
+dropSet            6/6              48/48             0       0         0
+fatigue            6/6              36/36             0       0         0
+
+192 runs · finished reps counted 1176/1176 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 24 · unclear 2 · imperfect runs 0
+
+### sim:lateralRaiseWrist:base (exit 0, 818.8 s)
+$ node scripts/velocity-angles.mjs lateralRaiseWrist --yaws=0,15,30,45,60,90,120,135,150,165,180,195,210,225,240,270,300,315,330,345 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+lateralRaiseWrist speed 0.67 m/s · all 5 reps from 180/180 spots · speed within 11.6% of the middle (worst 90° round, 25° up: +11.6%) · set to set ±1.5% (worst ±7.5%)
+    vs the true speed (0.678 m/s): 126/180 spots pass the view check, their error median 1.0%, worst 3.9% · 54 flagged, their error median 1.7%, worst 11.1%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaiseWrist 126/180: 1.0% / 3.9%   ·   54 flagged: 1.7% / 11.1%
+
+1 lifts · 1 not the same from every spot: lateralRaiseWrist
+
+### sim:lateralRaiseWrist:landscape (exit 0, 54.4 s)
+$ node scripts/velocity-angles.mjs lateralRaiseWrist --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+lateralRaiseWrist speed 0.67 m/s · all 5 reps from 8/8 spots · speed within 1.7% of the middle (worst 270° round, 0° up: +1.7%) · set to set ±1.4% (worst ±5.8%)
+    vs the true speed (0.678 m/s): 6/8 spots pass the view check, their error median 1.3%, worst 2.4% · 2 flagged, their error median 1.7%, worst 1.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaiseWrist  6/8: 1.3% / 2.4%   ·   2 flagged: 1.7% / 1.7%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaiseWrist:mirror (exit 0, 54.6 s)
+$ node scripts/velocity-angles.mjs lateralRaiseWrist --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+lateralRaiseWrist speed 0.67 m/s · all 5 reps from 8/8 spots · speed within 1.9% of the middle (worst 180° round, 0° up: -1.9%) · set to set ±1.6% (worst ±5.8%)
+    vs the true speed (0.678 m/s): 6/8 spots pass the view check, their error median 1.2%, worst 2.9% · 2 flagged, their error median 1.7%, worst 1.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaiseWrist  6/8: 1.2% / 2.9%   ·   2 flagged: 1.7% / 1.7%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaiseWrist:fps60 (exit 0, 92.2 s)
+$ node scripts/velocity-angles.mjs lateralRaiseWrist --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+lateralRaiseWrist speed 0.69 m/s · all 5 reps from 8/8 spots · speed within 1.4% of the middle (worst 90° round, 0° up: -1.4%) · set to set ±1.5% (worst ±2.5%)
+    vs the true speed (0.697 m/s): 6/8 spots pass the view check, their error median 1.4%, worst 1.9% · 2 flagged, their error median 2.9%, worst 2.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaiseWrist  6/8: 1.4% / 1.9%   ·   2 flagged: 2.9% / 2.9%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaiseWrist:drop10 (exit 0, 29.3 s)
+$ node scripts/velocity-angles.mjs lateralRaiseWrist --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+lateralRaiseWrist speed 0.67 m/s · all 5 reps from 8/8 spots · speed within 3.8% of the middle (worst 90° round, 0° up: -3.8%) · set to set ±2.5% (worst ±6.4%)
+    vs the true speed (0.672 m/s): 6/8 spots pass the view check, their error median 0.7%, worst 2.6% · 2 flagged, their error median 4.5%, worst 4.5%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaiseWrist  6/8: 0.7% / 2.6%   ·   2 flagged: 4.5% / 4.5%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:lateralRaiseWrist:fps15 (exit 0, 32.1 s)
+$ node scripts/velocity-angles.mjs lateralRaiseWrist --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+lateralRaiseWrist speed 0.66 m/s · all 5 reps from 8/8 spots · speed within 2.4% of the middle (worst 270° round, 0° up: -2.4%) · set to set ±2.9% (worst ±4.2%)
+    vs the true speed (0.665 m/s): 6/8 spots pass the view check, their error median 1.5%, worst 1.8% · 2 flagged, their error median 3.8%, worst 3.8%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+lateralRaiseWrist  6/8: 1.5% / 1.8%   ·   2 flagged: 3.8% / 3.8%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### stress:lateralRaiseWrist (exit 0, 32.6 s)
+$ node scripts/stress-reps.mjs lateralRaiseWrist
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 1 · imperfect runs 0
+
+### sim:legCurl:base (exit 0, 896.0 s)
+$ node scripts/velocity-angles.mjs legCurl --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+legCurl        speed 0.67 m/s · all 5 reps from 174/180 spots · speed within 60.8% of the middle (worst 0° round, 25° up: -60.8%) · set to set ±2.6% (worst ±12.4%) · short of 5: 180°/0°:0 180°/25°:0 180°/0°:0 180°/25°:0 180°/0°:0 180°/25°:0
+    vs the true speed (0.717 m/s): 90/174 spots pass the view check, their error median 5.1%, worst 20.2% · 84 flagged, their error median 21.4%, worst 63.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legCurl        90/174: 5.1% / 20.2%   ·   84 flagged: 21.4% / 63.3%
+
+1 lifts · 1 not the same from every spot: legCurl
+
+### sim:legCurl:landscape (exit 0, 33.6 s)
+$ node scripts/velocity-angles.mjs legCurl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+legCurl        speed 0.62 m/s · all 5 reps from 7/8 spots · speed within 25.9% of the middle (worst 0° round, 0° up: -25.9%) · set to set ±3.0% (worst ±4.9%) · short of 5: 180°/0°:0
+    vs the true speed (0.717 m/s): 2/7 spots pass the view check, their error median 3.4%, worst 3.4% · 5 flagged, their error median 13.8%, worst 36.0%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legCurl         2/7: 3.4% / 3.4%   ·   5 flagged: 13.8% / 36.0%
+
+1 lifts · 1 not the same from every spot: legCurl
+
+### sim:legCurl:mirror (exit 0, 48.6 s)
+$ node scripts/velocity-angles.mjs legCurl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+legCurl        speed 0.62 m/s · all 5 reps from 7/8 spots · speed within 25.2% of the middle (worst 0° round, 0° up: -25.2%) · set to set ±3.0% (worst ±4.9%) · short of 5: 180°/0°:0
+    vs the true speed (0.717 m/s): 2/7 spots pass the view check, their error median 3.4%, worst 3.4% · 5 flagged, their error median 13.8%, worst 35.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legCurl         2/7: 3.4% / 3.4%   ·   5 flagged: 13.8% / 35.4%
+
+1 lifts · 1 not the same from every spot: legCurl
+
+### sim:legCurl:fps60 (exit 0, 63.8 s)
+$ node scripts/velocity-angles.mjs legCurl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+legCurl        speed 0.63 m/s · all 5 reps from 7/8 spots · speed within 27.8% of the middle (worst 0° round, 0° up: -27.8%) · set to set ±1.6% (worst ±5.4%) · short of 5: 180°/0°:0
+    vs the true speed (0.719 m/s): 2/7 spots pass the view check, their error median 3.2%, worst 3.2% · 5 flagged, their error median 13.8%, worst 37.1%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legCurl         2/7: 3.2% / 3.2%   ·   5 flagged: 13.8% / 37.1%
+
+1 lifts · 1 not the same from every spot: legCurl
+
+### sim:legCurl:drop10 (exit 0, 45.0 s)
+$ node scripts/velocity-angles.mjs legCurl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+legCurl        speed 0.61 m/s · all 5 reps from 7/8 spots · speed within 27.3% of the middle (worst 0° round, 0° up: -27.3%) · set to set ±2.1% (worst ±3.9%) · short of 5: 180°/0°:0
+    vs the true speed (0.710 m/s): 2/7 spots pass the view check, their error median 3.8%, worst 3.8% · 5 flagged, their error median 14.8%, worst 37.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legCurl         2/7: 3.8% / 3.8%   ·   5 flagged: 14.8% / 37.2%
+
+1 lifts · 1 not the same from every spot: legCurl
+
+### sim:legCurl:fps15 (exit 0, 18.2 s)
+$ node scripts/velocity-angles.mjs legCurl --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+legCurl        speed 0.61 m/s · all 5 reps from 7/8 spots · speed within 31.9% of the middle (worst 0° round, 0° up: -31.9%) · set to set ±2.9% (worst ±8.1%) · short of 5: 180°/0°:0
+    vs the true speed (0.708 m/s): 2/7 spots pass the view check, their error median 2.0%, worst 2.0% · 5 flagged, their error median 15.0%, worst 41.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legCurl         2/7: 2.0% / 2.0%   ·   5 flagged: 15.0% / 41.4%
+
+1 lifts · 1 not the same from every spot: legCurl
+
+### stress:legCurl (exit 0, 30.5 s)
+$ node scripts/stress-reps.mjs legCurl
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 0
+
+### sim:legExtension:base (exit 0, 942.7 s)
+$ node scripts/velocity-angles.mjs legExtension --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+legExtension   speed 0.59 m/s · all 5 reps from 174/180 spots · speed within 54.4% of the middle (worst 0° round, 25° up: -54.4%) · set to set ±3.0% (worst ±11.8%) · short of 5: 180°/0°:0 180°/25°:0 180°/0°:0 180°/25°:0 180°/0°:0 180°/25°:0
+    vs the true speed (0.631 m/s): 90/174 spots pass the view check, their error median 5.7%, worst 23.4% · 84 flagged, their error median 19.9%, worst 57.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legExtension   90/174: 5.7% / 23.4%   ·   84 flagged: 19.9% / 57.4%
+
+1 lifts · 1 not the same from every spot: legExtension
+
+### sim:legExtension:landscape (exit 0, 48.2 s)
+$ node scripts/velocity-angles.mjs legExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+legExtension   speed 0.59 m/s · all 5 reps from 7/8 spots · speed within 16.8% of the middle (worst 0° round, 0° up: -16.8%) · set to set ±3.0% (worst ±6.9%) · short of 5: 180°/0°:0
+    vs the true speed (0.631 m/s): 2/7 spots pass the view check, their error median 5.4%, worst 5.4% · 5 flagged, their error median 8.4%, worst 22.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legExtension    2/7: 5.4% / 5.4%   ·   5 flagged: 8.4% / 22.7%
+
+1 lifts · 1 not the same from every spot: legExtension
+
+### sim:legExtension:mirror (exit 0, 32.2 s)
+$ node scripts/velocity-angles.mjs legExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+legExtension   speed 0.60 m/s · all 5 reps from 7/8 spots · speed within 16.5% of the middle (worst 0° round, 0° up: -16.5%) · set to set ±2.2% (worst ±4.5%) · short of 5: 180°/0°:0
+    vs the true speed (0.631 m/s): 2/7 spots pass the view check, their error median 5.4%, worst 5.4% · 5 flagged, their error median 8.4%, worst 21.0%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legExtension    2/7: 5.4% / 5.4%   ·   5 flagged: 8.4% / 21.0%
+
+1 lifts · 1 not the same from every spot: legExtension
+
+### sim:legExtension:fps60 (exit 0, 90.5 s)
+$ node scripts/velocity-angles.mjs legExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+legExtension   speed 0.59 m/s · all 5 reps from 7/8 spots · speed within 14.9% of the middle (worst 0° round, 0° up: -14.9%) · set to set ±1.8% (worst ±4.9%) · short of 5: 180°/0°:0
+    vs the true speed (0.634 m/s): 2/7 spots pass the view check, their error median 4.7%, worst 4.7% · 5 flagged, their error median 6.4%, worst 20.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legExtension    2/7: 4.7% / 4.7%   ·   5 flagged: 6.4% / 20.2%
+
+1 lifts · 1 not the same from every spot: legExtension
+
+### sim:legExtension:drop10 (exit 0, 29.2 s)
+$ node scripts/velocity-angles.mjs legExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+legExtension   speed 0.58 m/s · all 5 reps from 7/8 spots · speed within 15.0% of the middle (worst 0° round, 0° up: -15.0%) · set to set ±2.9% (worst ±7.6%) · short of 5: 180°/0°:0
+    vs the true speed (0.625 m/s): 2/7 spots pass the view check, their error median 3.5%, worst 3.5% · 5 flagged, their error median 8.9%, worst 20.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legExtension    2/7: 3.5% / 3.5%   ·   5 flagged: 8.9% / 20.9%
+
+1 lifts · 1 not the same from every spot: legExtension
+
+### sim:legExtension:fps15 (exit 0, 17.6 s)
+$ node scripts/velocity-angles.mjs legExtension --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+legExtension   speed 0.57 m/s · all 5 reps from 7/8 spots · speed within 13.7% of the middle (worst 0° round, 0° up: -13.7%) · set to set ±3.7% (worst ±8.5%) · short of 5: 180°/0°:0
+    vs the true speed (0.624 m/s): 2/7 spots pass the view check, their error median 4.6%, worst 4.6% · 5 flagged, their error median 10.2%, worst 21.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+legExtension    2/7: 4.6% / 4.6%   ·   5 flagged: 10.2% / 21.7%
+
+1 lifts · 1 not the same from every spot: legExtension
+
+### stress:legExtension (exit 0, 30.8 s)
+$ node scripts/stress-reps.mjs legExtension
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 0
+
+### sim:press:base (exit 0, 740.7 s)
+$ node scripts/velocity-angles.mjs press --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+press          speed 0.21 m/s · all 5 reps from 115/180 spots · speed within 24.2% of the middle (worst 45° round, 0° up: +24.2%) · set to set ±4.0% (worst ±9.6%) · short of 5: 135°/-15°:0 150°/-15°:2 180°/-15°:0 210°/-15°:3 225°/-15°:0 150°/0°:4 180°/0°:0 210°/0°:4 135°/25°:1 150°/25°:2 180°/25°:2 210°/25°:1 225°/25°:0 0°/-15°:2 30°/-15°:0 45°/-15°:0 135°/-15°:0 150°/-15°:0 180°/-15°:0 210°/-15°:0 225°/-15°:0 315°/-15°:0 330°/-15°:0 0°/0°:1 30°/0°:0 150°/0°:0 180°/0°:0 210°/0°:0 330°/0°:0 0°/25°:1 30°/25°:0 45°/25°:0 135°/25°:0 150°/25°:0 180°/25°:0 210°/25°:0 225°/25°:0 315°/25°:0 330°/25°:0 0°/-15°:0 30°/-15°:0 45°/-15°:0 135°/-15°:0 150°/-15°:0 180°/-15°:0 210°/-15°:0 225°/-15°:0 315°/-15°:0 330°/-15°:0 0°/0°:0 30°/0°:0 150°/0°:0 180°/0°:0 210°/0°:0 330°/0°:0 0°/25°:0 30°/25°:0 45°/25°:0 135°/25°:0 150°/25°:0 180°/25°:0 210°/25°:0 225°/25°:0 315°/25°:0 330°/25°:0
+    vs the true speed (0.224 m/s): 90/102 spots pass the view check, their error median 5.6%, worst 16.6% · 12 flagged, their error median 12.8%, worst 18.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+press          90/102: 5.6% / 16.6%   ·   12 flagged: 12.8% / 18.7%
+
+1 lifts · 1 not the same from every spot: press
+
+### sim:press:landscape (exit 0, 53.6 s)
+$ node scripts/velocity-angles.mjs press --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+press          speed 0.25 m/s · all 5 reps from 6/8 spots · speed within 17.1% of the middle (worst 90° round, 0° up: -17.1%) · set to set ±3.3% (worst ±8.3%) · short of 5: 0°/0°:1 180°/0°:0
+    vs the true speed (0.224 m/s): 2/6 spots pass the view check, their error median 7.8%, worst 7.8% · 4 flagged, their error median 11.3%, worst 14.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+press           2/6: 7.8% / 7.8%   ·   4 flagged: 11.3% / 14.4%
+
+1 lifts · 1 not the same from every spot: press
+
+### sim:press:mirror (exit 0, 57.2 s)
+$ node scripts/velocity-angles.mjs press --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+press          speed 0.25 m/s · all 5 reps from 6/8 spots · speed within 17.1% of the middle (worst 90° round, 0° up: -17.1%) · set to set ±4.3% (worst ±8.3%) · short of 5: 0°/0°:1 180°/0°:0
+    vs the true speed (0.224 m/s): 2/6 spots pass the view check, their error median 7.8%, worst 7.8% · 4 flagged, their error median 14.4%, worst 14.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+press           2/6: 7.8% / 7.8%   ·   4 flagged: 14.4% / 14.9%
+
+1 lifts · 1 not the same from every spot: press
+
+### sim:press:fps60 (exit 0, 67.7 s)
+$ node scripts/velocity-angles.mjs press --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+press          speed 0.26 m/s · all 5 reps from 6/8 spots · speed within 16.7% of the middle (worst 90° round, 0° up: -16.7%) · set to set ±4.1% (worst ±4.9%) · short of 5: 0°/0°:2 180°/0°:0
+    vs the true speed (0.226 m/s): 2/6 spots pass the view check, their error median 5.6%, worst 5.6% · 4 flagged, their error median 15.0%, worst 15.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+press           2/6: 5.6% / 5.6%   ·   4 flagged: 15.0% / 15.6%
+
+1 lifts · 1 not the same from every spot: press
+
+### sim:press:drop10 (exit 0, 51.8 s)
+$ node scripts/velocity-angles.mjs press --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+press          speed 0.25 m/s · all 5 reps from 6/8 spots · speed within 15.0% of the middle (worst 270° round, 0° up: -15.0%) · set to set ±3.9% (worst ±6.1%) · short of 5: 0°/0°:1 180°/0°:0
+    vs the true speed (0.222 m/s): 2/6 spots pass the view check, their error median 3.6%, worst 3.6% · 4 flagged, their error median 14.2%, worst 17.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+press           2/6: 3.6% / 3.6%   ·   4 flagged: 14.2% / 17.2%
+
+1 lifts · 1 not the same from every spot: press
+
+### sim:press:fps15 (exit 0, 33.9 s)
+$ node scripts/velocity-angles.mjs press --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+press          speed 0.25 m/s · all 5 reps from 6/8 spots · speed within 20.5% of the middle (worst 90° round, 0° up: -20.5%) · set to set ±5.2% (worst ±6.7%) · short of 5: 0°/0°:3 180°/0°:0
+    vs the true speed (0.220 m/s): 2/6 spots pass the view check, their error median 10.4%, worst 10.4% · 4 flagged, their error median 14.4%, worst 15.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+press           2/6: 10.4% / 10.4%   ·   4 flagged: 14.4% / 15.3%
+
+1 lifts · 1 not the same from every spot: press
+
+### stress:press (exit 0, 46.8 s)
+$ node scripts/stress-reps.mjs press
+press          B   front          seed1: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+press          B   front          seed2: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+press          B   front          seed3: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              6/6              36/36             0       0         0
+noisy              6/6              36/36             0       0         0
+front              3/6              18/36             0       0         0
+farHidden          6/6              36/36             0       0         0
+swaps              6/6              36/36             0       0         0
+dropouts           6/6              36/36             0       0         0
+jumpy              6/6              36/36             0       0         0
+bystander          6/6              36/36             0       0         0
+fps60              6/6              36/36             0       0         0
+fps15              6/6              36/36             0       0         0
+slowEcc            6/6              36/36             0       0         0
+fastReps           6/6              36/36             0       0         0
+partials           6/6              30/30             0       0         0
+asym               6/6              36/36             0       0         0
+visDips            6/6              36/36             0       0         0
+startNow           6/6              36/36             0       0         0
+startTop           6/6              36/36             0       0         0
+startNowTop        6/6              36/36             0       0         0
+enterMoving        6/6              30/30             0       0         0
+slowFirst          6/6              36/36             0       0         0
+explosiveFirst     6/6              36/36             0       0         0
+fastDrop           6/6              36/36             0       0         0
+dropBounce         6/6              36/36             0       0         0
+midPause           6/6              36/36             0       0         0
+topPause           6/6              36/36             0       0         0
+bottomPause        6/6              36/36             0       0         0
+leaveFrame         6/6              36/36             0       0         0
+occluded           6/6              36/36             0       0         0
+tenReps            6/6              60/60             0       0         0
+failedLast         6/6              36/36             0       0         0
+dropSet            6/6              48/48             0       0         0
+fatigue            6/6              36/36             0       0         0
+
+192 runs · finished reps counted 1158/1176 (98.5%) · extra 0 · doubled 0 · part-reps counted 0 · short 24 · unclear 6 · imperfect runs 3
+
+### sim:pullUpShoulders:base (exit 0, 342.3 s)
+$ node scripts/velocity-angles.mjs pullUpShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+pullUpShoulders speed NaN m/s · all 5 reps from 0/72 spots · speed within —% of the middle (worst undefined° round, undefined° up: +0.0%) · set to set ±NaN% (worst ±NaN%) · short of 5: 0°/-15°:0 45°/-15°:0 90°/-15°:0 135°/-15°:0 180°/-15°:0 225°/-15°:0 270°/-15°:0 315°/-15°:0 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0 0°/25°:0 45°/25°:0 90°/25°:0 135°/25°:0 180°/25°:0 225°/25°:0 270°/25°:0 315°/25°:0 0°/-15°:0 45°/-15°:0 90°/-15°:0 135°/-15°:0 180°/-15°:0 225°/-15°:0 270°/-15°:0 315°/-15°:0 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0 0°/25°:0 45°/25°:0 90°/25°:0 135°/25°:0 180°/25°:0 225°/25°:0 270°/25°:0 315°/25°:0 0°/-15°:0 45°/-15°:0 90°/-15°:0 135°/-15°:0 180°/-15°:0 225°/-15°:0 270°/-15°:0 315°/-15°:0 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0 0°/25°:0 45°/25°:0 90°/25°:0 135°/25°:0 180°/25°:0 225°/25°:0 270°/25°:0 315°/25°:0
+    vs the true speed (NaN m/s): 0/0 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pullUpShoulders  0/0: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: pullUpShoulders
+
+### sim:pullUpShoulders:landscape (exit 0, 56.9 s)
+$ node scripts/velocity-angles.mjs pullUpShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+pullUpShoulders speed NaN m/s · all 5 reps from 0/8 spots · speed within —% of the middle (worst undefined° round, undefined° up: +0.0%) · set to set ±NaN% (worst ±NaN%) · short of 5: 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0
+    vs the true speed (NaN m/s): 0/0 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pullUpShoulders  0/0: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: pullUpShoulders
+
+### sim:pullUpShoulders:mirror (exit 0, 57.1 s)
+$ node scripts/velocity-angles.mjs pullUpShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+pullUpShoulders speed NaN m/s · all 5 reps from 0/8 spots · speed within —% of the middle (worst undefined° round, undefined° up: +0.0%) · set to set ±NaN% (worst ±NaN%) · short of 5: 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0
+    vs the true speed (NaN m/s): 0/0 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pullUpShoulders  0/0: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: pullUpShoulders
+
+### sim:pullUpShoulders:fps60 (exit 0, 77.2 s)
+$ node scripts/velocity-angles.mjs pullUpShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+pullUpShoulders speed NaN m/s · all 5 reps from 0/8 spots · speed within —% of the middle (worst undefined° round, undefined° up: +0.0%) · set to set ±NaN% (worst ±NaN%) · short of 5: 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0
+    vs the true speed (NaN m/s): 0/0 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pullUpShoulders  0/0: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: pullUpShoulders
+
+### sim:pullUpShoulders:drop10 (exit 0, 42.3 s)
+$ node scripts/velocity-angles.mjs pullUpShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+pullUpShoulders speed NaN m/s · all 5 reps from 0/8 spots · speed within —% of the middle (worst undefined° round, undefined° up: +0.0%) · set to set ±NaN% (worst ±NaN%) · short of 5: 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0
+    vs the true speed (NaN m/s): 0/0 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pullUpShoulders  0/0: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: pullUpShoulders
+
+### sim:pullUpShoulders:fps15 (exit 0, 19.6 s)
+$ node scripts/velocity-angles.mjs pullUpShoulders --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+pullUpShoulders speed NaN m/s · all 5 reps from 0/8 spots · speed within —% of the middle (worst undefined° round, undefined° up: +0.0%) · set to set ±NaN% (worst ±NaN%) · short of 5: 0°/0°:0 45°/0°:0 90°/0°:0 135°/0°:0 180°/0°:0 225°/0°:0 270°/0°:0 315°/0°:0
+    vs the true speed (NaN m/s): 0/0 spots pass the view check, their error median NaN%, worst NaN% · 0 flagged, their error median NaN%, worst NaN%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pullUpShoulders  0/0: NaN% / NaN%   ·   0 flagged: —
+
+1 lifts · 1 not the same from every spot: pullUpShoulders
+
+### stress:pullUpShoulders (exit 0, 19.4 s)
+$ node scripts/stress-reps.mjs pullUpShoulders
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+90 runs · finished reps counted 552/552 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 0 · imperfect runs 0
+
+### sim:pulldown:base (exit 0, 1039.4 s)
+$ node scripts/velocity-angles.mjs pulldown --yaws=0,15,30,45,60,90,120,135,150,165,180,195,210,225,240,270,300,315,330,345 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+pulldown       speed 0.64 m/s · all 5 reps from 180/180 spots · speed within 117.6% of the middle (worst 90° round, 0° up: +117.6%) · set to set ±2.9% (worst ±43.8%)
+    vs the true speed (0.602 m/s): 126/180 spots pass the view check, their error median 4.8%, worst 19.1% · 54 flagged, their error median 48.0%, worst 130.0%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pulldown       126/180: 4.8% / 19.1%   ·   54 flagged: 48.0% / 130.0%
+
+1 lifts · 1 not the same from every spot: pulldown
+
+### sim:pulldown:landscape (exit 0, 38.8 s)
+$ node scripts/velocity-angles.mjs pulldown --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+pulldown       speed 0.68 m/s · all 5 reps from 8/8 spots · speed within 96.7% of the middle (worst 270° round, 0° up: +96.7%) · set to set ±3.7% (worst ±22.9%)
+    vs the true speed (0.602 m/s): 6/8 spots pass the view check, their error median 12.0%, worst 15.5% · 2 flagged, their error median 122.3%, worst 122.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pulldown        6/8: 12.0% / 15.5%   ·   2 flagged: 122.3% / 122.3%
+
+1 lifts · 1 not the same from every spot: pulldown
+
+### sim:pulldown:mirror (exit 0, 48.6 s)
+$ node scripts/velocity-angles.mjs pulldown --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+pulldown       speed 0.69 m/s · all 5 reps from 8/8 spots · speed within 93.7% of the middle (worst 270° round, 0° up: +93.7%) · set to set ±4.1% (worst ±22.9%)
+    vs the true speed (0.602 m/s): 6/8 spots pass the view check, their error median 13.0%, worst 17.2% · 2 flagged, their error median 122.3%, worst 122.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pulldown        6/8: 13.0% / 17.2%   ·   2 flagged: 122.3% / 122.3%
+
+1 lifts · 1 not the same from every spot: pulldown
+
+### sim:pulldown:fps60 (exit 0, 73.3 s)
+$ node scripts/velocity-angles.mjs pulldown --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+pulldown       speed 0.69 m/s · all 5 reps from 8/8 spots · speed within 74.9% of the middle (worst 90° round, 0° up: +74.9%) · set to set ±3.8% (worst ±48.5%)
+    vs the true speed (0.603 m/s): 6/8 spots pass the view check, their error median 12.2%, worst 18.5% · 2 flagged, their error median 99.5%, worst 99.5%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pulldown        6/8: 12.2% / 18.5%   ·   2 flagged: 99.5% / 99.5%
+
+1 lifts · 1 not the same from every spot: pulldown
+
+### sim:pulldown:drop10 (exit 0, 35.6 s)
+$ node scripts/velocity-angles.mjs pulldown --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+pulldown       speed 0.68 m/s · all 5 reps from 8/8 spots · speed within 106.8% of the middle (worst 90° round, 0° up: +106.8%) · set to set ±3.3% (worst ±41.5%)
+    vs the true speed (0.596 m/s): 6/8 spots pass the view check, their error median 14.5%, worst 16.3% · 2 flagged, their error median 136.9%, worst 136.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pulldown        6/8: 14.5% / 16.3%   ·   2 flagged: 136.9% / 136.9%
+
+1 lifts · 1 not the same from every spot: pulldown
+
+### sim:pulldown:fps15 (exit 0, 22.9 s)
+$ node scripts/velocity-angles.mjs pulldown --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+pulldown       speed 0.65 m/s · all 5 reps from 8/8 spots · speed within 112.6% of the middle (worst 270° round, 0° up: +112.6%) · set to set ±6.6% (worst ±15.3%)
+    vs the true speed (0.596 m/s): 6/8 spots pass the view check, their error median 7.7%, worst 11.0% · 2 flagged, their error median 131.7%, worst 131.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+pulldown        6/8: 7.7% / 11.0%   ·   2 flagged: 131.7% / 131.7%
+
+1 lifts · 1 not the same from every spot: pulldown
+
+### stress:pulldown (exit 0, 24.7 s)
+$ node scripts/stress-reps.mjs pulldown
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 0
+
+### sim:row:base (exit 0, 743.2 s)
+$ node scripts/velocity-angles.mjs row --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+row            speed 0.29 m/s · all 5 reps from 118/180 spots · speed within 13.6% of the middle (worst 300° round, 25° up: -13.6%) · set to set ±2.5% (worst ±8.3%) · short of 5: 135°/-15°:2 180°/-15°:0 225°/-15°:1 180°/0°:0 210°/0°:4 135°/25°:3 150°/25°:4 180°/25°:0 210°/25°:4 225°/25°:3 0°/-15°:0 30°/-15°:0 45°/-15°:0 135°/-15°:0 150°/-15°:0 180°/-15°:0 210°/-15°:0 225°/-15°:0 315°/-15°:0 330°/-15°:0 0°/0°:4 30°/0°:1 150°/0°:0 180°/0°:0 210°/0°:0 330°/0°:0 0°/25°:0 30°/25°:0 45°/25°:0 135°/25°:0 150°/25°:0 180°/25°:0 210°/25°:0 225°/25°:0 315°/25°:0 330°/25°:0 0°/-15°:0 30°/-15°:0 45°/-15°:0 135°/-15°:0 150°/-15°:0 180°/-15°:0 210°/-15°:0 225°/-15°:0 315°/-15°:0 330°/-15°:0 0°/0°:0 30°/0°:0 150°/0°:0 180°/0°:0 210°/0°:0 330°/0°:0 0°/25°:0 30°/25°:0 45°/25°:0 135°/25°:0 150°/25°:0 180°/25°:0 210°/25°:0 225°/25°:0 315°/25°:0 330°/25°:0
+    vs the true speed (0.302 m/s): 90/102 spots pass the view check, their error median 4.5%, worst 16.2% · 12 flagged, their error median 1.9%, worst 3.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+row            90/102: 4.5% / 16.2%   ·   12 flagged: 1.9% / 3.2%
+
+1 lifts · 1 not the same from every spot: row
+
+### sim:row:landscape (exit 0, 46.0 s)
+$ node scripts/velocity-angles.mjs row --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+row            speed 0.30 m/s · all 5 reps from 6/8 spots · speed within 3.9% of the middle (worst 135° round, 0° up: +3.9%) · set to set ±5.6% (worst ±8.3%) · short of 5: 0°/0°:4 180°/0°:0
+    vs the true speed (0.302 m/s): 2/6 spots pass the view check, their error median 5.6%, worst 5.6% · 4 flagged, their error median 2.0%, worst 2.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+row             2/6: 5.6% / 5.6%   ·   4 flagged: 2.0% / 2.2%
+
+1 lifts · 1 not the same from every spot: row
+
+### sim:row:mirror (exit 0, 47.6 s)
+$ node scripts/velocity-angles.mjs row --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+row            speed 0.30 m/s · all 5 reps from 6/8 spots · speed within 4.6% of the middle (worst 90° round, 0° up: -4.6%) · set to set ±3.9% (worst ±5.8%) · short of 5: 0°/0°:4 180°/0°:0
+    vs the true speed (0.302 m/s): 2/6 spots pass the view check, their error median 5.6%, worst 5.6% · 4 flagged, their error median 2.0%, worst 2.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+row             2/6: 5.6% / 5.6%   ·   4 flagged: 2.0% / 2.2%
+
+1 lifts · 1 not the same from every spot: row
+
+### sim:row:fps60 (exit 0, 80.8 s)
+$ node scripts/velocity-angles.mjs row --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+row            speed 0.30 m/s · all 5 reps from 6/8 spots · speed within 1.6% of the middle (worst 90° round, 0° up: -1.6%) · set to set ±1.9% (worst ±4.4%) · short of 5: 0°/0°:1 180°/0°:0
+    vs the true speed (0.304 m/s): 2/6 spots pass the view check, their error median 2.0%, worst 2.0% · 4 flagged, their error median 1.0%, worst 1.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+row             2/6: 2.0% / 2.0%   ·   4 flagged: 1.0% / 1.6%
+
+1 lifts · 1 not the same from every spot: row
+
+### sim:row:drop10 (exit 0, 36.1 s)
+$ node scripts/velocity-angles.mjs row --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+row            speed 0.30 m/s · all 5 reps from 6/8 spots · speed within 3.1% of the middle (worst 270° round, 0° up: -3.1%) · set to set ±3.8% (worst ±5.6%) · short of 5: 0°/0°:3 180°/0°:0
+    vs the true speed (0.299 m/s): 2/6 spots pass the view check, their error median 3.7%, worst 3.7% · 4 flagged, their error median 1.9%, worst 2.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+row             2/6: 3.7% / 3.7%   ·   4 flagged: 1.9% / 2.2%
+
+1 lifts · 1 not the same from every spot: row
+
+### sim:row:fps15 (exit 0, 28.7 s)
+$ node scripts/velocity-angles.mjs row --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+row            speed 0.29 m/s · all 5 reps from 6/8 spots · speed within 6.6% of the middle (worst 225° round, 0° up: +6.6%) · set to set ±2.5% (worst ±6.0%) · short of 5: 0°/0°:3 180°/0°:0
+    vs the true speed (0.298 m/s): 2/6 spots pass the view check, their error median 8.5%, worst 8.5% · 4 flagged, their error median 3.3%, worst 4.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+row             2/6: 8.5% / 8.5%   ·   4 flagged: 3.3% / 4.3%
+
+1 lifts · 1 not the same from every spot: row
+
+### stress:row (exit 0, 32.2 s)
+$ node scripts/stress-reps.mjs row
+row            B   front          seed1: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+row            B   front          seed2: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+row            B   front          seed3: counted 0/6 (all results: 0 counted, 0 short, 0 unclear), part-reps counted 0, extra 0, doubled 0
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              0/3               0/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 570/588 (96.9%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 3
+
+### sim:shoulderPress:base (exit 0, 1060.1 s)
+$ node scripts/velocity-angles.mjs shoulderPress --yaws=0,15,30,45,60,90,120,135,150,165,180,195,210,225,240,270,300,315,330,345 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+shoulderPress  speed 0.51 m/s · all 5 reps from 178/180 spots · speed within 143.9% of the middle (worst 270° round, 0° up: +143.9%) · set to set ±4.3% (worst ±27.9%) · short of 5: 90°/25°:4 270°/25°:4
+    vs the true speed (0.535 m/s): 126/178 spots pass the view check, their error median 7.1%, worst 19.4% · 52 flagged, their error median 41.7%, worst 131.7%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+shoulderPress  126/178: 7.1% / 19.4%   ·   52 flagged: 41.7% / 131.7%
+
+1 lifts · 1 not the same from every spot: shoulderPress
+
+### sim:shoulderPress:landscape (exit 0, 38.9 s)
+$ node scripts/velocity-angles.mjs shoulderPress --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+shoulderPress  speed 0.59 m/s · all 5 reps from 8/8 spots · speed within 95.5% of the middle (worst 270° round, 0° up: +95.5%) · set to set ±3.9% (worst ±20.8%)
+    vs the true speed (0.535 m/s): 6/8 spots pass the view check, their error median 7.6%, worst 9.6% · 2 flagged, their error median 114.2%, worst 114.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+shoulderPress   6/8: 7.6% / 9.6%   ·   2 flagged: 114.2% / 114.2%
+
+1 lifts · 1 not the same from every spot: shoulderPress
+
+### sim:shoulderPress:mirror (exit 0, 45.0 s)
+$ node scripts/velocity-angles.mjs shoulderPress --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+shoulderPress  speed 0.59 m/s · all 5 reps from 8/8 spots · speed within 94.4% of the middle (worst 270° round, 0° up: +94.4%) · set to set ±2.7% (worst ±20.8%)
+    vs the true speed (0.535 m/s): 6/8 spots pass the view check, their error median 8.8%, worst 10.8% · 2 flagged, their error median 114.2%, worst 114.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+shoulderPress   6/8: 8.8% / 10.8%   ·   2 flagged: 114.2% / 114.2%
+
+1 lifts · 1 not the same from every spot: shoulderPress
+
+### sim:shoulderPress:fps60 (exit 0, 65.4 s)
+$ node scripts/velocity-angles.mjs shoulderPress --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+shoulderPress  speed 0.61 m/s · all 5 reps from 8/8 spots · speed within 102.2% of the middle (worst 90° round, 0° up: +102.2%) · set to set ±3.6% (worst ±25.5%)
+    vs the true speed (0.536 m/s): 6/8 spots pass the view check, their error median 12.9%, worst 13.8% · 2 flagged, their error median 128.8%, worst 128.8%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+shoulderPress   6/8: 12.9% / 13.8%   ·   2 flagged: 128.8% / 128.8%
+
+1 lifts · 1 not the same from every spot: shoulderPress
+
+### sim:shoulderPress:drop10 (exit 0, 37.4 s)
+$ node scripts/velocity-angles.mjs shoulderPress --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+shoulderPress  speed 0.59 m/s · all 5 reps from 8/8 spots · speed within 66.7% of the middle (worst 270° round, 0° up: +66.7%) · set to set ±4.9% (worst ±19.5%)
+    vs the true speed (0.529 m/s): 6/8 spots pass the view check, their error median 10.4%, worst 12.8% · 2 flagged, their error median 85.9%, worst 85.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+shoulderPress   6/8: 10.4% / 12.8%   ·   2 flagged: 85.9% / 85.9%
+
+1 lifts · 1 not the same from every spot: shoulderPress
+
+### sim:shoulderPress:fps15 (exit 0, 22.3 s)
+$ node scripts/velocity-angles.mjs shoulderPress --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+shoulderPress  speed 0.58 m/s · all 5 reps from 8/8 spots · speed within 100.1% of the middle (worst 90° round, 0° up: +100.1%) · set to set ±7.3% (worst ±33.0%)
+    vs the true speed (0.530 m/s): 6/8 spots pass the view check, their error median 6.4%, worst 10.6% · 2 flagged, their error median 118.1%, worst 118.1%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+shoulderPress   6/8: 6.4% / 10.6%   ·   2 flagged: 118.1% / 118.1%
+
+1 lifts · 1 not the same from every spot: shoulderPress
+
+### stress:shoulderPress (exit 0, 25.9 s)
+$ node scripts/stress-reps.mjs shoulderPress
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              3/3              18/18             0       0         0
+noisy              3/3              18/18             0       0         0
+front              3/3              18/18             0       0         0
+farHidden          3/3              18/18             0       0         0
+swaps              3/3              18/18             0       0         0
+dropouts           3/3              18/18             0       0         0
+jumpy              3/3              18/18             0       0         0
+bystander          3/3              18/18             0       0         0
+fps60              3/3              18/18             0       0         0
+fps15              3/3              18/18             0       0         0
+slowEcc            3/3              18/18             0       0         0
+fastReps           3/3              18/18             0       0         0
+partials           3/3              15/15             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            3/3              18/18             0       0         0
+startNow           3/3              18/18             0       0         0
+startTop           3/3              18/18             0       0         0
+startNowTop        3/3              18/18             0       0         0
+enterMoving        3/3              15/15             0       0         0
+slowFirst          3/3              18/18             0       0         0
+explosiveFirst     3/3              18/18             0       0         0
+fastDrop           3/3              18/18             0       0         0
+dropBounce         3/3              18/18             0       0         0
+midPause           3/3              18/18             0       0         0
+topPause           3/3              18/18             0       0         0
+bottomPause        3/3              18/18             0       0         0
+leaveFrame         3/3              18/18             0       0         0
+occluded           3/3              18/18             0       0         0
+tenReps            3/3              30/30             0       0         0
+failedLast         3/3              18/18             0       0         0
+dropSet            3/3              24/24             0       0         0
+fatigue            3/3              18/18             0       0         0
+
+96 runs · finished reps counted 588/588 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 12 · unclear 3 · imperfect runs 0
+
+### sim:triceps:base (exit 0, 1217.5 s)
+$ node scripts/velocity-angles.mjs triceps --yaws=0,30,45,60,75,90,105,120,135,150,180,210,225,240,255,270,285,300,315,330 --pitches=-15,0,25 --dists=1.5,2.6,4 --seeds=3 --depth=0.4
+triceps        speed 0.51 m/s · all 5 reps from 180/180 spots · speed within 62.1% of the middle (worst 180° round, 25° up: +62.1%) · set to set ±3.9% (worst ±17.4%)
+    vs the true speed (0.551 m/s): 90/180 spots pass the view check, their error median 7.8%, worst 26.0% · 90 flagged, their error median 17.3%, worst 56.2%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+triceps        90/180: 7.8% / 26.0%   ·   90 flagged: 17.3% / 56.2%
+
+1 lifts · 1 not the same from every spot: triceps
+
+### sim:triceps:landscape (exit 0, 50.7 s)
+$ node scripts/velocity-angles.mjs triceps --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --landscape
+triceps        speed 0.51 m/s · all 5 reps from 8/8 spots · speed within 4.2% of the middle (worst 225° round, 0° up: -4.2%) · set to set ±3.9% (worst ±8.2%)
+    vs the true speed (0.551 m/s): 2/8 spots pass the view check, their error median 9.4%, worst 9.4% · 6 flagged, their error median 9.3%, worst 10.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+triceps         2/8: 9.4% / 9.4%   ·   6 flagged: 9.3% / 10.9%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:triceps:mirror (exit 0, 53.2 s)
+$ node scripts/velocity-angles.mjs triceps --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --mirror
+triceps        speed 0.51 m/s · all 5 reps from 8/8 spots · speed within 4.7% of the middle (worst 180° round, 0° up: +4.7%) · set to set ±5.5% (worst ±9.3%)
+    vs the true speed (0.551 m/s): 2/8 spots pass the view check, their error median 9.4%, worst 9.4% · 6 flagged, their error median 8.2%, worst 10.3%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+triceps         2/8: 9.4% / 9.4%   ·   6 flagged: 8.2% / 10.3%
+
+1 lifts · every lift reads the same (within 5%) and counts every rep from every spot
+
+### sim:triceps:fps60 (exit 0, 80.8 s)
+$ node scripts/velocity-angles.mjs triceps --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=60
+triceps        speed 0.52 m/s · all 5 reps from 8/8 spots · speed within 10.0% of the middle (worst 0° round, 0° up: +10.0%) · set to set ±3.7% (worst ±8.6%)
+    vs the true speed (0.553 m/s): 2/8 spots pass the view check, their error median 8.8%, worst 8.8% · 6 flagged, their error median 6.5%, worst 11.6%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+triceps         2/8: 8.8% / 8.8%   ·   6 flagged: 6.5% / 11.6%
+
+1 lifts · 1 not the same from every spot: triceps
+
+### sim:triceps:drop10 (exit 0, 43.5 s)
+$ node scripts/velocity-angles.mjs triceps --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --drop=0.1
+triceps        speed 0.51 m/s · all 5 reps from 8/8 spots · speed within 8.0% of the middle (worst 45° round, 0° up: -8.0%) · set to set ±6.8% (worst ±10.6%)
+    vs the true speed (0.546 m/s): 2/8 spots pass the view check, their error median 8.7%, worst 8.7% · 6 flagged, their error median 6.5%, worst 14.0%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+triceps         2/8: 8.7% / 8.7%   ·   6 flagged: 6.5% / 14.0%
+
+1 lifts · 1 not the same from every spot: triceps
+
+### sim:triceps:fps15 (exit 0, 25.9 s)
+$ node scripts/velocity-angles.mjs triceps --yaws=0,45,90,135,180,225,270,315 --pitches=0 --dists=2.6 --seeds=3 --depth=0.4 --fps=15
+triceps        speed 0.50 m/s · all 5 reps from 8/8 spots · speed within 11.2% of the middle (worst 225° round, 0° up: -11.2%) · set to set ±4.9% (worst ±15.5%)
+    vs the true speed (0.545 m/s): 2/8 spots pass the view check, their error median 7.6%, worst 7.6% · 6 flagged, their error median 9.4%, worst 18.4%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+triceps         2/8: 7.6% / 7.6%   ·   6 flagged: 9.4% / 18.4%
+
+1 lifts · 1 not the same from every spot: triceps
+
+### stress:triceps (exit 0, 95.7 s)
+$ node scripts/stress-reps.mjs triceps
+
+scenario        runs right   finished reps counted   extra doubled part-reps counted
+clean              6/6              36/36             0       0         0
+noisy              6/6              36/36             0       0         0
+front              6/6              36/36             0       0         0
+farHidden          6/6              36/36             0       0         0
+swaps              6/6              36/36             0       0         0
+dropouts           6/6              36/36             0       0         0
+jumpy              6/6              36/36             0       0         0
+bystander          6/6              36/36             0       0         0
+fps60              6/6              36/36             0       0         0
+fps15              6/6              36/36             0       0         0
+slowEcc            6/6              36/36             0       0         0
+fastReps           6/6              36/36             0       0         0
+partials           6/6              30/30             0       0         0
+asym               3/3              18/18             0       0         0
+visDips            6/6              36/36             0       0         0
+startNow           6/6              36/36             0       0         0
+startTop           6/6              36/36             0       0         0
+startNowTop        6/6              36/36             0       0         0
+enterMoving        6/6              30/30             0       0         0
+slowFirst          6/6              36/36             0       0         0
+explosiveFirst     6/6              36/36             0       0         0
+fastDrop           6/6              36/36             0       0         0
+dropBounce         6/6              36/36             0       0         0
+midPause           6/6              36/36             0       0         0
+topPause           6/6              36/36             0       0         0
+bottomPause        6/6              36/36             0       0         0
+leaveFrame         6/6              36/36             0       0         0
+occluded           6/6              36/36             0       0         0
+tenReps            6/6              60/60             0       0         0
+failedLast         6/6              36/36             0       0         0
+dropSet            6/6              48/48             0       0         0
+fatigue            6/6              36/36             0       0         0
+
+189 runs · finished reps counted 1158/1158 (100.0%) · extra 0 · doubled 0 · part-reps counted 0 · short 24 · unclear 6 · imperfect runs 0
+
+### det:1 (exit 0, 9.8 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,90,135 --pitches=0 --dists=2.6 --seeds=2 --depth=0.4
+backExtension  speed 0.72 m/s · all 5 reps from 3/3 spots · speed within 7.1% of the middle (worst 0° round, 0° up: +7.1%) · set to set ±6.0% (worst ±6.1%)
+    vs the true speed (0.719 m/s): 1/3 spots pass the view check, their error median 1.7%, worst 1.7% · 2 flagged, their error median 6.9%, worst 6.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension   1/3: 1.7% / 1.7%   ·   2 flagged: 6.9% / 6.9%
+
+1 lifts · 1 not the same from every spot: backExtension
+
+### det:2 (exit 0, 11.9 s)
+$ node scripts/velocity-angles.mjs backExtension --yaws=0,90,135 --pitches=0 --dists=2.6 --seeds=2 --depth=0.4
+backExtension  speed 0.72 m/s · all 5 reps from 3/3 spots · speed within 7.1% of the middle (worst 0° round, 0° up: +7.1%) · set to set ±6.0% (worst ±6.1%)
+    vs the true speed (0.719 m/s): 1/3 spots pass the view check, their error median 1.7%, worst 1.7% · 2 flagged, their error median 6.9%, worst 6.9%
+
+lift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)
+backExtension   1/3: 1.7% / 1.7%   ·   2 flagged: 6.9% / 6.9%
+
+1 lifts · 1 not the same from every spot: backExtension
+
+### real (exit 0, 14.2 s)
+$ node scripts/evaluate-trackers.mjs
+curl/IMG_016842                    curl       7/7 found, 0 extra (+2 out of sight)
+curl/IMG_016844                    curl       6/6 found, 0 extra (+5 out of sight) · found but judged short/unclear 18.7
+triceps/IMG_016847: no landmarks yet
+Pull down/IMG_016849               triceps    3/3 found, 0 extra
+chest press/IMG_016853             press      2/2 found, 0 extra · found but judged short/unclear 1.6
+calf raise/IMG_016858              calfRaise  about 12 reps (estimate) · found 6
+dip/IMG_016839                     dip        10/10 found, 1 extra · extra 41.3
+fly/IMG_016840                     fly        4/5 found, 1 extra · missed 19.5 · extra 11.7
+fly/IMG_016841                     fly        5/5 found, 0 extra
+leg extension and leg curl/IMG_016857 legExtension 2/3 found, 0 extra · missed 1.1
+shoulder press/IMG_016851          shoulderPress 3/3 found, 0 extra
+row/IMG_016848                     row        6/6 found, 0 extra
+triceps/IMG_016846                 triceps    4/4 found, 0 extra
+leg extension and leg curl/Leg Extension legExtension 6/7 found, 1 extra · missed 1.1 · extra 22.2
+triceps/Bilateral overhead extension triceps    3/3 found, 0 extra
+leg extension and leg curl/Leg curl legCurl    5/5 found, 0 extra
+dip/Dips                           dip        11/11 found, 0 extra
+calf raise/Calf raise              calfRaise  about 13 reps (estimate) · found 10
+triceps/Left arm single arm tricep triceps    6/6 found, 0 extra · found but judged short/unclear 10.5
+  ! triceps/Right arm single arm tricep: part-rep at 28.6s counted as full
+triceps/Right arm single arm tricep triceps    2/4 found, 1 extra · missed 2.4 7.0 · extra 10.5
+Pull down/Lat pulldown             pulldown   5/6 found, 0 extra · found but judged short/unclear 15.7 · missed 20.5
+raise/Machine Lateral Raise        lateralRaise 6/6 found, 0 extra
+curl/Curl 1                        curl       7/8 found, 0 extra · missed 21.8
+fly/Chest fly 2                    fly        5/5 found, 1 extra · extra 33.3
+shoulder press/Shoulder Press machine shoulderPress 3/3 found, 0 extra
+row/Machine chest Row              row        3/5 found, 0 extra · found but judged short/unclear 8.0 · missed 15.7 25.1
+hip adduction and abduction/Hip Abduction hipAbduction 4/5 found, 1 extra · found but judged short/unclear 9.0 · missed 12.0 · extra 8.8
+Pull up/Pull up 1                  pullUp     8/8 found, 0 extra
+Pull up/Pull up 2                  pullUp     9/9 found, 0 extra
+Pull up/ScreenRecording_11-19-2026 21-42-20_1 pullUp     5/6 found, 0 extra · missed 0.4
+hip extension/45 degree back extension backExtension 7/8 found, 0 extra · found but judged short/unclear 10.9 · missed 3.0
+hip extension/Hip thrust           hipThrust  7/7 found, 3 extra · found but judged short/unclear 7.0 · extra 1.3 3.3 5.6
+squat/Hack squat                   hackSquat  6/6 found, 0 extra · found but judged short/unclear 22.2
+
+All: 160/172 reps found (93%), 9 extra.
+Counted as full reps: 151/172 (88%), 5 extra counted.
+Part-reps counted as full: 1 of 8.
+
+### unit:plate (exit 0, 100.9 s)
+$ node --test features/velocity/__tests__/plate3d.test.js features/velocity/__tests__/lab3d.test.js features/velocity/__tests__/geometry3d.test.js features/velocity/__tests__/vision.test.js
+✔ lens distortion round trip (5.4418ms)
+✔ ellipse ↔ conic round trip (6.061ms)
+✔ circle pose from the ellipse recovers the plate centre and facing exactly, for any placement (95.0813ms)
+✔ the ellipse centre is not the plate centre: the perspective shift is real and is corrected (3.6284ms)
+✔ Sampson distance is the distance in pixels near the rim (0.9284ms)
+✔ 3D centre fit from noisy rim edges with outliers: height to ~1 mm, depth to a few mm (290.1557ms)
+✔ a downscaled copy of the frame keeps the same geometry (1.1575ms)
+{"distance":2.5} {"threeD":true,"scaled":true,"ok":true,"clear":true,"rimFit":0.9722222222222222,"offAxisDeg":2.562905074088561,"tiltDeg":3.7421879396463216,"spreadDeg":4.520226543529715,"focalScale":1.1200000000000003,"lost":0,"upFrom":"plate"} mcv 0.655 d 0.497 | mcv 0.364 d 0.477 | truth mcv 0.667 D 0.5 | mcv 0.369 D 0.48
+{"distance":2.3,"yawDeg":38,"heightOffset":0.5,"aim":true,"rollDeg":3} {"threeD":true,"scaled":true,"ok":true,"clear":true,"rimFit":0.9166666666666666,"offAxisDeg":38.75744287562658,"tiltDeg":7.701668021792612,"spreadDeg":0.3991357737167923,"focalScale":1.0160000000000002,"lost":0,"upFrom":"plate"} mcv 0.663 d 0.499 | mcv 0.359 d 0.479 | truth mcv 0.667 D 0.5 | mcv 0.369 D 0.48
+{"distance":2.1,"yawDeg":-28,"heightOffset":-0.6,"aim":true,"rollDeg":-3} {"threeD":true,"scaled":true,"ok":true,"clear":true,"rimFit":0.9166666666666666,"offAxisDeg":35.06191248988942,"tiltDeg":15.406467958845628,"spreadDeg":0.5181787239542794,"focalScale":0.9480000000000002,"lost":0,"upFrom":"plate"} mcv 0.652 d 0.501 | mcv 0.354 d 0.483 | truth mcv 0.667 D 0.5 | mcv 0.369 D 0.48
+✔ the lab’s 3D path, no gravity: every lift within transducer agreement of the truth, side-on, angled, high and low (99882.4837ms)
+✔ exact outlines → exact bar height from any placement (right focal length) (814.0846ms)
+✔ depth from the plate’s plane: a fraction of a mm on exact outlines (the bar drifts 2 cm along its length), and a noisy size no longer shakes the height (616.9371ms)
+✔ the mirror twin is rejected even when both twins face sideways (camera level with the bar) (85.4843ms)
+✔ wrong focal length: bar travel stays within 1% for a near-level phone, and gravity noise of 1° is harmless (1118.4327ms)
+✔ a real plate reads as facing sideways; a blob that is not a vertical circle does not (5.8629ms)
+✔ rep metrics from a height trace: own distance and time, peak, propulsive mean (93.4039ms)
+✔ a lift the camera lost part of gets no numbers (23.9663ms)
+✔ a busy phone that skips frames (12–20 processed a second, irregularly) still gets every rep, marked as estimates, within 8% (75.3166ms)
+✔ bottoms and tops: lifts under the minimum rise are ignored, pauses are not lifts (9.8208ms)
+✔ rests and bad frames never stretch a lift; a full stop short of the top stays one lift; MPV = MCV without braking (147.7625ms)
+✔ ellipse fit recovers centre, axes and angle, also from part of the rim and with stray points (37.9789ms)
+✔ radius along a direction (0.8554ms)
+✔ scale comes from the plate: 45 cm ↔ its long axis (1.4833ms)
+✔ viewing angle from the ellipse; over 25° off side-on is refused (3.6825ms)
+✔ angle correction: turned or tilted cameras still measure true height and travel (7.3138ms)
+✔ without a diameter there is no metric scale (3.6007ms)
+✔ rim fit finds the plate edge from a rough guess (54.0885ms)
+✔ detection: the plate by the lifter wins over a plate leaning on the wall (298.3762ms)
+✔ optical flow recovers a known shift of the plate (102.0225ms)
+✔ tracker follows a moving plate to a fraction of a pixel and reports lost frames instead of guessing (3294.2062ms)
+✔ a high-contrast edge touching the rim costs little, and the scale stays right (2482.0923ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 100637.3092
+Determinism (backExtension, same run twice): identical
