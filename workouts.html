@@ -212,6 +212,13 @@ input,select,textarea{font-family:inherit}
 .exli-row:hover{background:var(--s2)}
 .exli-row .nm{font-size:13px;font-weight:600}
 .exli-row .mu{font-size:11px;color:var(--t3)}
+.exli-sec{font-size:11px;font-weight:600;color:var(--t3);padding:10px 8px 4px}
+.ex-top{padding:12px 20px 0}
+.ex-top .srch{margin-bottom:8px}
+.ex-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.ex-chips::-webkit-scrollbar{display:none}
+.ex-chips button{flex:none;min-height:32px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--t2);background:var(--s2)}
+.ex-chips button[aria-pressed="true"]{background:var(--t1);color:#fff}
 .fld{margin-bottom:13px}
 .fld label{font-size:11.5px;font-weight:600;color:var(--t2);display:block;margin-bottom:5px}
 .fld input,.fld select{width:100%;padding:9px 12px;border:1px solid var(--bd);border-radius:9px;font-size:13.5px;outline:none}
@@ -488,16 +495,13 @@ input,select,textarea{font-family:inherit}
 <div class="modal-bk" id="ex-modal" onclick="if(event.target===this)closeEx()">
   <div class="modal ex-modal" role="dialog" aria-modal="true" aria-label="Add exercise">
     <div class="modal-h"><div class="modal-t">Add exercise</div><button class="icon-btn" onclick="closeEx()" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
-    <div class="ex-seg" role="tablist" aria-label="Add from">
-      <button role="tab" data-exv="machines" aria-selected="true" onclick="setExView('machines')">Machines</button>
-      <button role="tab" data-exv="exercises" aria-selected="false" onclick="setExView('exercises')">Exercises</button>
+    <div class="ex-top">
+      <input class="srch" id="ex-srch" type="search" placeholder="Search exercises" aria-label="Search exercises" oninput="renderExList()" autocomplete="off">
+      <div class="ex-chips" id="ex-chips" role="group" aria-label="Filter exercises"></div>
     </div>
     <div class="modal-b">
-      <div id="ex-machines"></div>
-      <div id="ex-exercises" hidden>
-        <input class="srch" id="ex-srch" placeholder="Search exercises…" oninput="renderExList()" autocomplete="off">
-        <div class="exli" id="ex-list"></div>
-      </div>
+      <div id="ex-exercises"><div class="exli" id="ex-list"></div></div>
+      <div id="ex-machines" hidden></div>
     </div>
   </div>
 </div>
@@ -744,6 +748,12 @@ function tdRow(icon, title, sub, onclick, aside, del){
     <span class="td-tx"><b>${esc(title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</span>${aside?`<span class="td-aside">${esc(aside)}</span>`:''}</button>
     ${del?`<button class="icon-btn" title="Delete routine" aria-label="Delete ${esc(title)}" onclick="${del}">${TD_ICON.trash}</button>`:''}</div>`;
 }
+// "Bench Press, Incline Press, Cable Fly +2": what's in a workout, at a glance.
+function exPreview(list){
+  const names=(list||[]).map(e=>typeof e==='string'?e:e&&e.name).filter(Boolean);
+  if(!names.length) return 'No exercises yet';
+  return names.slice(0,3).join(', ') + (names.length>3 ? ` +${names.length-3}` : '');
+}
 let _allRoutines=false, _notesOpen=false;
 
 function renderLog(){
@@ -800,9 +810,9 @@ function renderToday(host){
 
   const rows = [];
   if(planOn || draft) rows.push(tdRow(TD_ICON.plus, 'Empty workout', 'Add exercises as you go', 'startWorkout()'));
-  if(sugg) rows.push(tdRow(TD_ICON.list, sugg.day.name, `Today in ${sugg.prog.name} · ${sugg.day.exercises.length} exercise${sugg.day.exercises.length===1?'':'s'}`, `startProgramWorkout('${sugg.prog.id}',${sugg.di})`, 'Start'));
-  plansToday.forEach(p=>rows.push(tdRow(TD_ICON.cal, p.name, `Scheduled for today · ${p.exercises.length} exercise${p.exercises.length===1?'':'s'}`, `startPlanned('${p.id}')`, 'Start')));
-  (_allRoutines ? tpls : tpls.slice(0,3)).forEach(t=>rows.push(tdRow(TD_ICON.list, t.name, `Routine · ${t.exercises.length} exercise${t.exercises.length===1?'':'s'}`, `startRoutine('${t.id}')`, 'Start', `delRoutine('${t.id}')`)));
+  if(sugg) rows.push(tdRow(TD_ICON.list, sugg.day.name, `Today in ${sugg.prog.name} · ${exPreview(sugg.day.exercises)}`, `startProgramWorkout('${sugg.prog.id}',${sugg.di})`, 'Start'));
+  plansToday.forEach(p=>rows.push(tdRow(TD_ICON.cal, p.name, `Scheduled for today · ${exPreview(p.exercises)}`, `startPlanned('${p.id}')`, 'Start')));
+  (_allRoutines ? tpls : tpls.slice(0,3)).forEach(t=>rows.push(tdRow(TD_ICON.list, t.name, exPreview(t.exercises), `startRoutine('${t.id}')`, 'Start', `delRoutine('${t.id}')`)));
   rows.push(tdRow(TD_ICON.cal, 'Schedule a workout', 'Pick a day and it waits here', 'openPlan()'));
   rows.push(tdRow(TD_ICON.video, 'Import from a video', 'Paste a TikTok, YouTube or Reels link', 'openVid()'));
 
@@ -1254,24 +1264,45 @@ function discardWorkout(){ if(!confirm('Discard this workout? Nothing from it wi
 
 // The picker also serves the plan setup: pass a callback to receive the name.
 let _exPick = null;
-// Opens on the machine list (all machines, with resistance profile and
-// muscle action); the plain exercise list is the second tab.
+// One searchable list (recent exercises first), narrowed by a body-area chip.
+// "Machines" swaps in the machine database, which has its own search.
+const EX_AREAS = [['all','All'],['chest','Chest'],['back','Back'],['shoulders','Shoulders'],['arms','Arms'],['legs','Legs'],['core','Core'],['machines','Machines']];
+let _exArea = 'all';
+function areaOf(id){
+  if(/^chest/.test(id)) return 'chest';
+  if(/^delt/.test(id)) return 'shoulders';
+  if(/^(upper-back|lats|traps|lower-back)/.test(id)) return 'back';
+  if(/^(biceps|triceps|forearm)/.test(id)) return 'arms';
+  if(/^(quads|hamstrings|glutes|calves|adductors)/.test(id)) return 'legs';
+  if(/^(abs|obliques)/.test(id)) return 'core';
+  return null;
+}
 function openEx(cb){
   _exPick = typeof cb==='function' ? cb : null;
-  document.getElementById('ex-srch').value=''; renderExList();
+  document.getElementById('ex-srch').value='';
   const host=document.getElementById('ex-machines');
   if(_mui) _mui.mountAddList(host, { onAdd:addMachine });
   else host.innerHTML='<div class="mc-none">Loading the machine database…</div>';
   document.getElementById('ex-modal').classList.add('open');
-  setExView(_mui ? 'machines' : 'exercises');
+  setExArea('all');
 }
-function setExView(v){
-  document.querySelectorAll('#ex-modal [data-exv]').forEach(b=>b.setAttribute('aria-selected', String(b.dataset.exv===v)));
-  document.getElementById('ex-machines').hidden = v!=='machines';
-  document.getElementById('ex-exercises').hidden = v!=='exercises';
-  const f = v==='machines' ? document.querySelector('#ex-machines .srch') : document.getElementById('ex-srch');
+function setExArea(a){
+  _exArea = a;
+  document.getElementById('ex-chips').innerHTML = EX_AREAS.map(([k,l])=>`<button type="button" aria-pressed="${k===a}" onclick="setExArea('${k}')">${l}</button>`).join('');
+  const machines = a==='machines';
+  document.getElementById('ex-machines').hidden = !machines;
+  document.getElementById('ex-exercises').hidden = machines;
+  document.getElementById('ex-srch').hidden = machines;
+  if(!machines) renderExList();
+  const f = machines ? document.querySelector('#ex-machines .srch') : document.getElementById('ex-srch');
   // Focus search on desktop only: on a phone the keyboard would cover the list.
   if(f && window.matchMedia('(min-width:768px)').matches) setTimeout(()=>f.focus(),60);
+}
+// Exercises from finished workouts, newest first.
+function recentExercises(n){
+  const out=[];
+  for(const w of completed()) for(const e of (w.exercises||[])){ if(e && e.name && !out.includes(e.name)) out.push(e.name); if(out.length>=n) return out; }
+  return out;
 }
 function addMachine(sel, exercise){
   const cb=_exPick; closeEx();
@@ -1286,15 +1317,20 @@ function renderExList(){
   const own=(rj('jarvis_exercises',[])||[]).map(e=>e&&e.name).filter(Boolean);
   const M=window.Machines;
   const mx=M ? M.db.exerciseNames() : [];
-  let names=[...new Set(F.EXERCISE_NAMES.concat(own, mx))].sort((a,b)=>a.localeCompare(b)).filter(n=>!q||n.toLowerCase().includes(q));
+  const area=_exArea==='all' ? null : _exArea;
+  const inArea=n=>!area || musclesFor(n).primary.some(id=>areaOf(id)===area);
+  let names=[...new Set(F.EXERCISE_NAMES.concat(own, mx))].sort((a,b)=>a.localeCompare(b)).filter(n=>(!q||n.toLowerCase().includes(q)) && inArea(n));
   const wrap=document.getElementById('ex-list');
-  let html=names.map(n=>{
+  const recent=q ? [] : recentExercises(6).filter(inArea);
+  const row=n=>{
     const m=musclesFor(n);
     const mu=m.primary.map(shortMuscle).filter((v,i,a)=>a.indexOf(v)===i).slice(0,3).join(', ');
     const nm=M ? M.db.exactCount(n) : 0;
     const info=[mu, nm ? nm+' machine'+(nm===1?'':'s') : ''].filter(Boolean).join(' · ');
     return `<div class="exli-row" onclick="addExercise('${esc(n).replace(/'/g,"\\'")}')"><div><div class="nm">${esc(n)}</div><div class="mu">${esc(info)}</div></div><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--vi)" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></div>`;
-  }).join('');
+  };
+  let html = recent.length ? `<div class="exli-sec">Recent</div>${recent.map(row).join('')}<div class="exli-sec">All exercises</div>` : '';
+  html += names.map(row).join('');
   if(q && !names.includes(q)) html += `<div class="exli-row" onclick="addExercise('${esc(q).replace(/'/g,"\\'")}',true)"><div><div class="nm">Add “${esc(q)}”</div><div class="mu">Custom exercise</div></div></div>`;
   wrap.innerHTML = html || '<div class="empty"><p style="font-size:12px">No matches</p></div>';
 }
