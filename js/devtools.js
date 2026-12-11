@@ -192,8 +192,7 @@
     h += '<div style="display:flex;gap:8px"><button class="dv-b p big" type="button" data-sendall style="flex:2"' + (state.vbtBusy ? ' disabled' : '') + '>Send everything to the computer</button><a class="dv-b big" href="vbt-dashboard.html" style="flex:1;text-align:center;text-decoration:none">Dashboard</a></div>';
     h += '<div class="dv-vbtmsg" style="font-size:13px;color:#6E6E73"' + (state.vbtMsg ? '' : ' hidden') + '>' + esc(state.vbtMsg) + '</div></div>';
     h += '<a class="dv-b p big" href="calibrate.html" style="display:block;text-align:center;text-decoration:none;margin-top:8px">Calibrate with the Vitruve</a>';
-    h += '<div class="dv-list"><a class="dv-row" href="machine-cam.html" style="color:inherit;text-decoration:none"><span class="n">Machine camera (stacks, sleds)</span>' + ICON.chev + '</a>' +
-      '<a class="dv-row" href="curl-lab.html" style="color:inherit;text-decoration:none"><span class="n">Barbell camera</span>' + ICON.chev + '</a>' +
+    h += '<div class="dv-list"><a class="dv-row" href="curl-lab.html" style="color:inherit;text-decoration:none"><span class="n">Barbell camera</span>' + ICON.chev + '</a>' +
       '<a class="dv-row" href="body-sandbox.html" style="color:inherit;text-decoration:none"><span class="n">Body sandbox</span>' + ICON.chev + '</a>' +
       '<div class="dv-row" data-vbtfolder>' + ICON.folder + '<span class="n">vbt folder on the computer</span><span class="c">' + vbtFolderCount() + '</span>' + ICON.chev + '</div></div>';
     return h;

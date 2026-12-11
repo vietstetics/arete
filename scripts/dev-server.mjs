@@ -421,7 +421,7 @@ server.requestTimeout = 0; // big uploads over Wi-Fi take minutes
 server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   const q = OPEN ? '' : `?devkey=${KEY}`;
-  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Machine camera', 'machine-cam.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
+  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Calibrate', 'calibrate.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
   const now = ips.map((ip) => `http://${ip}:${PORT}/${q}`);
   const text = [
     `Arete dev links. Bookmark these on the phone (same Wi-Fi as this computer). They don't change${OPEN ? ' and need no code' : ''}:`,

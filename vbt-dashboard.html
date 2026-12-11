@@ -186,7 +186,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 </div>
 
 <script type="module">
-import { VBT_PARTS, VBT_CLIP, cameraUrlFor } from './features/velocity/data/vbtExercises.js';
+import { VBT_PARTS, VBT_CLIP } from './features/velocity/data/vbtExercises.js';
 import { listSessions, vbtProgress, VBT_TARGET, pairsByExercise } from './features/velocity/services/vbtProgress.js';
 import { listSetRecords } from './features/velocity/services/record.js';
 import { loadSandbox } from './features/velocity/services/bodyMotion.js';
@@ -195,7 +195,7 @@ import { listClips } from './features/velocity/services/clipVault.js';
 import { devKey, computerStatus, syncAll, syncText, onSync, announceSync } from './features/velocity/services/vbtSync.js';
 import { VBT_EXERCISES } from './features/velocity/data/vbtExercises.js';
 import { machinesFor, MACHINE_KINDS } from './features/velocity/data/vbtMachines.js';
-import { refreshCalibrationSets } from './features/velocity/services/calibration.js';
+import { refreshCalibrationSets, cameraKind } from './features/velocity/services/calibration.js';
 // Calibration sets saved under older comparison rules count here too (recomputed from their frozen reps).
 try { refreshCalibrationSets(localStorage); } catch {}
 
@@ -260,7 +260,7 @@ function detailHtml(x) {
     cells.push(['Sessions', String(x.sessions)]);
     if (x.last) cells.push(['Last pair', new Date(x.last).toLocaleDateString()]);
   }
-  const film = cameraUrlFor(x.ex) && x.status !== 'untracked' ? `<a class="btn p" href="${cameraUrlFor(x.ex)}">Film a set</a>` : '';
+  const film = cameraKind(x.ex) ? `<a class="btn p" href="calibrate.html?exercise=${encodeURIComponent(x.ex.id)}">Calibrate a set</a>` : '';
   return `<div class="det">
     <p class="adv">${esc(x.advice)}</p>
     ${cells.length ? `<div class="grid">${cells.map(([k, v]) => `<div class="cell"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>` : ''}

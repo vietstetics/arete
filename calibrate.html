@@ -584,9 +584,9 @@ $('send').onclick = async () => {
 // ── Start ──
 try { refreshCalibrationSets(store); } catch {}   // sets saved under older comparison rules
 fillExercises();
-pickExercise(lastExerciseId(store));
-renderHistory();
 const q = new URLSearchParams(location.search);
+pickExercise(q.get('exercise') || lastExerciseId(store));
+renderHistory();
 if (q.get('record') || q.get('edit')) openReview({ recordId: q.get('record'), editId: q.get('edit') });
 else {
   const d = readJson(DRAFT_KEY);
