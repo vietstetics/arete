@@ -132,6 +132,13 @@ details summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--t2);mi
       <label class="field"><span>Weight (kg)</span><input class="in" id="kg" type="number" inputmode="decimal" min="0" max="1000" step="0.5" placeholder="e.g. 60"></label>
       <fieldset class="field" id="pulley-f"><legend>Pulley ratio</legend><div class="chips" id="pulley"></div></fieldset>
       <fieldset class="field"><legend>Vitruve attached to</legend><div class="chips" id="attach"></div></fieldset>
+      <fieldset class="field" id="cam-f"><legend>Where the phone is</legend>
+        <div class="chips" id="cam-yaw"></div>
+        <div class="chips" id="cam-h" style="margin-top:8px"></div>
+        <div class="chips" id="cam-d" style="margin-top:8px"></div>
+        <div class="chips" id="cam-o" style="margin-top:8px"></div>
+        <p class="hint">Round you, as you face the phone's side: front, your left or right side, behind. Optional, remembered per exercise; it tells the accuracy report which camera spots each set covers.</p>
+      </fieldset>
       <fieldset class="field" id="plate-f" hidden><legend>Outer plate size on the bar</legend>
         <div class="chips"><button type="button" class="chip" id="plate-45" aria-pressed="false">45 cm</button></div>
         <input class="in" id="plate-cm" type="number" inputmode="decimal" min="5" max="100" step="0.1" placeholder="Other size in cm" style="margin-top:8px">
@@ -165,6 +172,7 @@ details summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--t2);mi
         <label><input type="checkbox" id="overlay"> Tracking</label>
       </div>
       <canvas id="trace" hidden></canvas>
+      <p class="hint" id="trace-key" hidden>Green: a counted rep. Red: marked false. Amber, dashed: the camera saw the movement too far round, so that rep's speed is an estimate. The number above each rep is how squarely the phone saw it (1 = square on, under 0.71 flagged).</p>
     </div>
     <div class="card">
       <h2>Reps</h2>
@@ -218,7 +226,7 @@ details summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--t2);mi
 
 <script type="module">
 import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
-import { PULLEYS, ATTACHMENTS, FALSE_REASONS, STATUS_TEXT, DRAFT_KEY, defaultAttachment, needsPulley, cameraKind, comparability, calibrationPlan, calibrationUrl, pointLabel,
+import { CAMERA_YAWS, CAMERA_HEIGHTS, CAMERA_DISTANCES, CAMERA_ORIENTATIONS, PULLEYS, ATTACHMENTS, FALSE_REASONS, STATUS_TEXT, DRAFT_KEY, defaultAttachment, needsPulley, cameraKind, comparability, calibrationPlan, calibrationUrl, pointLabel,
   detectedFromRecord, emptyAnnotations, buildRows, fillInOrder, parseReadings, summary, buildCalibrationSet,
   listCalibrationSets, saveCalibrationSet, loadSetup, lastExerciseId, saveSetup, nextCode, refreshCalibrationSets } from './features/velocity/services/calibration.js';
 import { getRaw } from './features/velocity/services/calibrationRaw.js';
@@ -240,7 +248,11 @@ const CAN = VBT_EXERCISES.filter((x) => cameraKind(x));
 const heightCm = () => { const v = parseFloat(store.getItem(HEIGHT_KEY)); return v >= 120 && v <= 230 ? v : null; };
 
 // ── Setup ──
-let setup = { exerciseId: null, weightKg: null, pulley: null, attachment: null, notes: '' };
+let setup = { exerciseId: null, weightKg: null, pulley: null, attachment: null, notes: '', camera: {} };
+// The phone the set is filmed on (provenance only; stays in the set record).
+const deviceName = () => { const ua = navigator.userAgent || ''; const m = ua.match(/\(([^)]+)\)/); return (navigator.userAgentData?.platform ? navigator.userAgentData.platform + ' · ' : '') + (m ? m[1] : ua).slice(0, 120); };
+const CAM_GROUPS = [['cam-yaw', 'yaw', CAMERA_YAWS], ['cam-h', 'height', CAMERA_HEIGHTS], ['cam-d', 'distance', CAMERA_DISTANCES], ['cam-o', 'orientation', CAMERA_ORIENTATIONS]];
+const camLabel = (c) => { if (!c) return ''; const y = CAMERA_YAWS.find((x) => Number(x.id) === c.yaw); return [y && `${y.label} (${c.yaw}°)`, CAMERA_HEIGHTS.find((x) => x.id === c.height)?.label.toLowerCase(), CAMERA_DISTANCES.find((x) => x.id === c.distance)?.label, c.orientation].filter(Boolean).join(', '); };
 function fillExercises() {
   const all = VBT_EXERCISES.filter((x) => x.how !== 'none'), parts = [...new Set(all.map((x) => x.part))];
   const opt = (x) => CAN.includes(x) ? `<option value="${esc(x.id)}">${esc(x.name)}</option>` : `<option value="${esc(x.id)}" disabled>${esc(x.name)} (no automatic tracking yet)</option>`;
@@ -259,6 +271,7 @@ function renderSetup() {
   $('pulley-f').hidden = !needsPulley(ex);
   chips($('pulley'), PULLEYS.filter((p) => p.id !== 'na'), setup.pulley, (v) => { setup.pulley = v; keepSetup(); renderSetup(); });
   chips($('attach'), ATTACHMENTS, setup.attachment, (v) => { setup.attachment = v; keepSetup(); renderSetup(); });
+  for (const [id, k, list] of CAM_GROUPS) chips($(id), list, setup.camera?.[k] == null ? null : String(setup.camera[k]), (v) => { setup.camera = { ...setup.camera, [k]: String(setup.camera?.[k]) === v ? null : k === 'yaw' ? Number(v) : v }; keepSetup(); renderSetup(); });
   const kind = cameraKind(ex), { plan } = calibrationPlan(ex);
   $('measured').textContent = plan ? `Speed measured at ${pointLabel(plan.measured)}, from this exercise’s tracking profile` : '';
   $('height-f').hidden = kind !== 'body';
@@ -271,7 +284,7 @@ function renderSetup() {
 function pickExercise(id) {
   const ex = CAN.find((x) => x.id === id) || CAN[0];
   const s = loadSetup(store, ex.id) || {};
-  setup = { exerciseId: ex.id, weightKg: s.weightKg ?? null, pulley: needsPulley(ex) ? s.pulley || '1:1' : 'na', attachment: s.attachment || defaultAttachment(ex), notes: '' };
+  setup = { exerciseId: ex.id, weightKg: s.weightKg ?? null, pulley: needsPulley(ex) ? s.pulley || '1:1' : 'na', attachment: s.attachment || defaultAttachment(ex), notes: '', camera: s.camera || {} };
   renderSetup();
 }
 function keepSetup() { saveSetup(store, setup); }
@@ -293,6 +306,7 @@ function setupProblem() {
 /** Off to the camera page in calibration mode. A clip key means an uploaded video is analysed. */
 function goCamera(code, clipKey = null) {
   const ex = vbtExercise(setup.exerciseId);
+  setup.camera = { ...setup.camera, device: deviceName() };
   writeJson(DRAFT_KEY, { pending: { setup: { ...setup }, code, at: Date.now() } });
   location.href = calibrationUrl(ex, { code, weightKg: setup.weightKg, clipKey });
 }
@@ -328,7 +342,7 @@ async function openReview({ recordId = null, editId = null }) {
     previous = listCalibrationSets(store).find((s) => s.id === editId);
     if (!previous) { setupMsg('That saved set isn’t on this phone.', 'err'); return false; }
     recordId = previous.recordId;
-    rSetup = { exerciseId: previous.exerciseId, weightKg: previous.weightKg, pulley: previous.pulley, attachment: previous.attachment, notes: previous.notes };
+    rSetup = { exerciseId: previous.exerciseId, weightKg: previous.weightKg, pulley: previous.pulley, attachment: previous.attachment, notes: previous.notes, camera: previous.camera || {} };
     annotations = structuredClone(previous.annotations);
     ({ detected, uncounted } = previous);
   }
@@ -358,7 +372,7 @@ async function openReview({ recordId = null, editId = null }) {
 function renderLine() {
   const ex = vbtExercise(R.setup.exerciseId), p = PULLEYS.find((x) => x.id === R.setup.pulley), a = ATTACHMENTS.find((x) => x.id === R.setup.attachment);
   $('rv-line').innerHTML = [`<b>${esc(ex?.name || R.setup.exerciseId)}</b>`, R.setup.weightKg != null ? `${esc(R.setup.weightKg)} kg` : 'no weight',
-    needsPulley(ex) ? `pulley ${esc(p?.label || 'unknown')}` : '', `Vitruve on ${esc((a?.label || '').toLowerCase())}`, R.code ? esc(R.code) : '', R.editId ? `editing, revision ${R.previous.revision}` : '']
+    needsPulley(ex) ? `pulley ${esc(p?.label || 'unknown')}` : '', `Vitruve on ${esc((a?.label || '').toLowerCase())}`, camLabel(R.setup.camera) ? `phone ${esc(camLabel(R.setup.camera))}` : 'phone spot not recorded', R.code ? esc(R.code) : '', R.editId ? `editing, revision ${R.previous.revision}` : '']
     .filter(Boolean).map((t) => `<span>${t}</span>`).join('');
 }
 function repHead(r) {
@@ -496,7 +510,7 @@ function traceNow() {
   return traceCache.pts;
 }
 function drawTrace() {
-  const cv = $('trace'); if (cv.hidden || !R) return;
+  const cv = $('trace'); $('trace-key').hidden = cv.hidden; if (cv.hidden || !R) return;
   const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
   cv.width = w * dpr; cv.height = h * dpr;
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
@@ -508,8 +522,11 @@ function drawTrace() {
   for (const r of rowsNow()) {
     if (r.kind !== 'detected') continue;
     const d = R.detected.find((x) => x.idx === r.detIdx); if (!fin(d?.tStart)) continue;
-    c.fillStyle = r.isFalse ? 'rgba(196,39,29,.16)' : 'rgba(36,138,61,.14)';
-    c.fillRect(X(d.tStart - t0), 0, Math.max(2, X(d.tEnd - t0) - X(d.tStart - t0)), h);
+    const x0 = X(d.tStart - t0), wd = Math.max(2, X(d.tEnd - t0) - x0), flagged = d.viewOk === false;
+    c.fillStyle = r.isFalse ? 'rgba(196,39,29,.16)' : flagged ? 'rgba(176,125,40,.18)' : 'rgba(36,138,61,.14)';
+    c.fillRect(x0, 0, wd, h);
+    if (flagged) { c.save(); c.setLineDash([4, 3]); c.strokeStyle = '#9A6700'; c.strokeRect(x0 + 0.5, 0.5, wd - 1, h - 1); c.restore(); }
+    if (fin(d.view)) { c.fillStyle = flagged ? '#9A6700' : '#6E6E73'; c.font = '10px -apple-system,sans-serif'; c.fillText(d.view.toFixed(2), x0 + 2, 11); }
   }
   c.strokeStyle = '#1C1C1E'; c.lineWidth = 1.5; c.beginPath(); let on = false;
   pts.forEach((p, i) => { if (!fin(p.y)) { on = false; return; } const x = X(ts[i]), y = Y(p.y); if (on) c.lineTo(x, y); else c.moveTo(x, y); on = true; });
@@ -541,7 +558,7 @@ $('save').onclick = () => {
 $('save-next').onclick = () => {
   const set = save(); if (!set) return;
   const s = loadSetup(store, set.exerciseId) || {};
-  setup = { exerciseId: set.exerciseId, weightKg: s.weightKg ?? set.weightKg, pulley: set.pulley, attachment: set.attachment, notes: '' };
+  setup = { exerciseId: set.exerciseId, weightKg: s.weightKg ?? set.weightKg, pulley: set.pulley, attachment: set.attachment, notes: '', camera: s.camera || set.camera || {} };
   goCamera(nextCode(store));
 };
 

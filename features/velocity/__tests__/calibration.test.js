@@ -167,3 +167,18 @@ test('sets saved under the old pulley rule are recomputed and reach Speed accura
   assert.equal(JSON.parse(store.getItem(VALIDATION_KEY))[0].reps.length, 2);
   assert.equal(refreshCalibrationSets(store), 0, 'nothing to do the second time');
 });
+
+test('camera provenance: the chosen spot, the phone and the recorded fps are kept on the set; the spot is remembered per exercise without the phone', async () => {
+  const { buildCalibrationSet, cameraOf, saveSetup, loadSetup } = await import('../services/calibration.js');
+  const { vbtExercise } = await import('../data/vbtExercises.js');
+  const ex = vbtExercise('lat-pulldown');
+  const setup = { exerciseId: ex.id, weightKg: 60, pulley: '2:1', attachment: 'stack', notes: '', camera: { yaw: 90, height: 'level', distance: 'normal', orientation: 'portrait', device: 'Test phone' } };
+  const set = buildCalibrationSet({ setup, ex, record: { id: 'r1', fps: 30, reps: [], units: 'm/s' }, detected: [], uncounted: [], annotations: { vitruve: {}, falseReps: {}, missed: [] } });
+  assert.deepEqual(set.camera, { yaw: 90, height: 'level', distance: 'normal', orientation: 'portrait', device: 'Test phone', fps: 30 });
+  assert.equal(cameraOf({}, null).yaw, null, 'not recorded stays null, never a guess');
+  const edited = buildCalibrationSet({ previous: set, setup: { ...setup, camera: { yaw: 45 } }, ex, record: null, detected: [], uncounted: [], annotations: set.annotations });
+  assert.equal(edited.camera.yaw, 45); assert.equal(edited.camera.device, 'Test phone'); assert.equal(edited.camera.fps, 30);
+  const mem = new Map(), storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  saveSetup(storage, setup);
+  assert.deepEqual(loadSetup(storage, ex.id).camera, { yaw: 90, height: 'level', distance: 'normal', orientation: 'portrait' });
+});

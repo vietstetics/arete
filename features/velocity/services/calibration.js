@@ -32,6 +32,22 @@ export const ATTACHMENTS = [
   { id: 'bar', label: 'Bar' }, { id: 'stack', label: 'Weight stack' }, { id: 'handle', label: 'Handle' },
   { id: 'sled', label: 'Sled' }, { id: 'lever', label: 'Plate horn' }, { id: 'belt', label: 'Hip belt' }, { id: 'other', label: 'Other' },
 ];
+// Where the phone stood (for the 360° validation report: scripts/validation-360). Yaw is round the lifter:
+// 0 = in front of them, 90 = their left side, 180 = behind, 270 = their right side.
+export const CAMERA_YAWS = [
+  { id: '0', label: 'Front' }, { id: '45', label: '45° left' }, { id: '90', label: 'Left side' }, { id: '135', label: 'Behind left' },
+  { id: '180', label: 'Behind' }, { id: '225', label: 'Behind right' }, { id: '270', label: 'Right side' }, { id: '315', label: '45° right' },
+];
+export const CAMERA_HEIGHTS = [{ id: 'low', label: 'Low' }, { id: 'level', label: 'Level' }, { id: 'high', label: 'High' }];
+export const CAMERA_DISTANCES = [{ id: 'near', label: 'Near (~1.5 m)' }, { id: 'normal', label: '2–3 m' }, { id: 'far', label: 'Far (~4 m)' }];
+export const CAMERA_ORIENTATIONS = [{ id: 'portrait', label: 'Portrait' }, { id: 'landscape', label: 'Landscape' }];
+/** The set's camera provenance: the chosen spot, the phone, and the frame rate the camera page recorded. */
+export function cameraOf(setup = {}, record = null, previous = null) {
+  const c = { ...(previous?.camera || {}), ...(setup.camera || {}) };
+  const yaw = c.yaw == null || c.yaw === '' ? null : Number(c.yaw);
+  return { yaw: Number.isFinite(yaw) ? yaw : null, height: c.height || null, distance: c.distance || null, orientation: c.orientation || null,
+    device: c.device || null, fps: record?.fps ?? previous?.camera?.fps ?? null };
+}
 export const FALSE_REASONS = [
   { id: 'rapid-eccentric', label: 'Rapid eccentric movement' }, { id: 'static-hold', label: 'Static hold' },
   { id: 'setup', label: 'Setup movement' }, { id: 'jitter', label: 'Tracking jitter' },
@@ -110,7 +126,8 @@ export function detectedFromRecord(record, { clipT0 = 0 } = {}) {
   const rows = Array.isArray(record?.reps) ? record.reps : [];   // set records keep their rep rows in `reps` (record.js)
   const mps = record?.units === 'm/s';
   const at = (t) => (fin(t) ? r3(Math.max(0, t - clipT0)) : null);
-  const item = (r) => ({ n: r.n, tStart: r3(r.tStart), tEnd: r3(r.tEnd), videoT: at(r.tStart), mcv: mps && fin(r.mcv) && r.mcv > 0 ? r3(r.mcv) : null, velocity: r.velocity || null, why: r.why || '' });
+  const item = (r) => ({ n: r.n, tStart: r3(r.tStart), tEnd: r3(r.tEnd), videoT: at(r.tStart), mcv: mps && fin(r.mcv) && r.mcv > 0 ? r3(r.mcv) : null, velocity: r.velocity || null, why: r.why || '',
+    view: fin(r.cameraView?.score) ? r.cameraView.score : null, viewOk: r.cameraView ? r.cameraView.ok !== false : null });
   const detected = rows.filter((r) => r.result === 'counted').map((r, i) => ({ idx: i, ...item(r) }));
   const uncounted = rows.filter((r) => r.result !== 'counted').map((r) => ({ ...item(r), result: r.result || 'unclear' }));
   return { detected, uncounted, units: record?.units || null };
@@ -201,6 +218,7 @@ export function buildCalibrationSet({ id = null, previous = null, setup, ex, rec
     createdAt: previous?.createdAt ?? now, updatedAt: now, revision: (previous?.revision ?? 0) + 1,
     exerciseId: ex?.id ?? setup.exerciseId, exercise: ex?.name ?? null, weightKg: num(setup.weightKg),
     pulley: needsPulley(ex) ? setup.pulley || 'unknown' : 'na', attachment: setup.attachment || defaultAttachment(ex), notes: setup.notes || '',
+    camera: cameraOf(setup, record, previous),
     code: raw.code ?? record?.code ?? null, recordId: record?.id ?? raw.id ?? null, clipKey: raw.clipKey ?? null, clipT0: raw.clipT0 ?? 0,
     page: raw.page ?? cameraKind(ex), source: raw.source ?? null, measured: comp.measured, comparable: comp.ok, comparableWhy: comp.why,
     algorithm: { measurementVersion: record?.measurementVersion ?? null, recordVersion: record?.version ?? null, tracker: record?.tracker ?? null, source: record?.source ?? null, fps: record?.fps ?? null, units: record?.units ?? null, flags: record?.quality?.flags ?? [] },
@@ -252,7 +270,8 @@ export function loadSetup(storage, exerciseId) { const all = read(storage, SETUP
 export function lastExerciseId(storage) { return read(storage, SETUP_KEY, {})._last || null; }
 export function saveSetup(storage, setup) {
   const all = read(storage, SETUP_KEY, {});
-  all[setup.exerciseId] = { weightKg: setup.weightKg ?? null, pulley: setup.pulley ?? null, attachment: setup.attachment ?? null, notes: setup.notes ?? '' };
+  const { device, ...spot } = setup.camera || {}; // the spot is remembered per exercise; the phone is read each time
+  all[setup.exerciseId] = { weightKg: setup.weightKg ?? null, pulley: setup.pulley ?? null, attachment: setup.attachment ?? null, notes: setup.notes ?? '', ...(Object.keys(spot).length ? { camera: spot } : {}) };
   all._last = setup.exerciseId;
   write(storage, SETUP_KEY, all);
 }
