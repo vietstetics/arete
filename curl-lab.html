@@ -627,8 +627,12 @@ const EXERCISES = {
 // originals, with speed read at the point the exercise tracking registry names.
 EXERCISES.lateralWrist = { ...EXERCISES.lateral, lift: 'lateralRaiseWrist', name: 'Lateral raise · hands', demo: { plan: demoPlan(...DEMO_RANGE.lateralRaiseWrist) } };
 EXERCISES.pullUpShoulders = { ...EXERCISES.pullUp, lift: 'pullUpShoulders', demo: { plan: demoPlan(...DEMO_RANGE.pullUpShoulders) },
-  intro: 'Tracked by <b>how high your shoulders rise</b> (in your own torso lengths, so it reads the same from any distance). Your <b>first rep sets the standard</b>; every rep after must reach both to count.',
-  setup: 'Phone propped still (not held), in front or behind, 2–3 m away, your shoulders and hips in view the whole set', show: 'Show your shoulders and hips' };
+  intro: 'Tracked by <b>how high your shoulders rise</b> (in your own arm lengths, so it reads the same from any distance). Your <b>first rep sets the standard</b>; every rep after must reach both to count.',
+  setup: 'Phone propped still (not held), in front or behind, 2–3 m away, your shoulders, arms and hands in view the whole set', show: 'Show your shoulders, arms and hands' };
+EXERCISES.dipShoulders = { ...EXERCISES.dip, lift: 'dipShoulders', name: 'Dip · filmed from behind or in front', measure: 'shoulder height', demo: { plan: demoPlan(...DEMO_RANGE.dipShoulders) },
+  setup: 'Phone propped still (not held), behind or in front, 2–3 m away, your shoulders and arms in view the whole set',
+  intro: 'Tracked by <b>how high your shoulders rise</b> (in your own arm lengths, so it reads the same from any distance). Your <b>first rep sets the standard</b>; every rep after must reach both to count.',
+  show: 'Show your shoulders, elbows and hands' };
 EXERCISES.hackSquatShoulders = { ...EXERCISES.hackSquat, lift: 'hackSquatShoulders', demo: { plan: demoPlan(...DEMO_RANGE.hackSquatShoulders) },
   intro: 'Reps from the <b>distance between your hips and ankles</b>; speed is your <b>shoulders’ travel</b> away from your feet (the sled’s travel), in your own leg lengths. Your <b>first rep sets the standard</b>; every rep after must reach both to count.',
   show: 'Show your shoulders, hips, knees and feet' };
@@ -755,7 +759,8 @@ const LIFT_GUIDES = {
   calfRaise: [['best', 1, 'Side-on or at 45°, phone propped up', '2–3 m away, head to feet in view.'], ['avoid', 2, 'Held in your hand or by someone', 'A calf raise moves a few centimetres: a shaking phone moves more than that.'], 'Feet in frame the whole set. From behind works when the phone is still.'],
 };
 for (const [k, [best, avoid, note]] of Object.entries(LIFT_GUIDES)) GUIDES[k] = { svg: GUIDES.curl.svg, items: [best, avoid], note };
-GUIDES.pullUpShoulders = { ...GUIDES.pullUp, note: 'Speed is your shoulders’ rise; keep shoulders and hips in view the whole set.' };
+GUIDES.dipShoulders = { ...GUIDES.dip, items: [['best', 1, 'Behind or in front, phone propped', '2–3 m away, your shoulders, arms and hands in view the whole set.'], ['avoid', 2, 'Held in your hand', 'The body’s rise is measured against the picture: the phone must stay still.']], note: 'Speed is your shoulders’ rise, in your own arm lengths. Filming side-on? Use the dip setup (elbows).' };
+GUIDES.pullUpShoulders = { ...GUIDES.pullUp, note: 'Speed is your shoulders’ rise, in your own arm lengths; keep your shoulders, arms and hands in view the whole set.' };
 GUIDES.hackSquatShoulders = { ...GUIDES.hackSquat, note: 'Speed is your shoulders’ travel away from your feet: keep shoulders, hips, knees and feet in view.' };
 GUIDES.deadlift = {
   svg: GUIDES.squat.svg,
@@ -2562,7 +2567,7 @@ const trackingProfileNow = (exerciseName = diagName()) => recordProfile(exercise
 const DEFAULT_NAMES = { curl: ['Dumbbell Curl', 'Dumbbell'], squat: ['Back Squat', 'Barbell'], bench: ['Bench Press', 'Barbell'], lateral: ['Lateral Raise', 'Dumbbell'], deadlift: ['Deadlift', 'Barbell'], auto: ['Barbell lift', 'Barbell'], row: ['T-bar Row', 'T-bar'], press: ['Chest Press', 'Machine'], tbar: ['T-bar Row', 'T-bar'], pullup: ['Pull-up', 'Bodyweight'],
   triceps: ['Triceps Extension', 'Cable'], shoulderPress: ['Shoulder Press', 'Dumbbell'], pulldown: ['Lat Pulldown', 'Cable'], dip: ['Dip', 'Bodyweight'],
   fly: ['Chest Fly', 'Machine'], legExtension: ['Leg Extension', 'Machine'], legCurl: ['Leg Curl', 'Machine'], calfRaise: ['Calf Raise', 'Machine'], hipAbduction: ['Hip Abduction', 'Machine'], hipAdduction: ['Hip Adduction', 'Machine'], pullUp: ['Pull-up', 'Bodyweight'], hackSquat: ['Hack Squat', 'Machine'], backExtension: ['Back Extension', 'Bodyweight'], hipThrust: ['Hip Thrust', 'Barbell'] };
-Object.assign(DEFAULT_NAMES, { lateralWrist: ['Dumbbell Lateral Raise', 'Dumbbell'], pullUpShoulders: ['Pull-Up', 'Bodyweight'], hackSquatShoulders: ['Hack Squat', 'Machine'] });
+Object.assign(DEFAULT_NAMES, { lateralWrist: ['Dumbbell Lateral Raise', 'Dumbbell'], pullUpShoulders: ['Pull-Up', 'Bodyweight'], dipShoulders: ['Dip', 'Bodyweight'], hackSquatShoulders: ['Hack Squat', 'Machine'] });
 // Construct once per completed-set edit, never in the frame loop.
 function currentLiveRecord() {
   const params = new URLSearchParams(location.search);

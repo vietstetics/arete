@@ -36,7 +36,7 @@ export const VBT_EXERCISES = [
   e('Chest', 'dip', 'Dip', 'body', null, ['Bodyweight', 'Weighted']),
   // Back
   e('Back', 'lat-pulldown', 'Lat pulldown', 'stack', 'pulldown', ['Wide', 'Close', 'Neutral', 'Underhand']),
-  e('Back', 'pull-up', 'Pull-up', 'sled', 'pullUp', ['Bodyweight', 'Weighted']),
+  e('Back', 'pull-up', 'Pull-up', 'sled', 'pullUpShoulders', ['Bodyweight', 'Weighted']),
   e('Back', 'sagittal-row', 'Sagittal plane row', 'stack', 'row', ['Cable', 'Machine']),
   e('Back', 'tbar-row-machine', 'T-bar row', 'lever', 'tbar', ['Chest-supported', 'Lever']),
 

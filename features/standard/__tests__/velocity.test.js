@@ -264,3 +264,16 @@ test('repConcentric: a lift that starts after the rep\'s top is not this rep\'s;
   assert.equal(repConcentric(live, { startT: 1.0, topT: 1.25 }), null);
   assert.equal(repConcentric(live, { startT: NaN, topT: 1.25 }), null);
 });
+
+test('repConcentric: the bottom hidden for a moment (a dead hang from behind) is bridged; a long gap is not', () => {
+  // Rest at 0 until 1.0 s, up 0.6 in 0.5 s. The counter starts the rep at 1.0 s, so the window opens at 0.85 s.
+  const full = pieces([[1], [0.5, 0.6], [1]]), whole = concentricVelocity(full, 0, 3);
+  // 0.80–1.05 s unseen (the model lost the body at the turnaround): the window starts in the gap.
+  const short = full.filter((p) => p.t < 0.8 || p.t > 1.05), rep = { startT: 1.0, topT: 1.5 };
+  assert.equal(concentricVelocity(short, 0.85, 1.65), null, 'the lift\'s start is never seen in the window');
+  const r = repConcentric(short, rep, [rep]);
+  assert.ok(r && Math.abs(r.mv - whole.mv) / whole.mv < 0.08, `measured across the gap: ${r && r.mv.toFixed(3)} vs ${whole.mv.toFixed(3)}`);
+  // Hidden for half a second instead: no speed rather than a guess.
+  const long = full.filter((p) => p.t < 0.5 || p.t > 1.05);
+  assert.equal(repConcentric(long, rep, [rep]), null);
+});

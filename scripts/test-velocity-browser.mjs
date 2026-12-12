@@ -20,7 +20,7 @@ let browser;
 try {
   browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const mode of ['curl', 'squat', 'bench', 'deadlift', 'auto&lift=squat', 'auto&lift=bench', 'auto&lift=deadlift', 'squat&quick=1', 'bench&quick=1', 'deadlift&quick=1', 'auto&lift=squat&quick=1', 'auto&lift=deadlift&quick=1', 'row', 'press', 'lateral', 'tbar', 'pullup', 'triceps', 'shoulderPress', 'pulldown', 'dip', 'fly', 'legExtension', 'legCurl', 'calfRaise', 'hipAbduction', 'hipAdduction', 'pullUp', 'hackSquat', 'backExtension', 'hipThrust', 'lateralWrist', 'pullUpShoulders', 'hackSquatShoulders', 'curl&profile=hammer-curl&exerciseName=Hammer+Curl', 'fly&profile=pec-deck&variant=pads&measured=wrist&speed=off&why=Pads+are+measured+at+the+forearm&exerciseName=Pec+Deck']) {
+  for (const mode of ['curl', 'squat', 'bench', 'deadlift', 'auto&lift=squat', 'auto&lift=bench', 'auto&lift=deadlift', 'squat&quick=1', 'bench&quick=1', 'deadlift&quick=1', 'auto&lift=squat&quick=1', 'auto&lift=deadlift&quick=1', 'row', 'press', 'lateral', 'tbar', 'pullup', 'triceps', 'shoulderPress', 'pulldown', 'dip', 'fly', 'legExtension', 'legCurl', 'calfRaise', 'hipAbduction', 'hipAdduction', 'pullUp', 'hackSquat', 'backExtension', 'hipThrust', 'lateralWrist', 'pullUpShoulders', 'dipShoulders', 'hackSquatShoulders', 'curl&profile=hammer-curl&exerciseName=Hammer+Curl', 'fly&profile=pec-deck&variant=pads&measured=wrist&speed=off&why=Pads+are+measured+at+the+forearm&exerciseName=Pec+Deck']) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));

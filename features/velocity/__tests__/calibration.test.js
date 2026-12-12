@@ -212,3 +212,13 @@ test('pasting fills marked uncounted movements in order and keeps readings beyon
   const set = buildCalibrationSet({ setup: { exerciseId: 'lat-pulldown', pulley: '1:1', attachment: 'handle' }, ex: stack, record: record([0.6, null, 0.5]), detected, uncounted, annotations: ann, now: 5 });
   assert.equal(set.summary.missedReps, 3); assert.equal(set.rows[1].kind, 'uncounted'); assert.equal(set.rows[1].vitruve, 0.4);
 });
+
+test('calibration: a dip filmed from behind, in front or at a diagonal is read by the shoulders; side-on by the elbows', () => {
+  const dip = vbtExercise('dip');
+  assert.equal(calibrationPlan(dip).plan.ex, 'dip', 'no spot chosen: the registry default');
+  for (const yaw of [90, 270]) assert.equal(calibrationPlan(dip, { yaw }).plan.ex, 'dip', `side-on ${yaw}°`);
+  for (const yaw of [0, 45, 135, 180, 225, 315]) assert.equal(calibrationPlan(dip, { yaw }).plan.ex, 'dipShoulders', `${yaw}°`);
+  const u = new URL(calibrationUrl(dip, { code: 'CAL-1213-1', yaw: 180 }), 'http://x/');
+  assert.deepEqual([u.searchParams.get('ex'), u.searchParams.get('measured')], ['dipShoulders', 'shoulderMid']);
+  assert.equal(calibrationPlan(vbtExercise('pull-up'), { yaw: 180 }).plan.ex, 'pullUpShoulders', 'other exercises keep their setup');
+});

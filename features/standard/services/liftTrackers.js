@@ -64,7 +64,9 @@ export const LIFTS = {
   // off the hands and head at the top). The torso length is the one seen over the set's first second,
   // then fixed (the shoulders can leave the picture at the top). Needs a still phone. Speed = the body's
   // rise: × torso length.
-  pullUp: { name: 'Pull-up', plane: 'vertical', oneSide: true, action: 'Shoulder adduction + elbow flexion', muscles: 'Lats, biceps, mid back', limb: 'body', scale: 'torso2d', value: (f, s, ref = f.torso2d) => (-100 * f.hipYpx) / ref, both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'hips', start: 'hang', finish: 'top' },
+  // The hands are on the bar the whole set, so a frame with the wrists well below the shoulders is the model
+  // turning the lifter upside down (it does, from behind with the arms overhead): skipped (posture).
+  pullUp: { name: 'Pull-up', plane: 'vertical', oneSide: true, action: 'Shoulder adduction + elbow flexion', muscles: 'Lats, biceps, mid back', limb: 'body', scale: 'torso2d', value: (f, s, ref = f.torso2d) => (-100 * f.hipYpx) / ref, both: 'pair', minRange: 40, hysteresis: 15, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'hips', start: 'hang', finish: 'top', posture: (f) => !(f.handAbovePx < -0.1 * f.armPx2d) },
   // Squat patterns on a machine or with the feet fixed (hack squat, leg press, belt squat): the hips move
   // away from the feet. Hip→ankle distance in leg lengths; speed = its rate × leg length (the sled's travel).
   hackSquat: { name: 'Hack squat', plane: 'sagittal', action: 'Knee + hip extension', muscles: 'Quads, glutes', limb: 'leg', value: (f, s) => -100 * f['hipAnkle' + s], both: true, minRange: 15, hysteresis: 6, fmt: (v) => `${Math.round(-v)}%`, per: 1 / 100, unit: 0.491, end: 'hips', start: 'bottom', finish: 'lockout' },
@@ -98,7 +100,15 @@ Object.assign(LIFTS, {
   // Pull-up measured at the shoulders: their height in the picture in torso lengths (read even when the
   // model scores them low at the picture's top edge: it still places them). The body rises as one, so reps
   // match the hip version.
-  pullUpShoulders: { ...LIFTS.pullUp, name: 'Pull-up (shoulders)', value: (f, s, ref = f.torso2d) => (-100 * f.shoulderYpx) / ref, end: 'shoulders' },
+  // Pull-up by the shoulders' rise, in arm lengths (shoulder → elbow → wrist in the picture: the 80th percentile
+  // of the set's first second, the arm nearest straight). The torso as the ruler needs the hips, which a long top
+  // or knees bent up in front hide: on seven Vitruve sets (Dec 2026) its scale wandered from 0.49 to 0.68× set to
+  // set, the arm's from 0.95 to 1.10×. Speed = the shoulders' rise × arm length (0.332 of height).
+  pullUpShoulders: { ...LIFTS.pullUp, name: 'Pull-up (shoulders)', limb: 'arm', scale: 'armPx2d', scaleQ: 0.8, value: (f, s, ref = f.armPx2d) => (-100 * f.shoulderYpx) / ref, unit: 0.332, end: 'shoulders' },
+  // Dip filmed from behind or in front, where the elbow angle can't be read: the shoulders' height, in arm
+  // lengths, as the pull-up (the hands stay on the bars, the body moves). Side-on, the elbow tracker (dip) reads
+  // reps better. On a set filmed from behind (Dec 2026) it counted 30/30 where the elbow tracker counted 25.
+  dipShoulders: { ...LIFTS.pullUp, name: 'Dip (shoulders)', action: LIFTS.dip.action, muscles: LIFTS.dip.muscles, limb: 'arm', scale: 'armPx2d', scaleQ: 0.8, value: (f, s, ref = f.armPx2d) => (-100 * f.shoulderYpx) / ref, minRange: 25, hysteresis: 10, unit: 0.332, end: 'shoulders', start: 'bottom', finish: 'lockout', posture: undefined },
   // Hack / pendulum / shoulder-pad squat machines: reps from hip→ankle as before; speed from the shoulders'
   // travel away from the fixed feet (shoulder→ankle in leg lengths × leg length).
   hackSquatShoulders: { ...LIFTS.hackSquat, name: 'Hack squat (shoulders)', travel: (f) => meanOf(f.shAnkleL, f.shAnkleR), per: 1, end: 'shoulders' },
@@ -679,11 +689,12 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       if (def.both === 'pair') {
         // Measured between the two sides (a gap) needs both seen; measured on the whole body (calf raise,
         // pull-up) one side seen is enough (side-on, the far leg is behind the near one).
-        const ok = (def.oneSide ? Math.max(visOf(f, 'L'), visOf(f, 'R')) : Math.min(visOf(f, 'L'), visOf(f, 'R'))) >= minVis * 0.6;
+        // A lift with a posture it is always done in (def.posture) skips frames the model put in another one.
+        const ok = (def.oneSide ? Math.max(visOf(f, 'L'), visOf(f, 'R')) : Math.min(visOf(f, 'L'), visOf(f, 'R'))) >= minVis * 0.6 && (!def.posture || def.posture(f));
         // A scale fixed over the set (the median of its first second), when the lift asks for one.
         let ref;
         if (def.scale) {
-          if (scaleRef == null && Number.isFinite(f[def.scale]) && ok) { scaleHist.push({ t, v: f[def.scale] }); if (span(scaleHist) >= 29 * FRAME - 1e-6) { const xs = scaleHist.map((q) => q.v).sort((a, b) => a - b); scaleRef = xs[xs.length >> 1]; } }
+          if (scaleRef == null && Number.isFinite(f[def.scale]) && ok) { scaleHist.push({ t, v: f[def.scale] }); if (span(scaleHist) >= 29 * FRAME - 1e-6) { const xs = scaleHist.map((q) => q.v).sort((a, b) => a - b); scaleRef = xs[Math.floor((xs.length - 1) * (def.scaleQ ?? 0.5) + 0.5)]; } }
           ref = scaleRef ?? undefined;
           // No reading until the scale is fixed: a value on a scale still settling would make rep 1 (the
           // standard) disagree with every rep after it.

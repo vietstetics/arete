@@ -76,10 +76,15 @@ export const pointLabel = (p) => POINT_LABEL[p] || p || '';
  * The exercise's camera plan from its tracking profile: { plan, name } when ARETE can measure its speed
  * automatically, else { plan: null, why }. No taps, no body-part choice.
  */
-export function calibrationPlan(ex) {
+// Setups whose tracker depends on where the phone is: a dip's elbow angle reads side-on only; filmed from
+// behind or in front (or at a diagonal) its shoulders' height is read instead (liftTrackers.js dipShoulders).
+const FRONT_BACK_EX = { dip: 'dipShoulders' };
+const sideOn = (yaw) => yaw === 90 || yaw === 270;
+export function calibrationPlan(ex, { yaw = null } = {}) {
   if (!ex) return { plan: null, why: 'Pick an exercise' };
   const name = REGISTRY_NAME[ex.id] || ex.name;
-  const plan = cameraPlanFor(name, { useDefault: true });
+  let plan = cameraPlanFor(name, { useDefault: true });
+  if (plan && FRONT_BACK_EX[plan.ex] && Number.isFinite(yaw) && !sideOn(yaw)) plan = { ...plan, ex: FRONT_BACK_EX[plan.ex] };
   if (!plan) return { plan: null, name, why: 'Not in the tracking registry yet' };
   if (plan.page !== 'curl-lab.html' || !plan.ex) return { plan: null, name, why: plan.why || 'No automatic tracking for this exercise yet' };
   if (!plan.speed) return { plan: null, name, why: plan.why || 'Speed isn’t measured for this exercise yet' };
@@ -93,9 +98,9 @@ export function defaultAttachment(ex) {
 export const needsPulley = (ex) => ex?.how === 'stack';
 /** 'plate' (the plate on the bar is the ruler), 'body' (a body point, scaled by height), or null (no automatic tracking). */
 export function cameraKind(ex) { const { plan } = calibrationPlan(ex); return !plan ? null : plan.measured === 'plate' ? 'plate' : 'body'; }
-/** The camera page for a calibration set: the registry's plan, in calibration mode. */
-export function calibrationUrl(ex, { code, weightKg = null, clipKey = null } = {}) {
-  const { plan, name } = calibrationPlan(ex);
+/** The camera page for a calibration set: the registry's plan, in calibration mode (yaw: the chosen camera spot, °). */
+export function calibrationUrl(ex, { code, weightKg = null, clipKey = null, yaw = null } = {}) {
+  const { plan, name } = calibrationPlan(ex, { yaw });
   if (!plan) return null;
   const q = applyPlan(new URLSearchParams(), plan);
   q.set('exerciseName', name); q.set('calib', '1'); q.set('code', code); q.set('vbt', ex.id);

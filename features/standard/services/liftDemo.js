@@ -32,6 +32,8 @@ function hands(P) { for (const [w, a, b, c] of [[15, 17, 19, 21], [16, 18, 20, 2
 const elbowFromReach = (r) => { const d = r * (U + FA); return Math.acos(Math.max(-1, Math.min(1, (U * U + FA * FA - d * d) / (2 * U * FA)))) / DEG; };
 
 const POSE = {
+  // Hanging from the bar: arms straight overhead (the whole body, hands too, is lifted in the picture below).
+  pullUp: (P) => arms(P, (S) => { const E = add(S, sc(sag(180), U)); return [E, add(E, sc(sag(180), FA))]; }),
   // Value = elbow; upper arm hanging, forearm swinging forward and up.
   curl: (P, v) => arms(P, (S) => { const E = add(S, sc(sag(0), U)); return [E, add(E, sc(sag(180 - v), FA))]; }),
   // Value = 180 − elbow; overhead extension (upper arm up, forearm folding behind the head).
@@ -102,13 +104,15 @@ function seated(P, knee) {
  * Returns { pose (33 × {x, y, z, visibility}), world (33 × {x, y, z}) } in a vw × vh picture.
  */
 export function demoLiftPose(lift, value, { vw = 1280, vh = 720, front = false } = {}) {
-  // Registry-led versions move the same body as their originals (the pull-up's shoulders sit one torso
-  // above its hips: value 100 lower).
-  if (lift === 'pullUpShoulders') { lift = 'pullUp'; value += 100; }
+  // Registry-led versions move the same body as their originals (the pull-up's shoulders sit one torso above
+  // its hips, and are measured in arm lengths: hip value = shoulder value × arm ÷ torso + 100).
+  // A dip filmed from behind moves the body the same way, arms hanging to the bars instead of up to one.
+  const armsDown = lift === 'dipShoulders';
+  if (lift === 'pullUpShoulders' || lift === 'dipShoulders') { lift = 'pullUp'; value = (value * (U + FA)) / TORSO + 100; }
   else if (lift === 'lateralRaiseWrist') lift = 'lateralRaise';
   else if (lift === 'hackSquatShoulders') lift = 'hackSquat';
   let P = base();
-  if (POSE[lift]) POSE[lift](P, value);
+  if (POSE[lift] && !armsDown) POSE[lift](P, value);
   hands(P);
   for (let i = 0; i < 33; i++) if (!P[i]) P[i] = [0, 0, 0];
   // front: turned to face the phone (chest towards the lens, which looks along +z).
@@ -146,5 +150,5 @@ export const DEMO_RANGE = {
   pulldown: [175, -5], fly: [360, 160], legExtension: [90, 8], legCurl: [168, 75], calfRaise: [-250, -265],
   lateralRaise: [170, 95], hipAbduction: [-110, -250], hipAdduction: [250, 110],
   pullUp: [128, 45], hackSquat: [-55, -97], backExtension: [90, 8], hipThrust: [58, 8],
-  lateralRaiseWrist: [170, 95], pullUpShoulders: [28, -55], hackSquatShoulders: [-55, -97],
+  lateralRaiseWrist: [170, 95], pullUpShoulders: [26, -50], dipShoulders: [20, -40], hackSquatShoulders: [-55, -97],
 };

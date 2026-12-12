@@ -312,7 +312,8 @@ function goCamera(code, clipKey = null) {
   const ex = vbtExercise(setup.exerciseId);
   setup.camera = { ...setup.camera, device: deviceName() };
   writeJson(DRAFT_KEY, { pending: { setup: { ...setup }, code, at: Date.now() } });
-  location.href = calibrationUrl(ex, { code, weightKg: setup.weightKg, clipKey });
+  const yaw = setup.camera?.yaw == null || setup.camera.yaw === '' ? null : Number(setup.camera.yaw);
+  location.href = calibrationUrl(ex, { code, weightKg: setup.weightKg, clipKey, yaw });
 }
 const setupMsg = (t, cls = '') => { $('setup-msg').className = 'msg ' + cls; $('setup-msg').textContent = t; };
 $('record').onclick = () => { const p = setupProblem(); if (p) { setupMsg(p, 'err'); return; } keepSetup(); goCamera(nextCode(store)); };

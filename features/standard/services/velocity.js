@@ -149,7 +149,7 @@ export function concentricVelocity(samples, t0, t1, { threshold = 0.1, smooth = 
 /** A rep's speed window: from REP_LEAD_SECS before the counter's start to REP_TAIL_SECS after its top;
  * reaching up to REP_TAIL_MAX_SECS after the top only when that finds no lift, and then only for a lift that
  * ends within REP_LAG_SECS of the top: the most the smoothed trace runs behind the counter (repConcentric). */
-export const REP_LEAD_SECS = 0.15, REP_TAIL_SECS = 0.15, REP_TAIL_MAX_SECS = 0.6, REP_LAG_SECS = 0.35;
+export const REP_LEAD_SECS = 0.15, REP_TAIL_SECS = 0.15, REP_TAIL_MAX_SECS = 0.6, REP_LAG_SECS = 0.35, REP_GAP_SECS = 0.35;
 
 /**
  * A counted rep's speed from its trace, as the camera page reads it: concentricVelocity over the rep's window.
@@ -169,6 +169,17 @@ export function repConcentric(trace, rep, reps = [], opts) {
   const t0 = rep.startT - REP_LEAD_SECS;
   const tight = concentricVelocity(trace, t0, rep.topT + REP_TAIL_SECS, opts);
   if (tight) return tight;
+  // The bottom unseen for a moment (the model lost the body at the turnaround: a dead hang from behind): the
+  // window starts in the gap, so the lift's start from rest is never seen. Started instead from the last
+  // reading before a gap of at most REP_GAP_SECS, the lift is measured across it (the trace is joined
+  // linearly there). A longer gap stays unmeasured.
+  const first = (trace || []).find((p) => p && p.t >= t0 && Number.isFinite(p.y));
+  let before = null;
+  for (const p of trace || []) { if (!p || p.t >= t0) break; if (Number.isFinite(p.y)) before = p; }
+  if (first && before && first.t - before.t <= REP_GAP_SECS && first.t > t0 + 0.02) {
+    const bridged = concentricVelocity(trace, before.t, rep.topT + REP_TAIL_SECS, opts);
+    if (bridged && bridged.end > rep.startT) return bridged;
+  }
   const sameSide = (x) => x.side == null || rep.side == null || x.side === rep.side || !!x.both || !!rep.both;
   let next = null;
   for (const x of reps || []) if (x && x !== rep && Number.isFinite(x.startT) && x.startT > rep.topT && sameSide(x) && (!next || x.startT < next.startT)) next = x;

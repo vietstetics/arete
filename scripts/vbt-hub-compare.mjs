@@ -1,0 +1,146 @@
+// ARETE against the Vitruve, rep by rep, for the sets uploaded through the VBT hub ("VBT speeds/<muscle>/<exercise>").
+// The videos' landmarks come from scripts/extract-poses.mjs (--out test-videos/.poses/vbt-hub/<CODE>.json); the
+// Vitruve readings from the exercise's sheet. Each video is read the way the camera page reads a file (every
+// frame at 30 fps, a fresh session), then its reps are lined up with the Vitruve's.
+//
+//   node scripts/vbt-hub-compare.mjs "Back/Pull-up" pullUp --height=167 [--json=out.json]
+//
+// Lining up: the Vitruve logs every concentric it sees, ARETE counts reps and calls some short or unclear. The two
+// lists are aligned in order (dynamic programming): a pair costs how far its speed ratio is from the set's typical
+// ratio, a Vitruve rep with no ARETE rep is "missed by ARETE", an ARETE rep with no Vitruve rep is "extra in ARETE".
+// The videos are one person's lifts: they show how ARETE's reading relates to the Vitruve's on this setup, never
+// what anyone's numbers should be.
+import { readFile, readdir } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { createLiftSession } from '../features/standard/services/liftSession.js';
+import { repConcentric } from '../features/standard/services/velocity.js';
+import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
+import { LIFTS } from '../features/standard/services/liftTrackers.js';
+import { readSheet } from './vbt-hub/xlsx.mjs';
+
+const args = process.argv.slice(2);
+const opt = (k) => (args.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null;
+const [exDir, lift] = args.filter((a) => !a.startsWith('--'));
+if (!exDir || !lift) { console.log('usage: node scripts/vbt-hub-compare.mjs "<Muscle>/<Exercise>" <tracker> --height=<cm>'); process.exit(1); }
+const heightCm = +(opt('height') || NaN);
+const dir = resolve('VBT speeds', exDir), posesDir = resolve('test-videos/.poses/vbt-hub');
+const sheetFile = (await readdir(dir)).find((f) => f.endsWith(' - VBT speeds.xlsx'));
+const table = readSheet(await readFile(join(dir, sheetFile)), 'Reps');
+const head = table[0].map((h) => String(h || ''));
+const col = (name) => head.findIndex((h) => h.startsWith(name));
+const C = { code: col('Video code'), set: col('Set'), rep: col('Rep'), v: col('Vitruve speed'), rom: col('Vitruve ROM') };
+const vit = new Map();
+for (const row of table.slice(1)) {
+  const code = row[C.code]; if (!code) continue;
+  if (!vit.has(code)) vit.set(code, []);
+  vit.get(code).push({ rep: row[C.rep], v: Number(row[C.v]), rom: Number(row[C.rom]) });
+}
+
+export function readClip(data, liftKey, hCm) {
+  const s = createLiftSession(liftKey, { tolPct: 0.2 });
+  for (const fr of data.frames) {
+    const poses = fr.poses.map((p) => toPose(p.lm)), worlds = fr.poses.map((p) => toWorld(p.w));
+    const hands = fr.hands.map((h) => h.lm.map((q) => ({ x: q[0], y: q[1] })));
+    s.push(fr.t, poses, worlds, data.vw, data.vh, hands);
+  }
+  const unit = s.tracker.unit, k = Number.isFinite(hCm) && Number.isFinite(unit) ? (unit * hCm) / 100 : NaN;
+  return s.reps.map((rep) => {
+    const cv = repConcentric(s.traceOf(rep), rep, s.reps);
+    const src = s.sourcesOf(rep);
+    return { n: rep.n, result: rep.result, startT: rep.startT, topT: rep.topT, isStandard: !!rep.isStandard,
+      ms: cv ? cv.mv * k : null, dist: cv ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null,
+      standIn: (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0), rangeM: Number.isFinite(rep.top) && Number.isFinite(rep.bottom) ? Math.abs(rep.top - rep.bottom) * LIFTS[liftKey].per * k : null };
+  });
+}
+
+/**
+ * Vitruve reps (v) aligned in order with ARETE reps (a, any result). Returns [{vi, ai}] with null for a gap.
+ * A pair costs how far its speed ratio is from the set's typical ratio; between two pairs, the time between the
+ * ARETE reps should match how many Vitruve reps lie between them (a rep ARETE missed leaves a double-length gap).
+ */
+export function align(v, a, ratio) {
+  const GAP = 1.2, TIME = 1.5;
+  const ts = a.map((r) => r.startT).filter(Number.isFinite);
+  const T = median(ts.slice(1).map((t, i) => t - ts[i])) || 1.5;
+  const pairCost = (i, j) => { const x = a[j].ms; const sp = !Number.isFinite(x) || !(v[i].v > 0) ? 0.6 : Math.min(2, Math.abs(Math.log(x / (v[i].v * ratio)))); return sp + (a[j].result === 'counted' ? 0 : 0.35); };
+  const skipA = (j0, j1) => { let c = 0; for (let j = j0; j < j1; j++) c += a[j].result === 'counted' ? GAP : 0.3; return c; };
+  const n = v.length, m = a.length;
+  // D[i][j]: best cost with Vitruve rep i paired to ARETE rep j (both the last pair so far).
+  const D = Array.from({ length: n }, () => new Array(m).fill(Infinity)), B = D.map((r) => r.map(() => null));
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+    let best = i * GAP + skipA(0, j) + TIME * Math.max(0, i - Math.max(0, a[j].startT) / T - 0.5), from = null;
+    for (let i0 = 0; i0 < i; i0++) for (let j0 = 0; j0 < j; j0++) {
+      if (D[i0][j0] === Infinity) continue;
+      const dt = a[j].startT - a[j0].startT;
+      const c = D[i0][j0] + (i - i0 - 1) * GAP + skipA(j0 + 1, j) + TIME * Math.min(1, Math.abs(dt / T - (i - i0))); // capped: a slow last rep is still a rep
+      if (c < best) { best = c; from = [i0, j0]; }
+    }
+    D[i][j] = best + pairCost(i, j); B[i][j] = from;
+  }
+  let end = null, bestEnd = n * GAP + skipA(0, m);
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const c = D[i][j] + (n - i - 1) * GAP + skipA(j + 1, m); if (c < bestEnd) { bestEnd = c; end = [i, j]; } }
+  const pairs = [];
+  for (let at = end; at; at = B[at[0]][at[1]]) pairs.unshift(at);
+  const out = []; let pi = 0, pj = 0;
+  for (const [i, j] of pairs) {
+    while (pi < i || pj < j) {
+      // Gaps between pairs, in time order: an ARETE rep before the next missed Vitruve rep if it came first.
+      if (pj < j && (pi >= i || true)) { out.push({ vi: null, ai: pj++ }); continue; }
+      out.push({ vi: pi++, ai: null });
+    }
+    out.push({ vi: i, ai: j }); pi = i + 1; pj = j + 1;
+  }
+  while (pi < n) out.push({ vi: pi++, ai: null });
+  while (pj < m) out.push({ vi: null, ai: pj++ });
+  return out;
+}
+
+const median = (xs) => { const s = xs.filter(Number.isFinite).sort((p, q) => p - q); return s.length ? (s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN; };
+const f2 = (x) => (Number.isFinite(x) ? x.toFixed(2) : '  - ');
+
+const out = [];
+for (const [code, v] of vit) {
+  const data = JSON.parse(await readFile(join(posesDir, `${code}.json`), 'utf8').catch(() => 'null'));
+  if (!data) { console.log(`${code}: no landmarks yet`); continue; }
+  const reps = readClip(data, lift, heightCm);
+  const again = readClip(data, lift, heightCm);
+  const same = JSON.stringify(reps) === JSON.stringify(again);
+  // The set's typical ratio from reps paired in order, then aligned with it (twice: the second with the aligned ratio).
+  let ratio = median(reps.filter((r) => r.result === 'counted').map((r, i) => (v[i] ? r.ms / v[i].v : NaN))) || 1;
+  let al = align(v, reps, ratio);
+  ratio = median(al.filter((p) => p.vi != null && p.ai != null).map((p) => reps[p.ai].ms / v[p.vi].v)) || ratio;
+  al = align(v, reps, ratio);
+  const counts = { counted: reps.filter((r) => r.result === 'counted').length, short: reps.filter((r) => r.result === 'short').length, unclear: reps.filter((r) => r.result === 'unclear').length };
+  const brief = args.includes('--brief');
+  const pr = al.filter((p) => p.vi != null && p.ai != null && Number.isFinite(reps[p.ai].ms));
+  const rat = pr.map((p) => reps[p.ai].ms / v[p.vi].v), medR = median(rat);
+  const sp = (xs) => { const m = xs.reduce((x, y) => x + y, 0) / xs.length; return Math.sqrt(xs.reduce((x, y) => x + (y - m) ** 2, 0) / Math.max(1, xs.length - 1)); };
+  const r = (() => { const xs = pr.map((p) => reps[p.ai].ms), ys = pr.map((p) => v[p.vi].v); const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length; let sxy = 0, sxx = 0, syy = 0; xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; }); return sxy / Math.sqrt(sxx * syy); })();
+  const nMiss = al.filter((p) => p.ai == null).length, nExtra = al.filter((p) => p.vi == null && reps[p.ai].result === 'counted').length;
+  const nMatch = al.filter((p) => p.vi != null && p.ai != null && reps[p.ai].result === 'counted').length;
+  if (brief) { console.log(`${code}  Vit ${String(v.length).padStart(2)}  counted+matched ${String(nMatch).padStart(2)}  short/unclear on a real rep ${String(al.filter((p) => p.vi != null && p.ai != null && reps[p.ai].result !== 'counted').length).padStart(2)}  missed ${nMiss}  extra ${nExtra}  · speed ratio median ${f2(medR)} spread(SD) ${f2(sp(rat))}  r ${f2(r)}  n ${pr.length}`); }
+  if (!brief) console.log(`\n${code}: Vitruve ${v.length} reps (ROM ${v[0]?.rom} cm) · ARETE ${counts.counted} counted, ${counts.short} short, ${counts.unclear} unclear · ${same ? 'same on a second read' : 'SECOND READ DIFFERS'} · ${data.frames.length} frames`);
+  if (!brief) console.log('  Vit#  Vit m/s  ARETE#  result    t(s)   ARETE m/s  ratio  range cm  dur s');
+  for (const p of al) {
+    const vr = p.vi != null ? v[p.vi] : null, ar = p.ai != null ? reps[p.ai] : null;
+    const check = vr && ar ? (ar.result === 'counted' ? 'Match' : `ARETE ${ar.result}`) : vr ? 'Missed by ARETE' : 'Extra in ARETE';
+    if (!brief) console.log(`  ${String(vr ? vr.rep : '').padStart(4)}  ${vr ? f2(vr.v).padStart(7) : '       '}  ${String(ar ? ar.n : '').padStart(6)}  ${(ar ? ar.result : '').padEnd(8)} ${ar ? ar.startT.toFixed(2).padStart(6) : '      '}  ${ar ? f2(ar.ms).padStart(9) : '         '}  ${vr && ar ? f2(ar.ms / vr.v).padStart(5) : '     '}  ${ar ? f2(ar.rangeM * 100).padStart(8) : '        '}  ${ar ? f2(ar.dur).padStart(5) : '     '}  ${check}`);
+    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, check });
+  }
+}
+// Pooled over every rep both counted (ARETE counted, Vitruve logged), no correction applied.
+{
+  const m = out.filter((o) => o.check === 'Match' && Number.isFinite(o.arete) && o.vitruve > 0);
+  if (m.length) {
+    const d = m.map((o) => o.arete - o.vitruve), mean = d.reduce((a, b) => a + b, 0) / d.length;
+    const sd = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, d.length - 1));
+    const mae = d.reduce((a, b) => a + Math.abs(b), 0) / d.length, ratio = median(m.map((o) => o.arete / o.vitruve));
+    const pct = median(m.map((o) => Math.abs(o.arete / o.vitruve - 1) * 100));
+    const counts = (c) => out.filter((o) => o.check === c).length;
+    console.log(`\nAll sets: ${out.filter((o) => o.vitRep != null).length} Vitruve reps · ${counts('Match')} counted by both · ${counts('ARETE short') + counts('ARETE unclear')} ARETE short/unclear · ${counts('Missed by ARETE')} missed · ${counts('Extra in ARETE')} extra`);
+    console.log(`Speed (${m.length} reps with both): bias ${mean >= 0 ? '+' : ''}${mean.toFixed(3)} m/s · SD ${sd.toFixed(3)} · limits of agreement ${(mean - 1.96 * sd).toFixed(2)} to +${(mean + 1.96 * sd).toFixed(2)} m/s · MAE ${mae.toFixed(3)} m/s · median ratio ${ratio.toFixed(3)} · median error ${pct.toFixed(1)}%`);
+  }
+}
+const opJson = opt('json');
+if (opJson) await writeFile(opJson, JSON.stringify({ exercise: exDir, lift, heightCm, rows: out }, null, 1));

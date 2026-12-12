@@ -68,6 +68,8 @@ export function pickLifter(poses, prev = null, { vw = 1, vh = 1 } = {}) {
  *   hipY2d     mid-hip height in the picture, in torso lengths (grows upwards)
  *   hipYpx     mid-hip height in the picture, pixels (grows upwards)
  *   shoulderYpx mid-shoulder height in the picture, pixels (grows upwards)
+ *   handAbovePx the wrists above the shoulders in the picture, pixels; armPx2d shoulder → elbow → wrist in the
+ *              picture, pixels (both sides averaged where seen; a pull-up's rise and its ruler)
  *   wristY2dL/R wrist height in the picture, in torso lengths (grows upwards)
  *   rise2d     shoulders and hips above the toes in the picture, in torso lengths: the whole body
  *              going up on the toes (calf raise), whatever the phone's distance or tilt
@@ -177,6 +179,12 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
   out.hipY2d = -mid(Q(23), Q(24))[1] / torso2d;
   out.hipYpx = -mid(Q(23), Q(24))[1]; // pixels, up = bigger (for a scale fixed over the set)
   out.shoulderYpx = -mid(Q(11), Q(12))[1]; // the same for the shoulders
+  // Pull-ups: the hands stay on the bar and the body rises to them, so the rise is read as the wrists' height
+  // above the shoulders in the picture (camera shake cancels) against the arm's length in the picture
+  // (shoulder → elbow → wrist: the same bent or straight, so a set that starts mid-rep still gets it right).
+  { const hv = (i) => pose[i]?.visibility ?? 1, sides = [[11, 13, 15], [12, 14, 16]].filter(([S, E, W]) => Math.min(hv(S), hv(E), hv(W)) >= minVis);
+    out.handAbovePx = sides.length ? sides.reduce((acc, [S, , W]) => acc + (Q(S)[1] - Q(W)[1]), 0) / sides.length : NaN;
+    out.armPx2d = sides.length ? sides.reduce((acc, [S, E, W]) => acc + dist(Q(S), Q(E)) + dist(Q(E), Q(W)), 0) / sides.length : NaN; }
   // The toes seen (side-on, the far foot is behind the near one: the near one alone is enough).
   const toes = [31, 32].filter((i) => v(i) >= minVis), toeY = toes.reduce((a, i) => a + Q(i)[1], 0) / toes.length;
   out.rise2d = toes.length ? (toeY - (Q(11)[1] + Q(12)[1] + Q(23)[1] + Q(24)[1]) / 4) / torso2d : NaN;
