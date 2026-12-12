@@ -28,3 +28,6 @@ validation-data/
 # ARETE Predict offline Python reference environment (scripts/predict/python/README.md)
 scripts/predict/python/.venv/
 scripts/predict/python/__pycache__/
+
+# Excel lock files
+~$*
