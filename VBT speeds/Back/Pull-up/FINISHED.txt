@@ -1,0 +1,2 @@
+Finished 2026-12-13. Calibrated against the Vitruve: 97 of 102 reps matched, 6.8% median speed error, no correction factor.
+See docs/vbt-calibration-2026-12-13.md. Delete this file to put pull-ups back on the 150 reps / 3 days target.

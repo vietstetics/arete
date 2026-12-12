@@ -11,7 +11,7 @@ import { readSheet, dateKey } from './xlsx.mjs';
 
 const VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm']);
 const MAX_UPLOAD = 8 * 1024 ** 3;
-const TARGET_REPS = 150, TARGET_DAYS = 3;
+const TARGET_REPS = 100, TARGET_DAYS = 3;
 const WORDS = ['plate', 'squat', 'barbell', 'chalk', 'rack', 'press', 'cable', 'tempo', 'spotter', 'deadlift', 'bench', 'pulley', 'sled', 'kettle', 'dumbbell', 'iron', 'grip', 'stack', 'lever', 'hinge'];
 const safeName = (n) => typeof n === 'string' && n.length > 0 && n.length <= 160 && !n.startsWith('.') && !/[\\/:*?"<>|\x00-\x1f]/.test(n) && n.trim() === n;
 
@@ -102,8 +102,10 @@ export async function vbtHubRoutes({ sheetsDir, videosDir, host, send, readJson,
         }
         vids.sort((a, b) => b.at - a.at);
         const s = sheet ? await sheetStats(join(dir, sheet)) : { error: 'No sheet' };
-        const done = !s.error && s.reps >= TARGET_REPS && s.days >= TARGET_DAYS;
-        exercises.push({ name: e.name, sheet: sheet || null, stats: s, videos: vids, done });
+        // A FINISHED.txt in the exercise's folder marks it finished by hand (calibrated early, fewer reps or days).
+        const finished = files.includes('FINISHED.txt');
+        const done = finished || (!s.error && s.reps >= TARGET_REPS && s.days >= TARGET_DAYS);
+        exercises.push({ name: e.name, sheet: sheet || null, stats: s, videos: vids, done, finished });
       }
       muscles.push({ name: m.name, exercises });
     }

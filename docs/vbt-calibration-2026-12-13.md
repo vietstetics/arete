@@ -118,3 +118,8 @@ better (21/21 against 20/21 on the older side-on dip clips). The workout logger 
   judged short.
 - Browser: velocity (every setup's demo, including `pullUpShoulders` and `dipShoulders`), calibrate,
   machine, startup and sandbox tests pass.
+
+## Decisions (2026-12-13)
+
+- Pull-ups: finished. Marked with `VBT speeds/Back/Pull-up/FINISHED.txt`, which the VBT hub shows as Finished.
+- Dips: the 1.29× factor waits for two or more further dip sets filmed on another day.

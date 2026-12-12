@@ -37,7 +37,7 @@ label.f>span{display:block;font-size:13px;color:var(--t2);margin-bottom:6px}
 
 /* dashboard */
 header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px}
-.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.sum{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}
 .sum .card{padding:16px 18px}
 .sum b{display:block;font-size:28px;font-weight:600;line-height:1.15}
 .layout{display:grid;grid-template-columns:380px 1fr;gap:16px;align-items:start}
@@ -47,7 +47,7 @@ header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
 .file .top{display:flex;justify-content:space-between;gap:8px;font-size:13px}
 .file .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file .in{padding:7px 10px;font-size:14px}
-.bar{height:6px;border-radius:3px;background:var(--s2);overflow:hidden}
+.bar{display:block;margin-top:4px;height:6px;border-radius:3px;background:var(--s2);overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--t1);width:0;transition:width .2s}
 .bar.done>i{background:var(--ac)}
 .ok{color:var(--okt)} .warn{color:var(--warn)} .bad{color:var(--bad)}
@@ -66,7 +66,7 @@ header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
 .detail .row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t1)}
 .foot{margin-top:20px;font-size:13px;color:var(--t3)}
 @media (max-width:1000px){.layout{grid-template-columns:1fr}.up{position:static}}
-@media (max-width:640px){.wrap{padding:16px 14px 40px}h1{font-size:24px}.sum{grid-template-columns:repeat(2,1fr)}.sum b{font-size:22px}.muscles{grid-template-columns:1fr}.ex{grid-template-columns:1fr 92px 44px}.ex .vid{display:none}}
+@media (max-width:640px){.wrap{padding:16px 14px 40px}h1{font-size:24px}.sum{grid-template-columns:repeat(2,1fr)}.sum .card:first-child{grid-column:1/-1}.sum b{font-size:22px}.muscles{grid-template-columns:1fr}.ex{grid-template-columns:1fr 92px 44px}.ex .vid{display:none}}
 </style>
 </head>
 <body>
@@ -135,11 +135,18 @@ function quality(info) {
   return `<span class="${cls}">${res} ${fps || '?'} fps${info.mbps ? ' · ' + info.mbps + ' Mb/s' : ''}</span>`;
 }
 
+// Percent done: the share of the target reps, held at 99% until the days target is met too (100% = done).
+function pctOf(e, T) {
+  if (e.done) return 100;
+  if (e.stats.error) return 0;
+  return Math.min(99, (e.stats.reps / T.reps) * 100);
+}
 function render() {
   const all = data.muscles.flatMap((m) => m.exercises);
   const reps = all.reduce((s, e) => s + (e.stats.reps || 0), 0), vids = all.reduce((s, e) => s + e.videos.length, 0);
   const checked = all.reduce((s, e) => s + (e.stats.checked || 0), 0);
   $('sum').innerHTML = [
+    [Math.floor(all.reduce((s, e) => s + pctOf(e, data.target), 0) / Math.max(1, all.length)) + '%', 'done overall'],
     [all.filter((e) => e.done).length + ' of ' + all.length, 'exercises done'],
     [reps.toLocaleString(), 'Vitruve reps entered'],
     [vids.toLocaleString(), 'videos uploaded'],
@@ -150,19 +157,19 @@ function render() {
     const d = m.exercises.filter((e) => e.done).length;
     return `<div class="card"><div class="mh"><h2 style="margin:0">${esc(m.name)}</h2><span class="muted small num">${d} of ${m.exercises.length} done</span></div>` +
       m.exercises.map((e) => {
-        const s = e.stats, key = m.name + '/' + e.name, pct = s.error ? 0 : Math.min(100, (s.reps / T.reps) * 100);
-        const sub = s.error ? `<span class="warn">${esc(s.error)}</span>` : e.done ? '<span class="chip">Done</span>'
+        const s = e.stats, key = m.name + '/' + e.name, pct = pctOf(e, T);
+        const sub = s.error ? `<span class="warn">${esc(s.error)}</span>` : e.done ? `<span class="chip">${e.finished ? 'Finished' : 'Done'}</span>`
           : `${s.sets} set${s.sets === 1 ? '' : 's'}${s.lastDate ? ' · last ' + esc(s.lastDate) : ''}${s.checked ? ` · ${s.missed} missed, ${s.extra} extra` : ''}`;
         const det = open.has(key) ? `<div class="detail">${e.videos.length ? e.videos.map((v) => `<div class="row"><span>${esc(v.name)}</span><span class="num">${quality(v.info)} · ${mb(v.size)}</span></div>`).join('') : '<div class="muted">No videos yet</div>'}
           ${s.error ? '' : `<div class="muted">Speeds: ${s.fast} fast, ${s.medium} medium, ${s.slow} slow · ${s.checked} of ${s.reps} reps checked${s.unclear ? `, ${s.unclear} unclear` : ''}</div>`}</div>` : '';
         return `<button class="ex" data-k="${esc(key)}" aria-expanded="${open.has(key)}"><span><span class="n">${esc(e.name)}</span><span class="st">${sub}</span></span>
-          <span><span class="k num">${s.error ? '–' : s.reps} / ${T.reps} reps</span><span class="bar${e.done ? ' done' : ''}"><i style="width:${pct.toFixed(1)}%"></i></span></span>
+          <span><span class="k num">${s.error ? '–' : s.reps} / ${T.reps} reps · ${Math.floor(pct)}%</span><span class="bar${e.done ? ' done' : ''}"><i style="width:${pct.toFixed(1)}%"></i></span></span>
           <span><span class="k">days</span><span class="num">${s.error ? '–' : s.days} / ${T.days}</span></span>
           <span class="vid"><span class="k">videos</span><span class="num">${e.videos.length}</span></span></button>${det}`;
       }).join('') + '</div>';
   }).join('');
   $('upd').textContent = 'Updated ' + new Date(data.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' · refreshes by itself';
-  $('foot').textContent = `Done = ${T.reps} Vitruve reps over ${T.days} or more days. Progress comes from each exercise's sheet in VBT speeds; save the sheet in Excel to update it here.`;
+  $('foot').textContent = `Done = ${T.reps} Vitruve reps over ${T.days} or more days, or marked finished. Progress comes from each exercise's sheet in VBT speeds; save the sheet in Excel to update it here.`;
 }
 $('mus').addEventListener('click', (e) => {
   const b = e.target.closest('.ex'); if (!b) return;
