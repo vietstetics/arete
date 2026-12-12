@@ -1,0 +1,11 @@
+[
+ {"name":"_seed","url":"workouts.html","scriptFile":"seed.js","noshot":true},
+ {"name":"today","url":"workouts.html","wait":1800},
+ {"name":"week","url":"workouts.html","wait":1800,"scrollY":560},
+ {"name":"recovery","url":"recovery.html","wait":1800},
+ {"name":"nutrition","url":"nutrition.html","wait":1800},
+ {"name":"diary","url":"nutrition.html","wait":1800,"scrollY":700},
+ {"name":"progress","url":"analytics.html","wait":2200,"scrollY":1150},
+ {"name":"logger","url":"workouts.html","wait":1800,"scriptFile":"start-legs.js","reload":true},
+ {"name":"sq","url":"curl-lab.html?demo=1&ex=squat","wait":2500,"after":"document.getElementById('start-btn').click()","afterWait":100,"shots":[9000,800,800,800,800,800,800,800,800,800,800,800,800,800,800]}
+]

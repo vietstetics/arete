@@ -13,4 +13,5 @@
 /tsconfig.health.json
 **/__tests__
 /validation-data
+/screenshots
 /.env.validation
