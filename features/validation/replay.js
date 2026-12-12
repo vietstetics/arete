@@ -12,7 +12,7 @@
 // Times are seconds of video time, speeds m/s, distances metres.
 
 import { createLiftSession } from '../standard/services/liftSession.js';
-import { concentricVelocity } from '../standard/services/velocity.js';
+import { concentricVelocity, repConcentric } from '../standard/services/velocity.js';
 import { toPose, toWorld } from '../standard/services/liftFeatures.js';
 
 export const REPLAY_VERSION = 'replay-1';
@@ -37,9 +37,9 @@ function lifterIndex(poses, lm) {
   return bd < 0.2 ? best : -1;
 }
 
-/** The speed of a 1-D trace [{t, y}] over a rep, as the camera page measures it, with times and range. */
-function measure(trace, t0, t1, k = 1) {
-  const cv = concentricVelocity(trace, t0, t1);
+/** The speed of a 1-D trace [{t, y}] over a fixed window (the comparison methods), with times and range. */
+function measure(trace, t0, t1, k = 1) { return fromCv(concentricVelocity(trace, t0, t1), k); }
+function fromCv(cv, k = 1) {
   if (!cv) return null;
   return { mcv: cv.mv * k, pcv: cv.pv * k, rom: cv.range * k, dur: cv.dur, start: cv.start, end: cv.end };
 }
@@ -68,7 +68,8 @@ export function replayLandmarks(data, { lift, heightCm = null, start = 0, end = 
   const reps = s.reps.map((rep) => {
     const t0 = rep.startT - 0.15, t1 = rep.topT + 0.15;
     const methods = {};
-    const own = measure(s.traceOf(rep), t0, t1, fin(k) ? k : 1);
+    // ARETE's own reading, exactly as the camera page takes it (its window can reach past t1 on a fast rep).
+    const own = fromCv(repConcentric(s.traceOf(rep), rep, s.reps), fin(k) ? k : 1);
     if (own) methods['arete-path'] = { ...own, units: fin(k) ? 'm/s' : 'relative', quantity: METHODS['arete-path'].quantity };
     const win = world.filter((q) => q.t >= t0 && q.t <= t1);
     if (win.length >= 5) {

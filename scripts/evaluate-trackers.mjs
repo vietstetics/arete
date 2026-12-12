@@ -12,7 +12,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createLiftSession } from '../features/standard/services/liftSession.js';
-import { concentricVelocity } from '../features/standard/services/velocity.js';
+import { repConcentric } from '../features/standard/services/velocity.js';
 import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
 
 const truthDir = resolve('test-videos/.poses');
@@ -45,7 +45,7 @@ export function runClip(data, lift, { start = 0, end = Infinity, tolPct = 0.2 } 
   // Each rep's speed over its whole lift, on its own side's path (as measured once its top is final).
   const fmt = s.tracker.fmt, unit = s.tracker.unit;
   return s.reps.map((rep) => ({
-    rep, shownAt: shownAt.get(rep) ?? rep.topT, mv: concentricVelocity(s.traceOf(rep), rep.startT - 0.15, rep.topT + 0.15)?.mv,
+    rep, shownAt: shownAt.get(rep) ?? rep.topT, mv: repConcentric(s.traceOf(rep), rep, s.reps)?.mv,
     unit, t: rep.topT, side: rep.both ? 'both' : rep.side, result: rep.result, bottom: rep.bottom, top: rep.top, fmt,
   })).sort((a, b) => a.t - b.t);
 }

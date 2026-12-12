@@ -10,7 +10,7 @@ const imp = (p) => import(pathToFileURL(join(root, p)).href);
 export const { LIFTS, VIEW_MIN } = await imp('features/standard/services/liftTrackers.js');
 const { demoLiftPose, DEMO_RANGE } = await imp('features/standard/services/liftDemo.js');
 const { createLiftSession } = await imp('features/standard/services/liftSession.js');
-const { concentricVelocity } = await imp('features/standard/services/velocity.js');
+const { repConcentric } = await imp('features/standard/services/velocity.js');
 const { liftFeatures } = await imp('features/standard/services/liftFeatures.js');
 
 export const HEIGHT = 1.75;
@@ -143,9 +143,9 @@ export function runSet(lift, cam, seed, { depth = 0, tilt: tiltA = 0, fps = 30, 
   const unit = s.tracker ? s.tracker.unit : LIFTS[lift].unit;
   const reps = [];
   for (const rep of s.reps.filter((x) => x.result === 'counted')) {
-    const cv = concentricVelocity(s.traceOf(rep), rep.startT - 0.15, rep.topT + 0.15);
+    const cv = repConcentric(s.traceOf(rep), rep, s.reps);
     if (cv) vel.push(cv.mv * unit * HEIGHT);
-    const c2 = concentricVelocity(flat[rep.side ?? null] || flat.null, rep.startT - 0.15, rep.topT + 0.15);
+    const c2 = repConcentric(flat[rep.side ?? null] || flat.null, rep, s.reps);
     if (cv && c2) agree.push(c2.mv / cv.mv);
     const vq = s.viewCheck(rep); if (vq.score != null) views.push(vq.score);
     // The truth rep it belongs to: its top inside that rep's up..down window ±0.3 s (as stress-reps.mjs).

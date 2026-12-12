@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { concentricVelocity, estimateRir, setVerdict, compareToLast, metresPerUnit, lossBand, quantile, BODY } from '../services/velocity.js';
+import { concentricVelocity, repConcentric, estimateRir, setVerdict, compareToLast, metresPerUnit, lossBand, quantile, BODY } from '../services/velocity.js';
 import { createHeightTracker } from '../services/repEngine.js';
 
 // One rep at 30 fps: pause at the bottom, lift `range` over `secs` with a
@@ -207,4 +207,60 @@ test('a sticking point mid-lift is part of the lift, not where it ends', () => {
   assert.ok(Math.abs(q.range - p.range) < 0.01, 'whole range');
   assert.ok(q.mv < p.mv, `the stall slows the average: ${q.mv.toFixed(3)} vs ${p.mv.toFixed(3)}`);
   assert.ok(q.dur > 0.8, `timed over the whole lift (${q.dur.toFixed(2)} s), not only the fast part after the stall`);
+});
+
+// A trace from pieces at 30 fps: [secs, toY] moves there with a cosine speed curve; [secs] holds still.
+function pieces(list, { fps = 30, y = 0 } = {}) {
+  const out = [{ t: 0, y }]; let t = 0;
+  for (const [secs, to] of list) {
+    const n = Math.round(secs * fps), from = y;
+    for (let i = 1; i <= n; i++) { t += 1 / fps; out.push({ t, y: to === undefined ? from : from + (to - from) * (1 - Math.cos((Math.PI * i) / n)) / 2 }); }
+    if (to !== undefined) y = to;
+  }
+  return out;
+}
+
+test('repConcentric: a rep the tight window measures keeps exactly that reading', () => {
+  const { samples } = lift({ range: 0.5, secs: 0.6 });
+  const rep = { startT: 0.5, topT: 1.1 };
+  assert.deepEqual(repConcentric(samples, rep, [rep]), concentricVelocity(samples, 0.35, 1.25));
+});
+
+test('repConcentric: a smoothed trace still rising 0.25 s after the counter\'s top gets its whole lift', () => {
+  // The lift is 1.0–1.5 s; the counter called the top at 1.25 s (the speed trace runs behind the counter's).
+  const samples = pieces([[1], [0.5, 0.6], [1]]);
+  const rep = { startT: 1.0, topT: 1.25 };
+  assert.equal(concentricVelocity(samples, 0.85, 1.4), null, 'the tight window cuts the lift off');
+  const r = repConcentric(samples, rep, [rep]), whole = concentricVelocity(samples, 0, 3);
+  assert.ok(r, 'a speed');
+  assert.ok(Math.abs(r.mv - whole.mv) / whole.mv < 0.01 && Math.abs(r.range - 0.6) < 0.01, `within 1% of the uncut lift: ${r.mv.toFixed(3)} vs ${whole.mv.toFixed(3)}`);
+});
+
+test('repConcentric: the wider window stops at the next rep on the same side', () => {
+  // Rep A 1.0–1.5 s up 0.6, down to 0.2 by 1.6 s; rep B shoots past A's top straight after (1.6–1.7 s).
+  const samples = pieces([[1], [0.5, 0.6], [0.05], [0.05, 0.2], [0.1, 0.9], [1]]);
+  const a = { startT: 1.0, topT: 1.25, side: 'R' }, b = { startT: 1.6, topT: 1.7, side: 'R' }, other = { startT: 1.3, topT: 1.5, side: 'L' };
+  const alone = concentricVelocity(pieces([[1], [0.5, 0.6], [1]]), 0, 3);
+  const r = repConcentric(samples, a, [a, other, b]);
+  assert.ok(r && Math.abs(r.mv - alone.mv) / alone.mv < 0.02 && r.end < 1.6, `rep A's own lift: ${r && r.mv.toFixed(3)} m/s to ${r && r.end.toFixed(2)} s (the other arm's rep is not a limit)`);
+  const blind = repConcentric(samples, a, []);
+  assert.ok(!blind || blind.end < 1.6, 'never rep B\'s rise, even without the reps to bound it');
+});
+
+test('repConcentric: a slow creep for a second after the top is not lag: no speed rather than a third of it', () => {
+  // Up 0.6 in 0.5 s (1.0–1.5 s), a stop, then shoulders creeping up 0.12 over a second; the counter's top is at 2.4 s.
+  const samples = pieces([[1], [0.5, 0.6], [0.45], [1.0, 0.72], [1]]);
+  const rep = { startT: 1.0, topT: 2.4 };
+  assert.equal(concentricVelocity(samples, 0.85, 2.55), null);
+  const wide = concentricVelocity(samples, 0.85, 3.0);
+  assert.ok(wide && wide.end > 2.75 && wide.mv < 0.45, 'the wide window would time the creep with it');
+  assert.equal(repConcentric(samples, rep, [rep]), null);
+});
+
+test('repConcentric: a lift that starts after the rep\'s top is not this rep\'s; a trace cut off mid-lift has none', () => {
+  const late = pieces([[1.3], [0.3, 0.5], [1]]); // the only lift starts at 1.3 s, after the counter's top
+  assert.equal(repConcentric(late, { startT: 1.0, topT: 1.25 }), null);
+  const live = pieces([[1], [0.5, 0.6], [1]]).filter((q) => q.t <= 1.4); // live: the trace ends here, still rising
+  assert.equal(repConcentric(live, { startT: 1.0, topT: 1.25 }), null);
+  assert.equal(repConcentric(live, { startT: NaN, topT: 1.25 }), null);
 });

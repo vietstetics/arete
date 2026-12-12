@@ -18,7 +18,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createLiftSession } from '../features/standard/services/liftSession.js';
-import { concentricVelocity } from '../features/standard/services/velocity.js';
+import { repConcentric } from '../features/standard/services/velocity.js';
 import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
 
 const args = process.argv.slice(2);
@@ -42,7 +42,7 @@ function readClip(data, lift, heightCm) {
   }
   const unit = s.tracker.unit, k = heightCm && Number.isFinite(unit) ? (unit * heightCm) / 100 : NaN;
   return s.reps.map((rep) => {
-    const cv = concentricVelocity(s.traceOf(rep), rep.startT - 0.15, rep.topT + 0.15);
+    const cv = repConcentric(s.traceOf(rep), rep, s.reps);
     const src = s.sourcesOf(rep), stand = (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0);
     return { n: rep.n, result: rep.result, startT: rep.startT, topT: rep.topT, side: rep.both ? 'both' : rep.side,
       ms: cv && Number.isFinite(k) ? cv.mv * k : null, dist: cv && Number.isFinite(k) ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null, src, standIn: stand };

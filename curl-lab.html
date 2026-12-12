@@ -441,7 +441,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
 <link rel="stylesheet" href="css/velocity-coach.css">
 <script type="module" blocking="render">
 import { createRepCounter, createReturnCounter, createHeightTracker, HEIGHT_DEFAULTS, createPullupTracker, PULLUP_DEFAULTS, createStillGate, armExtension, REACH_DEFAULTS, jointAngle, medianEuro, pickPerson } from './features/standard/services/repEngine.js';
-import { concentricVelocity, metresPerUnit, lossBand, BODY as PROPORTIONS } from './features/standard/services/velocity.js';
+import { concentricVelocity, repConcentric, metresPerUnit, lossBand, BODY as PROPORTIONS } from './features/standard/services/velocity.js';
 import { createPlateSession } from './features/velocity/services/live/plateSession.js';
 import { findUltraWide, lensConstraints, zoomOut, ultraWideAvailable, hfovFor, savedLens, saveLens } from './features/velocity/services/live/lens.js';
 import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
@@ -1163,7 +1163,7 @@ function measureRep(rep, t) {
   if (pendingVel) settleVel(t);
   // Lifts: on the rep's own side (an arm's speed from that arm's path, never the other arm's).
   if (EX.lift && liftSess) {
-    rep.vel = bodyVel(concentricVelocity(liftSess.traceOf(rep), rep.startT - 0.15, rep.topT + 0.15));
+    rep.vel = bodyVel(repConcentric(liftSess.traceOf(rep), rep, liftSess.reps));
     // Stage 4: the registry point's own path over the same concentric window, kept beside the speed above.
     if (pointPath && rep.vel && Number.isFinite(rep.vel.start) && Number.isFinite(rep.vel.end)) rep.point = pointPath.rep(rep.vel.start, rep.vel.end, rep.side ?? null, { heightCm });
     // The phone must see the lift's movement face-on (side-on for a curl, in front or behind for a lateral
@@ -1181,7 +1181,7 @@ function measureRep(rep, t) {
     }
     return;
   }
-  if (!EX.height) { rep.vel = bodyVel(concentricVelocity(barTrace, rep.startT - 0.15, rep.topT + 0.15)); return; }
+  if (!EX.height) { rep.vel = bodyVel(repConcentric(barTrace, rep, counter ? counter.reps : [])); return; }
   rep.vel = barSource === 'plate' ? plateRepVel(rep) : bodyVel(concentricVelocity(barTrace, ...liftWindow(rep, t)));
   pendingVel = { rep, until: t + 0.5 };
 }

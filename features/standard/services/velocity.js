@@ -146,6 +146,38 @@ export function concentricVelocity(samples, t0, t1, { threshold = 0.1, smooth = 
   return { mv, pv, range, dur, start: A.t, end: B.t };
 }
 
+/** A rep's speed window: from REP_LEAD_SECS before the counter's start to REP_TAIL_SECS after its top;
+ * reaching up to REP_TAIL_MAX_SECS after the top only when that finds no lift, and then only for a lift that
+ * ends within REP_LAG_SECS of the top: the most the smoothed trace runs behind the counter (repConcentric). */
+export const REP_LEAD_SECS = 0.15, REP_TAIL_SECS = 0.15, REP_TAIL_MAX_SECS = 0.6, REP_LAG_SECS = 0.35;
+
+/**
+ * A counted rep's speed from its trace, as the camera page reads it: concentricVelocity over the rep's window.
+ * The trace is smoothed (a running median, then a One Euro filter), so it runs behind the counter. On a fast rep,
+ * such as a landmine throw (an external GymAware set, 12 Dec 2026), it was still rising 0.2 s after the counter's
+ * top: the tight window cut the lift off, and the rep got no speed. Then, and only then, the window reaches
+ * further after the top (up to REP_TAIL_MAX_SECS), never past the start of the next rep on the same side.
+ * The lift it finds must still be this rep's: started before the top and ended after the start, and ended within
+ * REP_LAG_SECS of the top. Lag explains that much and no more: a lift "ending" later has taken in something else,
+ * like a dipper's shoulders creeping up for a second at lockout (dip/Dips, rep 7), which timed the rep at a third
+ * of its real speed. Such a rep keeps no speed, as before.
+ * A rep the tight window already measured keeps exactly that reading.
+ * reps: the set's reps, to find the next one; omit when there is none yet (live, the trace ends now anyway).
+ */
+export function repConcentric(trace, rep, reps = [], opts) {
+  if (!rep || !Number.isFinite(rep.startT) || !Number.isFinite(rep.topT)) return null;
+  const t0 = rep.startT - REP_LEAD_SECS;
+  const tight = concentricVelocity(trace, t0, rep.topT + REP_TAIL_SECS, opts);
+  if (tight) return tight;
+  const sameSide = (x) => x.side == null || rep.side == null || x.side === rep.side || !!x.both || !!rep.both;
+  let next = null;
+  for (const x of reps || []) if (x && x !== rep && Number.isFinite(x.startT) && x.startT > rep.topT && sameSide(x) && (!next || x.startT < next.startT)) next = x;
+  const t1 = Math.min(rep.topT + REP_TAIL_MAX_SECS, next ? next.startT : Infinity);
+  if (!(t1 > rep.topT + REP_TAIL_SECS)) return null;
+  const wide = concentricVelocity(trace, t0, t1, opts);
+  return wide && wide.start < rep.topT && wide.end > rep.startT && wide.end <= rep.topT + REP_LAG_SECS ? wide : null;
+}
+
 /** Least-squares slope of ys against 0, 1, 2… */
 function slope(ys) {
   const n = ys.length;

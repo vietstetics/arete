@@ -16,7 +16,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, resolve, relative, sep } from 'node:path';
 import { LIFTS, createLiftTracker } from '../features/standard/services/liftTrackers.js';
 import { createRepCounter } from '../features/standard/services/repEngine.js';
-import { concentricVelocity } from '../features/standard/services/velocity.js';
+import { repConcentric } from '../features/standard/services/velocity.js';
 import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
 
 const dir = resolve('test-videos/.poses');
@@ -64,7 +64,7 @@ export function replay(frames, vw, vh, lift, { start = 0, end = Infinity } = {})
     if (reps.filter((q) => q.result === 'counted').length >= 2) tr.lock(); // as the camera page
   }
   for (const x of reps) {
-    const v = concentricVelocity(trace, x.rep.startT - 0.15, x.rep.topT + 0.15);
+    const v = repConcentric(trace, x.rep, reps.map((q) => q.rep));
     x.mv = v ? v.mv * x.unit * HEIGHT : NaN; // m/s at HEIGHT (NaN where the measure has no length: hand mode)
     x.rel = v ? v.mv : NaN; // in the lift's own unit per second
     x.dur = v ? v.dur : NaN; x.range = v ? v.range : NaN;
