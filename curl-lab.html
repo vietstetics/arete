@@ -43,8 +43,11 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .status{position:absolute;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));z-index:3;max-width:calc(100% - 32px);padding:9px 14px;border-radius:999px;background:rgba(14,17,12,.72);color:#fff;font-size:13.5px;font-weight:600;text-align:center;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .status.good{background:rgba(35,122,18,.85)}
 .status.warn{background:rgba(138,90,18,.88)}
-.file-prog{position:absolute;left:16px;right:16px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:3;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}
-.file-prog i{display:block;height:100%;width:0;background:#fff;transition:width .2s linear}
+.file-prog{position:absolute;left:16px;right:16px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:3;padding:10px 12px 12px;border-radius:12px;background:rgba(14,17,12,.72);color:#fff;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.file-prog b{display:block;font-size:13.5px;font-weight:600}
+.file-prog small{display:block;margin:2px 0 8px;font-size:12px;color:rgba(255,255,255,.7)}
+.file-prog .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}
+.file-prog .bar i{display:block;height:100%;width:0;background:#fff;transition:width .2s linear}
 .legend{position:absolute;right:12px;bottom:12px;z-index:3;display:flex;gap:10px;font-size:11.5px;font-weight:600;color:#fff;background:rgba(14,17,12,.6);padding:6px 10px;border-radius:999px}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
 
@@ -281,7 +284,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       <button class="ibtn" id="flip-btn" aria-label="Switch camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><polyline points="14 9 14.5 11 12.5 11.5"/><polyline points="10 17 9.5 15 11.5 14.5"/></svg></button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite">&nbsp;</div>
-    <div class="file-prog" id="file-prog" hidden role="progressbar" aria-label="Reading the video"><i></i></div>
+    <div class="file-prog" id="file-prog" hidden role="progressbar" aria-label="Analysing the video" aria-valuemin="0" aria-valuemax="100"><b id="fp-t">Analysing the video</b><small>It steps through frame by frame, so it looks slowed down. Watch it at normal speed when it finishes.</small><div class="bar"><i></i></div></div>
     <aside class="vp" id="vp" hidden aria-label="Bar speed per rep">
       <div class="vp-k" id="vp-k">Bar speed</div>
       <div class="vp-src" id="vp-src" hidden></div>
@@ -1626,11 +1629,19 @@ async function stepFile(generation) {
   if (generation === startGeneration && phase !== 'idle' && phase !== 'done') endSet();
 }
 /** Progress through a file being read (0–1), or null to hide it. */
+let fileT0 = 0;
 function fileProgress(p) {
   const el = $('file-prog');
   if (!el) return;
   el.hidden = p == null;
-  if (p != null) el.firstElementChild.style.width = `${Math.round(p * 100)}%`;
+  if (p == null) return;
+  if (p === 0) fileT0 = performance.now();
+  const pct = Math.round(p * 100), spent = (performance.now() - fileT0) / 1000;
+  // Time left from the pace so far, once there is enough of it to go on.
+  const left = p > 0.04 && spent > 2 ? Math.max(1, Math.round(spent * (1 - p) / p)) : null;
+  $('fp-t').textContent = `Analysing the video · ${pct}%` + (left == null ? '' : left >= 90 ? ` · about ${Math.round(left / 60)} min left` : ` · about ${left} s left`);
+  el.setAttribute('aria-valuenow', pct);
+  el.querySelector('.bar i').style.width = `${pct}%`;
 }
 /**
  * The pose (and hand) model made afresh, with its clock from zero. For each file, so nothing another clip or an
@@ -2273,7 +2284,7 @@ function endSet() {
   if (LAB) labFinish().catch((e) => { console.error('lab save failed:', e); setStatus(`Couldn’t save this recording to the lab: ${e.message}`, 'warn'); });
   if (EX.pullup) sfx('end');
   $('legend').hidden = true; // the verdict takes that corner
-  renderSummary(); show('done'); setStatus('Set complete', 'good');
+  renderSummary(); show('done'); setStatus(source === 'file' ? 'Done · tap Review set to watch it at normal speed' : 'Set complete', 'good');
   if (CALIB) calibReturn();
 }
 // Calibration: keep this set (even with no counted reps), its video and its full trace, then go back to the
