@@ -23,6 +23,7 @@
     "test:velocity": "node --test \"features/velocity/__tests__/*.test.js\"",
     "test:predict": "node --test \"features/predict/__tests__/*.test.js\"",
     "dev": "node scripts/dev-server.mjs",
+    "test:vbt-hub": "node scripts/test-vbt-hub.mjs",
     "dev:autostart": "node scripts/dev-autostart.mjs",
     "dev:autostart:off": "node scripts/dev-autostart.mjs remove",
     "test:security": "node --test --test-force-exit scripts/test-api-security.mjs scripts/test-sync-security.mjs scripts/test-set-sync.mjs",

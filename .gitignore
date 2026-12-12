@@ -31,3 +31,6 @@ scripts/predict/python/__pycache__/
 
 # Excel lock files
 ~$*
+
+# Gym videos uploaded through the VBT hub (personal, large): never committed
+VBT speeds/**/videos/

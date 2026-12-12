@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process';
 import { validateAreas, bodyMapModule, recoveryBlock, homeBlock, replaceBlock } from '../features/muscles/services/bodyMap.js';
 import { labVideoRoutes } from './validation/lab-videos.mjs';
 import { reportRoutes } from './reports/server.mjs';
+import { vbtHubRoutes } from './vbt-hub/server.mjs';
 
 const root = resolve('.'), videosDir = resolve(process.env.DEV_VIDEOS_DIR || 'test-videos'), posesDir = join(videosDir, '.poses');
 const PORT = +process.env.PORT || 8787;
@@ -50,7 +51,7 @@ const onHomeNetwork = (addr) => {
 // ---- Static app files (never the videos, sources of the server functions, or anything private) ----
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2', '.task': 'application/octet-stream', '.tflite': 'application/octet-stream', '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream', '.wasm': 'application/wasm' };
 const BLOCKED_FILES = new Set(['package.json', 'package-lock.json', 'vercel.json', 'tsconfig.json', 'tsconfig.health.json']);
-const BLOCKED_DIRS =new Set(['test-videos', 'validation-data', 'node_modules', 'api', 'scripts', 'docs', 'backups', 'native', 'ios', 'android', 'www']);
+const BLOCKED_DIRS =new Set(['test-videos', 'validation-data', 'node_modules', 'api', 'scripts', 'docs', 'backups', 'native', 'ios', 'android', 'www', 'VBT speeds']);
 
 async function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname).replace(/^\/+/, '') || 'index.html';
@@ -413,9 +414,13 @@ async function api(req, res, url) {
   return send(res, 404, { error: 'Unknown' });
 }
 
+// VBT hub (vbt-hub.html): its own password, home network only.
+const vbtHub = await vbtHubRoutes({ sheetsDir: resolve(process.env.VBT_SHEETS_DIR || 'VBT speeds'), videosDir, host: HOST, send, readJson, onHomeNetwork });
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
   try {
+    if (url.pathname.startsWith('/__vbt/')) return await vbtHub(req, res, url);
     if (url.pathname.startsWith('/__dev/')) {
       if (!/^\/__dev\/(ping|files|sheet|cover|video|report-frame|report-video|report-thumb|reports|report)$/.test(url.pathname)) console.log(`${new Date().toLocaleTimeString()} ${req.method} ${url.pathname}${url.searchParams.get('folder') ? ' ' + url.searchParams.get('folder') + '/' + (url.searchParams.get('name') || '') : ''}`);
       return await api(req, res, url);
@@ -431,7 +436,7 @@ server.requestTimeout = 0; // big uploads over Wi-Fi take minutes
 server.listen(PORT, '0.0.0.0', () => {
   const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
   const q = OPEN ? '' : `?devkey=${KEY}`;
-  const pages = [['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Calibrate', 'calibrate.html'], ['Video reports', 'reports.html'], ['360° validation', 'validation-360.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
+  const pages = [['VBT hub (upload videos, progress; password in VBT DASHBOARD.txt)', 'vbt-hub.html'], ['Validation Lab', 'validation-lab.html'], ['Speed accuracy (VBT dashboard)', 'vbt-dashboard.html'], ['Calibrate', 'calibrate.html'], ['Video reports', 'reports.html'], ['360° validation', 'validation-360.html'], ['Barbell camera', 'curl-lab.html'], ['Body sandbox', 'body-sandbox.html'], ['Velocity lab', 'velocity-lab.html'], ['App home', '']];
   const now = ips.map((ip) => `http://${ip}:${PORT}/${q}`);
   const text = [
     `Arete dev links. Bookmark these on the phone (same Wi-Fi as this computer). They don't change${OPEN ? ' and need no code' : ''}:`,
