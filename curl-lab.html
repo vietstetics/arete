@@ -1439,22 +1439,41 @@ function showLastStandard() {
 }
 
 // ── Tracker ──────────────────────────────────────────────
+// Every loading step has a time limit: a phone that stalls (a slow download, a GPU that never answers) gets a
+// message, or the CPU, instead of "Loading the tracker…" for ever.
+const within = (p, ms, why) => { let t; return Promise.race([p, new Promise((_, bad) => { t = setTimeout(() => bad(new Error(why)), ms); })]).finally(() => clearTimeout(t)); };
+const NO_NET = 'the tracker didn’t download — check the internet connection and try again';
+const modelBytes = new Map(); // url → bytes, fetched once per visit (a fresh model per video reuses them)
+async function modelBuffer(url) {
+  if (!modelBytes.has(url)) modelBytes.set(url, within(fetch(url).then((r) => { if (!r.ok) throw new Error(NO_NET); return r.arrayBuffer(); }), 90000, NO_NET).catch((e) => { modelBytes.delete(url); throw e; }));
+  return new Uint8Array(await modelBytes.get(url));
+}
+let gpuStalled = false; // the GPU didn't answer once: the CPU from then on, this visit
+async function createModel(Task, files, opts) {
+  if (!gpuStalled) {
+    const gpu = Task.createFromOptions(files, opts('GPU'));
+    try { return { model: await within(gpu, 15000, 'gpu stalled'), delegate: 'GPU' }; }
+    catch (err) { if (/stalled/.test(err.message)) { gpuStalled = true; gpu.then((m) => m.close?.()).catch(() => {}); } }
+  }
+  return { model: await within(Task.createFromOptions(files, opts('CPU')), 45000, 'the tracker didn’t start on this phone — close other apps and try again'), delegate: 'CPU' };
+}
+let visionLib = null;
 async function loadTracker() {
   if (landmarker) return landmarker;
   setStatus('Loading the tracker…');
-  const { PoseLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
-  const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
-  const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
-  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); modelDelegate = 'GPU'; }
-  catch { landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); modelDelegate = 'CPU'; }
+  if (!visionLib) visionLib = within((async () => { const lib = await import(`${MP}/vision_bundle.mjs`); return { lib, files: await lib.FilesetResolver.forVisionTasks(`${MP}/wasm`) }; })(), 60000, NO_NET).catch((e) => { visionLib = null; throw e; });
+  const { lib: { PoseLandmarker }, files } = await visionLib;
+  const poseBytes = await modelBuffer(MODEL);
+  const opts = (delegate) => ({ baseOptions: { modelAssetBuffer: poseBytes, delegate }, runningMode: 'VIDEO', numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+  ({ model: landmarker, delegate: modelDelegate } = await createModel(PoseLandmarker, files, opts));
   // Pushes and pulls filmed from in front are read from the hands' size: the hand model too (only for
   // those lifts, and only until the camera angle says it isn't needed). Never blocks the set if it fails.
   if (EX.lift && (LIFTS[EX.lift].depth || LIFTS[EX.lift].handPath) && !handLandmarker) {
     try {
-      const { HandLandmarker } = await import(`${MP}/vision_bundle.mjs`);
-      const hopts = (delegate) => ({ baseOptions: { modelAssetPath: HAND_MODEL, delegate }, runningMode: 'VIDEO', numHands: 2 });
-      try { handLandmarker = await HandLandmarker.createFromOptions(files, hopts('GPU')); }
-      catch { handLandmarker = await HandLandmarker.createFromOptions(files, hopts('CPU')); }
+      const { lib: { HandLandmarker } } = await visionLib;
+      const handBytes = await modelBuffer(HAND_MODEL);
+      const hopts = (delegate) => ({ baseOptions: { modelAssetBuffer: handBytes, delegate }, runningMode: 'VIDEO', numHands: 2 });
+      handLandmarker = (await createModel(HandLandmarker, files, hopts)).model;
     } catch (err) { console.warn('hand model unavailable:', err); handLandmarker = null; }
   }
   // A model's first frame takes far longer than the rest (it sets itself up on the GPU): done now, on a blank
@@ -1544,16 +1563,33 @@ async function startFile(file) {
     video.pause(); video.srcObject = null; video.onended = null; video.muted = true; video.playsInline = true; video.preload = 'auto';
     video.src = sourceURL; video.classList.remove('mirror');
     lensUsed = '1x'; showLens();
-    await new Promise((ok, bad) => {
-      if (video.readyState >= 2) return ok();
-      video.onloadeddata = () => { video.onloadeddata = null; video.onerror = null; ok(); };
-      video.onerror = () => { video.onloadeddata = null; video.onerror = null; bad(new Error('this video can’t be read here')); };
-    });
+    setStatus('Opening the video…');
+    await openVideo();
     if (generation !== startGeneration) return;
     begin({ stepped: true });
     stepFile(generation).catch((e) => { console.error('file analysis stopped:', e); if (generation === startGeneration) { setStatus('Couldn’t read the rest of this video: ' + (e.message || e), 'warn'); endSet(); } });
   } catch (e) { setStatus('Couldn’t analyse this video: ' + (e.message || e), 'warn'); }
   finally { starting = false; }
+}
+/**
+ * Wait until the chosen video's first frame is ready. iPhone Safari loads nothing until a video is played
+ * (it ignores preload), so it is played muted for a moment and paused; a video that never opens gives up after 20 s.
+ */
+function openVideo() {
+  return new Promise((ok, bad) => {
+    let done = false;
+    const finish = async (err) => {
+      if (done) return; done = true;
+      clearTimeout(slow); video.removeEventListener('loadeddata', ready); video.removeEventListener('error', broken);
+      await playing.catch(() => {}); video.pause();
+      err ? bad(err) : ok();
+    };
+    const ready = () => finish(), broken = () => finish(new Error('this video can’t be read here'));
+    const slow = setTimeout(() => finish(new Error('the video didn’t open on this phone — try again, or pick it from Files')), 20000);
+    video.addEventListener('loadeddata', ready); video.addEventListener('error', broken);
+    const playing = Promise.resolve(video.play());
+    if (video.readyState >= 2) finish();
+  });
 }
 /** Seek the paused video to t (s) and wait until that frame is ready to be read. */
 function seekFrame(t) {
