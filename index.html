@@ -142,9 +142,9 @@ textarea{font-family:inherit;resize:none}
 /* Today's training: the plan's call for today in Arete's display face, and the week it sits in. */
 .tw{background:#fff;border-radius:var(--r);box-shadow:var(--sh0);padding:20px 22px 18px;margin-bottom:12px}
 .tw:empty{display:none}
-.tw-k{font-size:12px;font-weight:700;color:var(--gr)}
+.tw-k{font-size:12px;font-weight:700;color:var(--t2)}
 .tw-h{font:800 46px/.95 'Barlow Condensed',Impact,'Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:-.005em;margin:6px 0 8px;color:var(--t1);overflow-wrap:anywhere}
-.tw-h em{font-style:normal;color:var(--gr)}
+.tw-h em{font-style:normal;color:inherit}
 .tw-p{font-size:14px;color:var(--t2);line-height:1.5}
 .tw-p b{color:var(--t1);font-weight:600}
 .tw-x{font-size:14px;color:var(--t1);line-height:1.5;margin-bottom:4px}
@@ -154,6 +154,9 @@ textarea{font-family:inherit;resize:none}
 .tw-go:active{transform:scale(.99)}
 .tw-a{display:inline-block;margin-top:12px;font-size:13.5px;font-weight:600;color:var(--t1);text-decoration:underline;text-underline-offset:3px}
 .tw-wk{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:18px;padding-top:14px;border-top:1px solid var(--bd)}
+.tw-wh{display:flex;justify-content:space-between;align-items:baseline;margin-top:18px;padding-top:14px;border-top:1px solid var(--bd);font-size:13px;color:var(--t2)}
+.tw-wh b{color:var(--t1);font-weight:600;font-variant-numeric:tabular-nums}
+.tw-wh+.tw-wk{margin-top:10px;padding-top:0;border-top:0}
 .tw-d{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--t3)}
 .tw-d i{width:100%;max-width:30px;height:6px;border-radius:3px;background:rgba(17,17,20,.07)}
 .tw-d.on i{background:rgba(29,164,98,.28)}
@@ -1563,14 +1566,17 @@ window.addEventListener('DOMContentLoaded', () => {
   function day(key){ return new Date(key+'T12:00:00').toLocaleDateString(undefined,{weekday:'long'}); }
   function title(t){ return '<h2 class="tw-h">'+esc(t)+'<em>.</em></h2>'; }
   function week(T,store,tk){
-    var ws=T.weekStart(tk), wk=T.loadWorkouts(), out='';
+    var ws=T.weekStart(tk), wk=T.loadWorkouts(), out='', plan=0, did=0;
     for(var i=0;i<7;i++){
       var k=T.addDays(ws,i), on=!!T.scheduledOn(store,k), done=k<=tk&&T.slotDone(wk,k);
+      if(on) plan++; if(on&&done) did++;
       var lbl=new Date(k+'T12:00:00').toLocaleDateString(undefined,{weekday:'narrow'});
       var says=day(k)+(done?': trained':on?': training day':': rest');
       out+='<span class="tw-d'+(on?' on':'')+(done?' done':'')+(k===tk?' now':'')+'" title="'+esc(says)+'"><i></i>'+esc(lbl)+'</span>';
     }
-    return '<div class="tw-wk" role="img" aria-label="This week: training days and rest days">'+out+'</div>';
+    // A count above the strip: an unfinished week is easier to want to finish when you can see it.
+    var head=plan?'<div class="tw-wh"><span>This week</span><b>'+(did>=plan?'All '+plan+' sessions done':did+' of '+plan+' sessions')+'</b></div>':'';
+    return head+'<div class="tw-wk" role="img" aria-label="This week: '+did+' of '+plan+' training sessions done">'+out+'</div>';
   }
   function render(){
     var T=window.Training, active=rj('jarvis_active_workout'), today=new Date().toLocaleDateString(undefined,{weekday:'long'});

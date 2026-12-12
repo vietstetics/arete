@@ -28,7 +28,7 @@ body { background: #F2F2F7 !important; }
 .td-cta:hover, .po-cta:hover, .tr-cta:hover { background: #186A2D !important; }
 .tr-cta { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; border-radius: 15px; font-size: 15.5px; font-weight: 700; }
 .tr-cta.sm { width: auto; min-height: 42px; padding: 0 18px; font-size: 14px; flex-shrink: 0; }
-.td-eye, .po-eye { color: var(--ac2); }
+.td-eye, .po-eye { color: var(--t2); }
 
 /* ── Today ───────────────────────────────────────────────────────────── */
 .td { max-width: 640px; }
@@ -36,7 +36,7 @@ body { background: #F2F2F7 !important; }
 .td-h { font-size: 26px; }
 /* Arete's display face (as on the sign-in screen): Today's headings and numbers. */
 .td-big { font: 800 52px/.92 'Barlow Condensed', Impact, 'Arial Narrow', sans-serif; text-transform: uppercase; letter-spacing: -.01em; margin: 6px 0 12px; color: var(--t1); }
-.td-big em { font-style: normal; color: var(--ac2); }
+.td-big em { font-style: normal; color: inherit; }
 .tr-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 12px; }
 .tr-stats div { display: flex; flex-direction: column; }
 .tr-stats b { font-size: 22px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }

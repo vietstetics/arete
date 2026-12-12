@@ -276,9 +276,12 @@ function renderAll(){ renderHero(); renderQuests(); renderSkills(); }
 function tap(id){
   const res=H.toggle(id);
   renderAll();
-  if(!res) return;
-  if(res.done && res.leveledUp) toast(`${res.leveledUp.name} reached ${res.leveledUp.level} — ${res.leveledUp.days} days in`);
-  else if(res.done && H.perfectToday()) toast(`Perfect day — +${H.PERFECT_XP} XP`);
+  if(!res || !res.done) return;
+  // Ticking a habit off gets a check that draws itself; level-ups and perfect days say so.
+  const say = (m) => (window.Feel && window.Feel.tick ? window.Feel.tick(m) : toast(m));
+  if(res.leveledUp) say(`${res.leveledUp.name} reached ${res.leveledUp.level} — ${res.leveledUp.days} days in`);
+  else if(H.perfectToday()) say(`Perfect day — +${H.PERFECT_XP} XP`);
+  else say('Done for today');
 }
 
 function delSkill(id,ev){

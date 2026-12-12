@@ -171,11 +171,111 @@ html.spring :is(${PRESS}):active { transform: none !important; }
 .feel-roll { display: inline-block; white-space: pre; }
 .feel-roll-c { display: inline-grid; overflow: hidden; vertical-align: top; height: 100%; }
 .feel-roll-c > span { grid-area: 1 / 1; text-align: center; }
+.feel-done { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: end center; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); background: rgba(17,17,20,.42); }
+@media (min-width: 600px) { .feel-done { place-items: center; } }
+.feel-done-card { width: 100%; max-width: 400px; background: #fff; color: #1C1C1E; border-radius: 28px; padding: 28px 24px 20px; text-align: center; box-shadow: 0 24px 60px rgba(17,17,20,.22); }
+.feel-done-ic { width: 72px; height: 72px; margin: 0 auto 16px; }
+.feel-done svg { width: 100%; height: 100%; display: block; }
+.feel-done-c { fill: rgba(52,199,89,.12); stroke: #1E7F36; stroke-width: 3; }
+.feel-done-k { fill: none; stroke: #1E7F36; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.feel-done h2 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+.feel-done p { font-size: 15px; line-height: 1.45; color: #6E6E73; margin: 8px 0 0; }
+.feel-done-s { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 20px; }
+.feel-done-s div { background: #F2F2F7; border-radius: 16px; padding: 12px 6px; display: grid; gap: 2px; }
+.feel-done-s b { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.feel-done-s span { font-size: 12px; color: #6E6E73; }
+.feel-done-p { margin-top: 16px; text-align: left; }
+.feel-done-pl { display: flex; justify-content: space-between; font-size: 13px; color: #6E6E73; margin-bottom: 8px; }
+.feel-done-pl b { color: #1C1C1E; font-weight: 600; font-variant-numeric: tabular-nums; }
+.feel-done-bar { height: 8px; border-radius: 4px; background: rgba(17,17,20,.07); overflow: hidden; }
+.feel-done-bar i { display: block; height: 100%; border-radius: 4px; background: #1C1C1E; }
+.feel-done-b { display: block; width: 100%; min-height: 52px; margin-top: 20px; border: 0; border-radius: 15px; background: #1E7F36; color: #fff; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.feel-done-b:focus-visible { outline: 3px solid rgba(30,127,54,.35); outline-offset: 2px; }
+.feel-tick { position: fixed; left: 50%; bottom: calc(104px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9000; display: flex; align-items: center; gap: 10px; padding: 10px 16px 10px 10px; border-radius: 999px; background: #1C1C1E; color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 10px 30px rgba(17,17,20,.25); white-space: nowrap; max-width: calc(100vw - 32px); }
+.feel-tick-ic { width: 26px; height: 26px; flex-shrink: 0; }
+.feel-tick svg { width: 100%; height: 100%; display: block; }
+.feel-tick .feel-done-c { fill: #34C759; stroke: #34C759; stroke-width: 3; }
+.feel-tick .feel-done-k { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 `;
   function addStyle() { const s = document.createElement('style'); s.id = 'feel-css'; s.textContent = css; document.head.appendChild(s); }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { addStyle(); start(); });
   else { addStyle(); start(); }
 
-  window.Feel = { spring, roll, SPRINGS };
+  // ── Finishing ─────────────────────────────────────────────────────────────
+  // The end of a main task gets a moment of its own: a green check that draws
+  // itself, the card springing in, the figures rolling up and the week's
+  // progress bar filling. With reduced motion it all simply appears.
+  const CHECK = '<svg viewBox="0 0 52 52" aria-hidden="true"><circle class="feel-done-c" cx="26" cy="26" r="24"/><path class="feel-done-k" d="M15 27l7 7 15-16"/></svg>';
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (_) {} }
+  function draw(path, delay, ms) {
+    const len = path.getTotalLength ? path.getTotalLength() : 60;
+    path.style.strokeDasharray = len; path.style.strokeDashoffset = len;
+    path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: ms, delay, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' });
+  }
+  function pop(el, delay) {
+    const s = spring(0.6, 1, { stiffness: 340, damping: 14 });
+    el.animate(s.values.map((v) => ({ transform: 'scale(' + v + ')' })), { duration: s.duration, delay, fill: 'backwards' });
+  }
+  /** Full card for finishing a workout. Resolves when it's closed. */
+  function done({ title, line, stats = [], progress, button = 'Done' } = {}) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'feel-done'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'feel-done-t');
+      const pct = progress && progress.total ? Math.min(100, Math.round((100 * progress.done) / progress.total)) : 0;
+      wrap.innerHTML = '<div class="feel-done-card"><div class="feel-done-ic">' + CHECK + '</div>'
+        + '<h2 id="feel-done-t">' + esc(title) + '</h2>' + (line ? '<p>' + esc(line) + '</p>' : '')
+        + (stats.length ? '<div class="feel-done-s">' + stats.map(([v, l]) => '<div><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('') + '</div>' : '')
+        + (progress && progress.total ? '<div class="feel-done-p"><div class="feel-done-pl"><span>' + esc(progress.label || 'This week') + '</span><b>' + esc(progress.done) + ' of ' + esc(progress.total) + '</b></div><div class="feel-done-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + esc(progress.total) + '" aria-valuenow="' + esc(progress.done) + '"><i style="width:' + pct + '%"></i></div></div>' : '')
+        + '<button type="button" class="feel-done-b">' + esc(button) + '</button></div>';
+      document.body.appendChild(wrap);
+      const card = wrap.firstChild, btn = wrap.querySelector('.feel-done-b');
+      const close = () => {
+        document.removeEventListener('keydown', key);
+        const end = () => { wrap.remove(); resolve(); };
+        if (reduce.matches || !can) return end();
+        wrap.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' }).onfinish = end;
+      };
+      const key = (e) => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); } };
+      btn.addEventListener('click', close);
+      document.addEventListener('keydown', key);
+      // Keyboard and mouse users land on Done; on touch screens a focus ring would only look like a bug.
+      if (!(window.matchMedia && matchMedia('(pointer: coarse)').matches)) setTimeout(() => btn.focus({ preventScroll: true }), 30);
+      buzz([14, 60, 22]);
+      if (reduce.matches || !can) return;
+      wrap.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'backwards' });
+      const s = spring(40, 0, { stiffness: 300, damping: 22 });
+      card.animate(s.values.map((v) => ({ transform: 'translateY(' + v + 'px)' })), { duration: s.duration });
+      pop(wrap.querySelector('.feel-done-ic'), 120);
+      draw(wrap.querySelector('.feel-done-c'), 120, 420);
+      draw(wrap.querySelector('.feel-done-k'), 420, 320);
+      wrap.querySelectorAll('.feel-done-s > div').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 520 + i * 70, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+      const bar = wrap.querySelector('.feel-done-bar i');
+      if (bar) bar.animate([{ width: '0%' }, { width: pct + '%' }], { duration: 700, delay: 700, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    });
+  }
+  /** Small confirmation for quick tasks (food added, habit ticked): a check that draws itself. */
+  function tick(msg) {
+    document.querySelectorAll('.feel-tick').forEach((n) => n.remove());
+    const el = document.createElement('div');
+    el.className = 'feel-tick'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span class="feel-tick-ic">' + CHECK + '</span><span>' + esc(msg) + '</span>';
+    document.body.appendChild(el);
+    buzz(12);
+    if (!reduce.matches && can) {
+      const s = spring(24, 0, { stiffness: 420, damping: 20 });
+      el.animate(s.values.map((v) => ({ transform: 'translate(-50%,' + v + 'px)' })), { duration: s.duration });
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+      pop(el.querySelector('.feel-tick-ic'), 60);
+      draw(el.querySelector('.feel-done-c'), 60, 300);
+      draw(el.querySelector('.feel-done-k'), 260, 240);
+    }
+    setTimeout(() => {
+      if (reduce.matches || !can) return el.remove();
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).onfinish = () => el.remove();
+    }, 1900);
+  }
+
+  window.Feel = { spring, roll, SPRINGS, done, tick };
 })();

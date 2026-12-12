@@ -458,7 +458,6 @@ input,select,textarea{font-family:inherit}
       <div class="pl-acts">
         <button class="btn btn-s btn-sm" onclick="createProgram()">＋ New program</button>
         <button class="btn btn-s btn-sm" onclick="openVid()">Import from video</button>
-        <a href="exercises.html" class="btn btn-s btn-sm">Exercise database</a>
       </div>
     <div class="cols">
       <div class="card" style="overflow:hidden">
@@ -1791,15 +1790,24 @@ function finishWorkout(){
   F.storageAdapter.saveWorkout(active);
   const t=targetMuscles(active);
   const wasPlanned=!!active.scheduledFor;
+  // The finish card's figures: sets done, total kg lifted, time.
+  const doneSets=active.exercises.flatMap(e=>e.sets.filter(s=>s.type==='working' && s.completed));
+  const kg=Math.round(doneSets.reduce((a,s)=>a+(+s.weight||0)*(+s.reps||0),0));
+  const mins=Math.max(1,Math.round((active.completedAt-active.startedAt)/60000));
+  const name=active.name||'Workout';
   active=null; localStorage.removeItem(K_ACTIVE); syncLock();
-  let msg=`Logged! ${t.pri.size} muscle groups now recovering`;
+  let msg=`Logged · ${t.pri.size} muscle group${t.pri.size===1?'':'s'} now recovering`, progress=null;
   const T=window.Training;
   if(wasPlanned && T){
     const wk=T.weekSummary(T.loadStore(), T.loadWorkouts(), T.localKey(), T.localKey());
-    if(wk.expected) msg=`Logged · ${wk.done} of ${wk.expected} sessions this week`;
+    if(wk.expected){ msg=`Logged · ${wk.done} of ${wk.expected} sessions this week`; progress={ done:wk.done, total:wk.expected, label:'Sessions this week' }; }
   }
-  toast(msg);
   setTab('log');
+  if(!window.Feel || !window.Feel.done){ toast(msg); return; }
+  window.Feel.done({ title:`${name} done`,
+    line:`${t.pri.size} muscle group${t.pri.size===1?'':'s'} now recovering`,
+    stats:[[doneSets.length, doneSets.length===1?'set':'sets'], ...(kg?[[kg.toLocaleString(), 'kg lifted']]:[]), [mins, 'min']],
+    progress });
 }
 
 // ── routines (saved workouts you can start with one tap) ──
@@ -3086,7 +3094,7 @@ function renderDetail(id){
         <div class="dayc-meta">${wo ? `${wo.exercises.length} exercise${wo.exercises.length===1?'':'s'} · ${sets} sets` : 'Name it and add exercises'}</div>
       </div>
       <div class="dayc-acts">
-        ${wo && !editing ? `<button class="btn btn-gr btn-xs" onclick="startProgramWorkout('${id}',${di})">Start</button>` : ''}
+        ${wo && !editing ? `<button class="btn ${isToday?'btn-gr':'btn-s'} btn-xs" onclick="startProgramWorkout('${id}',${di})">Start</button>` : ''}
         <button class="btn ${editing?'btn-vi':'btn-s'} btn-xs" onclick="toggleEdit('${id}',${di})">${editing ? 'Done' : 'Edit'}</button>
       </div></div>`;
 

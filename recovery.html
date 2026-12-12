@@ -79,10 +79,9 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
 .summary-bar{display:flex;align-items:center;gap:6px;margin-bottom:22px;flex-wrap:wrap}
 .sb-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:20px;font-size:12px;font-weight:600;border:1px solid transparent}
 .sb-chip-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
-.chip-ready{background:rgba(29,164,98,.10);color:#1DA462;border-color:rgba(29,164,98,.18)}
-.chip-partial{background:rgba(176,125,40,.10);color:var(--ye);border-color:rgba(176,125,40,.20)}
-.chip-fatigued{background:rgba(192,64,58,.08);color:var(--re);border-color:rgba(192,64,58,.18)}
-.chip-nodata{background:var(--s2);color:var(--t3);border-color:var(--bd)}
+/* Neutral chips: the dot carries the status colour, so the page's only green fill stays the map. */
+.chip-ready,.chip-partial,.chip-fatigued{background:#fff;color:var(--t1);border-color:var(--bd)}
+.chip-nodata{background:#fff;color:var(--t2);border-color:var(--bd)}
 .suggestion{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:20px;background:var(--vid);color:var(--vi);font-size:12px;font-weight:600;border:1px solid rgba(60,60,67,.20);margin-left:auto}
 
 /* ── BODY MAP SECTION ────────────────────────────────────────── */

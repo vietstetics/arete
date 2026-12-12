@@ -51,14 +51,14 @@ select,input[type=number],input[type=text]{width:100%;height:44px;border-radius:
 .guide ol{list-style:none;display:grid;gap:10px}
 .guide li{display:grid;grid-template-columns:22px 1fr;gap:10px;font-size:12.5px;line-height:1.45;color:var(--ink2)}
 .guide li b{display:block;color:var(--ink);font-size:13.5px}
-.mk{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800;background:var(--lime-ink)}
+.mk{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800;background:var(--ink)}
 .mk.on{background:var(--ink)}
 .acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .btn{flex:1;min-height:50px;border-radius:15px;font-size:15px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;position:relative;min-width:120px}
-.btn.p{background:var(--ink);color:#F1F7E9}.btn.s{background:var(--wash);color:var(--ink)}
+.btn.p{background:var(--gr,#1E7F36);color:#fff}.btn.s{background:var(--wash);color:var(--ink)}
 .btn:disabled{opacity:.4}
 label.btn input{position:absolute;width:1px;height:1px;opacity:0}
-.link{display:block;min-height:44px;margin-top:2px;font-size:13.5px;font-weight:700;color:var(--lime-ink);text-align:left}
+.link{display:block;min-height:44px;margin-top:2px;font-size:13.5px;font-weight:700;color:var(--ink);text-align:left;text-decoration:underline;text-underline-offset:3px}
 .read{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
 .big{display:flex;align-items:baseline;gap:8px}
 .big b{font-size:56px;font-weight:800;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
@@ -71,7 +71,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
 .warn{margin-top:8px;font-size:12.5px;font-weight:600;color:var(--amber-ink)}
 .msg{font-size:13px;line-height:1.5;margin-top:10px;color:var(--ink2);font-weight:600}
 .msg:empty{display:none}.msg.err{color:var(--red)}.msg.ok{color:var(--lime-ink)}
-.estimate{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:rgba(88,219,61,.2);color:#B9F5AA;padding:3px 7px;border-radius:999px}
+.estimate{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:rgba(255,255,255,.14);color:rgba(255,255,255,.82);padding:3px 7px;border-radius:999px}
 </style>
 </head>
 <body>

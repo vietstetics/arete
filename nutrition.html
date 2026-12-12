@@ -110,7 +110,7 @@ input,select,textarea{font-family:inherit}
 .ring-fg{fill:none;stroke:var(--gr);stroke-width:13;stroke-linecap:round;transition:stroke-dashoffset .6s cubic-bezier(.34,1.2,.4,1),stroke .3s;filter:drop-shadow(0 3px 8px rgba(29,164,98,.28))}
 .ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .ring-num{font-size:36px;font-weight:800;letter-spacing:-.03em;line-height:1}
-.ring-lbl{font-size:11px;font-weight:700;color:var(--gr);margin-top:4px}
+.ring-lbl{font-size:11px;font-weight:700;color:var(--t2);margin-top:4px}
 .ring-sub{font-size:11.5px;color:var(--t2);margin-top:3px;font-weight:500}
 .macros{display:flex;flex-direction:column;gap:15px;min-width:0}
 .cal-line{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
@@ -383,9 +383,10 @@ input,select,textarea{font-family:inherit}
         <div class="day-label" id="day-label" onclick="goToday()">Today<small id="day-date"></small></div>
         <button onclick="changeDay(1)" id="next-day-btn" title="Next day" aria-label="Next day"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
       </div>
-      <button class="btn btn-p btn-sm" onclick="openScanner()">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="7" y2="12"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
-        Scan
+      <!-- One main action: Add food (the sheet it opens also scans barcodes and photos). -->
+      <button class="btn btn-p btn-sm" onclick="openFood(defaultMealForNow())">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Add food
       </button>
       <button class="btn btn-s btn-sm" onclick="openGoals()">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M1 12h4M19 12h4M4.2 19.8l2.8-2.8M17 7l2.8-2.8"/></svg>
@@ -414,7 +415,7 @@ input,select,textarea{font-family:inherit}
         <span class="cal-rem" id="cal-rem">2,650 left</span>
       </div>
       <div class="macro-row">
-        <div class="macro-hd"><span class="macro-l">Protein</span><span class="macro-v" id="p-txt" style="color:var(--gr)">0 / 180g</span></div>
+        <div class="macro-hd"><span class="macro-l">Protein</span><span class="macro-v" id="p-txt">0 / 180g</span></div>
         <div class="macro-bar"><div class="macro-fill" id="p-bar" style="background:var(--lime,var(--gr));width:0%"></div></div>
       </div>
       <div class="macro-row">
@@ -2300,8 +2301,10 @@ function confirmFood(){
     entries.push(entry);
   }
   setLog(curDate, entries);
+  const wasEdit = !!editingId;
   closeFood();
   render();
+  if (window.Feel && window.Feel.tick) window.Feel.tick(wasEdit ? 'Entry updated' : 'Added to ' + ((MEALS.find(m => m.id === pendingMeal) || {}).name || 'your diary'));
 }
 
 // ── Edit an existing logged entry ──

@@ -153,6 +153,8 @@ Arete is a personal fitness app built around training plans, workout logging, ca
 
 - Follow the actual page and shared theme. `css/theme.css` overrides older page tokens with the light Apple-style palette, near-white grouped canvas, white rounded cards, dark ink, and green accents. `css/touch.css`, `js/mobilenav.js`, and page media queries govern mobile interaction and navigation. `css/motion.css`, `js/motion.js`, `js/feel.js`, and `js/splash.js` handle motion, touch feedback, and launch.
 - Preserve the app's existing responsive layout, typography, readable values, reduced-motion behavior, and clear empty/unavailable states. [Redesign PRD](redesign-prd.md) records design direction and includes historical screens and placeholders.
+- Accent green (12 December 2026 UX pass, seven laws): a screen's main button is its only green control. Eyebrow labels, display-heading full stops, row "Start" hints, step numbers, tags and links are ink or grey. Green stays only where it means done or ready in data (rings, progress fills, heatmaps, recovery dots and legend). Programs shows a green Start only on today's day; Nutrition's main button is Add food (Scan is inside its sheet); Progress's Share is secondary; the camera pages' Start camera is green.
+- Finish moments live in `js/feel.js`: `Feel.done({title, line, stats, progress})` is the workout-finish card (drawn check, spring, figures, week progress bar, Done); `Feel.tick(msg)` is the small check pill for food added and habits ticked. Both vibrate lightly and fall back to static with reduced motion. Home's week strip shows "N of M sessions".
 
 ## Local work at the 23 November 2026 snapshot
 
