@@ -1449,7 +1449,7 @@ function statFold(key,summary,body){
 }
 function veloLine(r){
   const n=r.counted, bits=[`${n} rep${n===1?'':'s'}`];
-  if(r.units==='m/s'&&Number.isFinite(r.best)) bits.push(`best ${r.best.toFixed(2)} m/s`);
+  if(r.units==='m/s'&&Number.isFinite(r.best)) bits.push(`best ≈${r.best.toFixed(2)} m/s`);
   if(Number.isFinite(r.lossPct)) bits.push(`${Math.round(r.lossPct)}% loss`);
   if(r.lens==='0.5x') bits.push('0.5× lens');
   return bits.join(' · ');
@@ -1466,7 +1466,7 @@ function fatigueHtml(ex){
   return statFold('f-'+ex.id,`<b>Speed set to set</b>${esc(short)}`,`<div class="velocity-summary fat"><span class="velocity-detail">camera estimate</span>
     <div class="velocity-bars" role="img" aria-label="First-rep speed by set">${f.sets.map(x=>{ const ok=x.units==='m/s'&&Number.isFinite(x.first);
       return `<div class="velocity-slot"><span>${ok?x.first.toFixed(2):'—'}</span><div class="velocity-track"><i class="velocity-bar${ok?'':' empty'}" style="${ok?'height:'+Math.max(1,x.first/top*100).toFixed(1)+'%':''}"></i></div><span>Set ${x.n}</span><span class="fat-loss">${Number.isFinite(x.lossPct)?'−'+Math.round(x.lossPct)+'%':'–'}</span></div>`; }).join('')}</div>
-    <div class="velocity-detail">${line}. Bars: fastest of the first reps (m/s). Under each: that set's speed loss.</div></div>`);
+    <div class="velocity-detail">${line}. Bars: fastest of the first reps (m/s, camera estimate). Under each: that set's speed loss.</div></div>`);
 }
 function velocityHistoryHtml(name,srcWorkouts){
   const key=normExName(name), list=[];
@@ -2822,10 +2822,10 @@ function renderAnalytics(){
       if(r.change){
         const pct=Math.round(r.change.pct), up=pct>0;
         body+=`<div class="an-big sm" style="margin-top:14px"><b class="${pct===0?'':up?'up':'down'}">${pct===0?'Same':(up?'+':'−')+Math.abs(pct)+'%'}</b><span>${pct===0?'speed':up?'faster':'slower'} at ${esc(kg)} kg since ${esc(F.fmtDate(r.change.since))}</span></div>
-          <div class="an-note" style="margin-top:0">${r.change.from.toFixed(2)} → ${r.change.to.toFixed(2)} m/s. ${up?'The same weight moves faster: it has got easier for you.':pct<0?'The same weight moves slower than it did. One slow day can be fatigue; watch the trend.':'No change yet.'}</div>`;
+          <div class="an-note" style="margin-top:0">≈${r.change.from.toFixed(2)} → ${r.change.to.toFixed(2)} m/s (camera estimate). ${up?'The same weight moves faster: it has got easier for you.':pct<0?'The same weight moves slower than it did. One slow day can be fatigue; watch the trend.':'No change yet.'}</div>`;
       }
       if(r.points.length) body+=`${speedChart(r.points,130)}
-        ${r.points.slice().reverse().map(p=>`<button class="an-sess${_an.rec===p.recordId?' on':''}" onclick="anGo('rec','${jsName(p.recordId)}')"><span>${esc(F.fmtDate(p.at))}</span><span>${p.speed.toFixed(2)} m/s</span></button>${_an.rec===p.recordId?renderVelocityResult(p.record):''}`).join('')}
+        ${r.points.slice().reverse().map(p=>`<button class="an-sess${_an.rec===p.recordId?' on':''}" onclick="anGo('rec','${jsName(p.recordId)}')"><span>${esc(F.fmtDate(p.at))}</span><span>≈${p.speed.toFixed(2)} m/s</span></button>${_an.rec===p.recordId?renderVelocityResult(p.record):''}`).join('')}
         <div class="an-note">Each point is that day's first set at ${esc(kg)} kg: the fastest of its first three reps. Camera estimate.</div>`;
       if(r.reason) body+=`<div class="an-note">${!r.points.length&&!r.relative.length?`No camera-tracked sets at ${esc(kg)} kg yet. Film a set at this weight and its speed shows here.`:esc(r.reason)}</div>`;
       if(r.relative.length) body+=`<div class="an-k" style="margin-top:14px">Tracked without your height</div>${r.relative.slice().reverse().map(x=>`<div class="an-sess"><span>${esc(F.fmtDate(x.at))}</span><span>${Number.isFinite(x.record.lossPct)?Math.round(x.record.lossPct)+'% speed loss':x.record.counted+' reps'}</span></div>`).join('')}`;
@@ -2869,7 +2869,7 @@ function speedChart(points, H=170){
   const fmtD=(t)=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Bar speed in metres per second at this weight, by date">
     ${grid}<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#1E7F36" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-    ${pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="#1E7F36" stroke="#fff" stroke-width="2"><title>${fmtD(points[i].at)}: ${points[i].speed.toFixed(2)} m/s</title></circle>`).join('')}
+    ${pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="#1E7F36" stroke="#fff" stroke-width="2"><title>${fmtD(points[i].at)}: ≈${points[i].speed.toFixed(2)} m/s</title></circle>`).join('')}
     <text x="${P.l}" y="${H-6}" font-size="9" font-weight="600" fill="#AEAEB2">${fmtD(t0)}</text>
     <text x="${W-P.r}" y="${H-6}" text-anchor="end" font-size="9" font-weight="600" fill="#AEAEB2">${fmtD(t1)}</text>
   </svg>`;

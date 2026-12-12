@@ -1001,7 +1001,7 @@ function showSource() {
   const el = $('vp-src');
   if (!PLATE_ON || demo) { el.hidden = true; return; }
   el.hidden = false;
-  if (barSource === 'plate') { el.textContent = plateBroke ? 'Plate lost' : 'Plate · 3D'; el.className = 'vp-src ' + (plateBroke ? 'est' : 'plate'); }
+  if (barSource === 'plate') { el.textContent = plateBroke ? 'Plate lost' : 'Plate · 3D estimate'; el.className = 'vp-src ' + (plateBroke ? 'est' : 'plate'); }
   else if (phase === 'live' || phase === 'done') { el.textContent = 'Body · estimate (no plate seen)'; el.className = 'vp-src est'; }
   else { el.textContent = plateSess && plateSess.state !== 'searching' ? 'Plate found' : 'Looking for the plate…'; el.className = 'vp-src'; }
 }
@@ -1130,7 +1130,7 @@ function drawLive(t) {
   liveHist.push({ t, v });
   while (liveHist.length && t - liveHist[0].t > 5) liveHist.shift();
   $('vp-now').textContent = Number.isFinite(v) && metres ? Math.max(0, v).toFixed(2) : '–';
-  $('vp-now-u').textContent = metres ? 'm/s' : 'add height for m/s';
+  $('vp-now-u').textContent = metres ? 'm/s · estimate' : 'add height for m/s';
   const cv = $('vp-live'), dpr = window.devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
   if (!W || !H) return;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -1197,7 +1197,7 @@ function repSpeeds() {
   const k = mpu(), metres = Number.isFinite(k);
   return { metres, list: (counter ? counter.reps : []).map((r) => ({ r, mv: r.vel ? r.vel.mv * (metres ? k : 1) : NaN })) };
 }
-const fmtV = (v, metres) => (metres ? `${v.toFixed(2)} m/s` : '');
+const fmtV = (v, metres) => (metres ? `≈${v.toFixed(2)} m/s` : '');
 function renderPanel(verdict) {
   const { metres, list } = repSpeeds();
   const timed = list.filter((x) => Number.isFinite(x.mv) && x.r.result !== 'unclear');
@@ -1210,7 +1210,7 @@ function renderPanel(verdict) {
   else {
     const loss = (best - last.mv) / best;
     rollNumber($('vp-v'), metres ? last.mv : (last.mv / best) * 100, metres ? (v) => v.toFixed(2) : (v) => `${Math.round(v)}%`);
-    $('vp-u').textContent = metres ? 'm/s' : 'of best';
+    $('vp-u').textContent = metres ? 'm/s · estimate' : 'of best';
     $('vp-loss').textContent = timed.length < 2 ? 'Your baseline' : loss <= 0.005 ? 'Fastest yet' : `−${Math.round(loss * 100)}% vs best`;
     $('vp-loss').className = 'vp-loss ' + (timed.length < 2 ? '' : lossBand(loss));
   }
@@ -2730,7 +2730,7 @@ function renderRepList() {
 function speedOf(r) { const k = mpu(); return r.vel ? r.vel.mv * (Number.isFinite(k) ? k : 1) : NaN; }
 function speedText(r) {
   const k = mpu();
-  if (Number.isFinite(k)) return `${r.vel.estimate ? '≈' : ''}${(r.vel.mv * k).toFixed(2)} m/s`;
+  if (Number.isFinite(k)) return `≈${(r.vel.mv * k).toFixed(2)} m/s`;
   const all = (counter.reps || []).filter((x) => x.vel && x.result !== 'unclear').slice(0, 3).map((x) => x.vel.mv);
   return all.length ? `${Math.round((r.vel.mv / Math.max(...all)) * 100)}% speed` : '';
 }

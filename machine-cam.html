@@ -130,7 +130,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
     <section id="live" hidden>
       <div class="read">
         <div class="big"><b id="reps">0</b><span>reps</span></div>
-        <div class="side"><b id="last">—</b>Last rep (m/s)</div>
+        <div class="side"><b id="last">—</b>Last rep (m/s, estimate)</div>
       </div>
       <p class="hint" id="live-hint">Lift at max effort. Tap End set after your last rep.</p>
       <div class="acts"><button class="btn p" id="end" type="button">End set</button></div>
@@ -324,7 +324,7 @@ function endSet() {
   stopMedia(); setStatus('');
   const ok = result.reps.filter((r) => r.ok);
   $('rows').innerHTML = result.reps.length ? result.reps.map((r, i) => r.ok
-    ? `<li class="rep"><span>Rep ${i + 1}</span><span><b>${r.mcv.toFixed(2)}</b> m/s · ${(r.distance * 100).toFixed(1)} cm · ${r.T.toFixed(2)} s</span></li>`
+    ? `<li class="rep"><span>Rep ${i + 1}</span><span><b>≈${r.mcv.toFixed(2)}</b> m/s · ${(r.distance * 100).toFixed(1)} cm · ${r.T.toFixed(2)} s</span></li>`
     : `<li class="rep no"><span>Rep ${i + 1}</span><span>${esc(r.why || 'Unclear')}</span></li>`).join('') : '<li class="rep no"><span>No reps found: the tapped part didn’t move far enough, or was lost</span></li>';
   const code = videoCode();
   $('warns').innerHTML = result.flags.map((f) => `<p class="warn">${esc(FLAG_TEXT[f] || f)}</p>`).join('')
