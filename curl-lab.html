@@ -1607,12 +1607,19 @@ async function stepFile(generation) {
   if (!(dur > 0)) throw new Error('the video has no length');
   const n = Math.max(1, Math.floor((dur - step / 2) / step) + 1);
   fileProgress(0);
+  const tOf = (k) => Math.min(dur - 0.001, (k + 0.5) * step);
+  let next = seekFrame(tOf(0));
   for (let k = 0; k < n; k++) {
-    const t = Math.min(dur - 0.001, (k + 0.5) * step);
-    await seekFrame(t);
+    const t = tOf(k);
+    await next;
     if (generation !== startGeneration || phase === 'idle' || phase === 'done' || source !== 'file') { fileProgress(null); return; }
+    // The model reads a copy of this frame, so the next seek runs while it works. Plate tracking reads the
+    // video itself, so with the plate on the next seek waits until this frame is done.
+    const copy = frameCopy(), overlap = !(PLATE_ON && plateSess);
+    if (overlap && k + 1 < n) next = seekFrame(tOf(k + 1));
     // The frame's time is the time stepped to (frames stay 1/FILE_FPS s apart), never the clock's.
-    processFrame(Math.round(t * 1e6) / 1e3);
+    processFrame(Math.round(t * 1e6) / 1e3, copy);
+    if (!overlap && k + 1 < n) next = seekFrame(tOf(k + 1));
     if (k % 15 === 0) fileProgress((k + 1) / n);
   }
   fileProgress(null);
@@ -1662,18 +1669,28 @@ const RVFC = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallba
 // 0): its clock is the source's, shifted past the last time it was given. The set itself runs on the
 // source's own clock; a frame that doesn't move it on (a repeat) is skipped.
 let lastTs = -1, tsShift = 0, setLastMs = -Infinity, rvfcId = 0;
-function processFrame(tMs) {
+// A video's frame for the model, copied at full size so the next seek can start while the model reads it.
+// (Shrinking it was faster but moved rep speeds by up to 6%: kept full size until that is validated.)
+let frameCanvas = null;
+function frameCopy() {
+  const W = video.videoWidth, H = video.videoHeight;
+  frameCanvas ||= document.createElement('canvas');
+  if (frameCanvas.width !== W || frameCanvas.height !== H) { frameCanvas.width = W; frameCanvas.height = H; }
+  frameCanvas.getContext('2d').drawImage(video, 0, 0, W, H);
+  return frameCanvas;
+}
+function processFrame(tMs, src = video) {
   if (!(tMs > setLastMs)) { fstats.refuse(); return; }
   setLastMs = tMs;
   if (tMs + tsShift <= lastTs) tsShift = lastTs + 1 - tMs;
   lastTs = tMs + tsShift;
   let res;
   const inferT0 = performance.now();
-  try { res = landmarker.detectForVideo(video, lastTs); lastInferMs = performance.now() - inferT0; if (LAB) LAB.inferMs = lastInferMs; }
+  try { res = landmarker.detectForVideo(src, lastTs); lastInferMs = performance.now() - inferT0; if (LAB) LAB.inferMs = lastInferMs; }
   catch (e) { endSet(); setStatus('Tracking stopped. Your completed reps were kept. Try again with better light or another video.', 'warn'); return; }
   lastHands = null;
   if (handLandmarker && liftSess && liftSess.needsHands) {
-    try { lastHands = handLandmarker.detectForVideo(video, lastTs).landmarks || null; } catch { handLandmarker = null; }
+    try { lastHands = handLandmarker.detectForVideo(src, lastTs).landmarks || null; } catch { handLandmarker = null; }
   }
   // The plate never breaks the rep count: if its tracking throws, it stops for this set. Before counting
   // starts the body is used instead; once the set runs on the plate it stays on it (metres never mix with
