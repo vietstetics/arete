@@ -24,6 +24,7 @@ const opt = (k) => (args.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.len
 const [exDir, lift] = args.filter((a) => !a.startsWith('--'));
 if (!exDir || !lift) { console.log('usage: node scripts/vbt-hub-compare.mjs "<Muscle>/<Exercise>" <tracker> --height=<cm>'); process.exit(1); }
 const heightCm = +(opt('height') || NaN);
+if (!(heightCm >= 120 && heightCm <= 230)) throw new Error('Supply the recorded lifter height in cm with --height= (120–230).');
 const dir = resolve('VBT speeds', exDir), posesDir = resolve('test-videos/.poses/vbt-hub');
 const sheetFile = (await readdir(dir)).find((f) => f.endsWith(' - VBT speeds.xlsx'));
 const table = readSheet(await readFile(join(dir, sheetFile)), 'Reps');
@@ -47,9 +48,9 @@ export function readClip(data, liftKey, hCm) {
   const unit = s.tracker.unit, k = Number.isFinite(hCm) && Number.isFinite(unit) ? (unit * hCm) / 100 : NaN;
   return s.reps.map((rep) => {
     const cv = repConcentric(s.traceOf(rep), rep, s.reps);
-    const src = s.sourcesOf(rep);
+    const src = s.sourcesOf(rep), view = s.viewCheck(rep);
     return { n: rep.n, result: rep.result, startT: rep.startT, topT: rep.topT, isStandard: !!rep.isStandard,
-      ms: cv ? cv.mv * k : null, dist: cv ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null,
+      viewOk: view.ok, view: view.score, ms: cv ? cv.mv * k : null, dist: cv ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null,
       standIn: (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0), rangeM: Number.isFinite(rep.top) && Number.isFinite(rep.bottom) ? Math.abs(rep.top - rep.bottom) * LIFTS[liftKey].per * k : null };
   });
 }
@@ -113,7 +114,8 @@ for (const [code, v] of vit) {
   al = align(v, reps, ratio);
   const counts = { counted: reps.filter((r) => r.result === 'counted').length, short: reps.filter((r) => r.result === 'short').length, unclear: reps.filter((r) => r.result === 'unclear').length };
   const brief = args.includes('--brief');
-  const pr = al.filter((p) => p.vi != null && p.ai != null && Number.isFinite(reps[p.ai].ms));
+  const pr = al.filter((p) => p.vi != null && p.ai != null && reps[p.ai].result === 'counted' &&
+    reps[p.ai].viewOk && Number.isFinite(reps[p.ai].ms) && v[p.vi].v > 0 && Number.isFinite(v[p.vi].v));
   const rat = pr.map((p) => reps[p.ai].ms / v[p.vi].v), medR = median(rat);
   const sp = (xs) => { const m = xs.reduce((x, y) => x + y, 0) / xs.length; return Math.sqrt(xs.reduce((x, y) => x + (y - m) ** 2, 0) / Math.max(1, xs.length - 1)); };
   const r = (() => { const xs = pr.map((p) => reps[p.ai].ms), ys = pr.map((p) => v[p.vi].v); const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length; let sxy = 0, sxx = 0, syy = 0; xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; }); return sxy / Math.sqrt(sxx * syy); })();
@@ -126,12 +128,14 @@ for (const [code, v] of vit) {
     const vr = p.vi != null ? v[p.vi] : null, ar = p.ai != null ? reps[p.ai] : null;
     const check = vr && ar ? (ar.result === 'counted' ? 'Match' : `ARETE ${ar.result}`) : vr ? 'Missed by ARETE' : 'Extra in ARETE';
     if (!brief) console.log(`  ${String(vr ? vr.rep : '').padStart(4)}  ${vr ? f2(vr.v).padStart(7) : '       '}  ${String(ar ? ar.n : '').padStart(6)}  ${(ar ? ar.result : '').padEnd(8)} ${ar ? ar.startT.toFixed(2).padStart(6) : '      '}  ${ar ? f2(ar.ms).padStart(9) : '         '}  ${vr && ar ? f2(ar.ms / vr.v).padStart(5) : '     '}  ${ar ? f2(ar.rangeM * 100).padStart(8) : '        '}  ${ar ? f2(ar.dur).padStart(5) : '     '}  ${check}`);
-    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, check });
+    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, view: ar?.view ?? null, viewOk: ar?.viewOk ?? null, check });
   }
 }
 // Pooled over every rep both counted (ARETE counted, Vitruve logged), no correction applied.
 {
-  const m = out.filter((o) => o.check === 'Match' && Number.isFinite(o.arete) && o.vitruve > 0);
+  const m = out.filter((o) => o.check === 'Match' && o.viewOk && Number.isFinite(o.arete) && Number.isFinite(o.vitruve) && o.vitruve > 0);
+  const excluded = out.filter((o) => o.check === 'Match' && o.viewOk === false).length;
+  if (excluded) console.log(`${excluded} matched reps excluded from speed statistics for camera angle.`);
   if (m.length) {
     const d = m.map((o) => o.arete - o.vitruve), mean = d.reduce((a, b) => a + b, 0) / d.length;
     const sd = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, d.length - 1));

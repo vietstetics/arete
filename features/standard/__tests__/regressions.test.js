@@ -158,7 +158,10 @@ test('camera angle: a rep filmed edge-on to its movement is flagged, face-on pas
     assert.ok(flagged.length && flagged.every((v) => !v.ok), `${lift} filmed edge-on: ${JSON.stringify(flagged)}`);
     assert.ok(flagged.every((v) => v.advice === trackers.VIEW_ADVICE[LIFTS[lift].plane]));
   }
-  for (const front of [false, true]) assert.ok(check('pullUp', front).every((v) => v.ok && v.score === 1), 'pull-up');
+  for (const front of [false, true]) assert.ok(check('pullUp', front).every((v) => v.ok && v.score > 0.99), 'level pull-up from either yaw');
+  const { frames } = plan('pullUp');
+  const rolled = run('pullUp', frames, { deg: 55, noise: 0 }).s;
+  assert.ok(rolled.reps.length && rolled.reps.every(r => !rolled.viewCheck(r).ok), 'a severely rolled phone foreshortens body rise');
 });
 
 test('lying down or inclined, a curl and a leg extension read the same speed as upright', () => {

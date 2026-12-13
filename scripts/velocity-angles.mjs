@@ -60,12 +60,13 @@ for (const lift of Object.keys(LIFTS)) {
     const viewS = vws.length ? vws.reduce((x, y) => x + y, 0) / vws.length : NaN;
     const agree = ags.length ? ags.reduce((x, y) => x + y, 0) / ags.length : NaN;
     const mean = sets.length ? sets.reduce((x, y) => x + y, 0) / sets.length : NaN;
-    const sd = sets.length > 1 ? Math.sqrt(sets.reduce((x, y) => x + (y - mean) ** 2, 0) / (sets.length - 1)) : 0;
+    const sd = sets.length > 1 ? Math.sqrt(sets.reduce((x, y) => x + (y - mean) ** 2, 0) / (sets.length - 1)) : NaN;
     rows.push({ yaw, pitch, dist, counted, mean, sd, cv: (100 * sd) / mean, agree, view: viewS, runs });
   }
-  // The true speed: the same set with perfect 3D (the same from every spot), from the side.
+  // A synthetic baseline from the intended view. Side-on can hide a limb
+  // from two-sided trackers even with perfect 3D coordinates.
   tiltNow = 0;
-  const truthRes = runSet(lift, camera(90, 0, 2.6, 0), 7, 0);
+  const truthRes = runSet(lift, camera(LIFTS[lift].plane === 'sagittal' ? 90 : 0, 0, 2.6, 0), 7, 0);
   tiltNow = TILT;
   const truth = truthRes.vel.length ? truthRes.vel.reduce((x, y) => x + y, 0) / truthRes.vel.length : NaN;
   for (const x of rows) x.err = (100 * (x.mean - truth)) / truth;
@@ -76,8 +77,8 @@ for (const lift of Object.keys(LIFTS)) {
   const far = dev.reduce((m, x) => (Math.abs(x.d) > Math.abs(m.d) ? x : m), { d: 0 });
   const missed = rows.filter((x) => x.counted < 5).map((x) => `${x.yaw}°/${x.pitch}°:${x.counted}`);
   const cvs = rows.filter((x) => Number.isFinite(x.cv)).map((x) => x.cv).sort((a, b) => a - b), cvMed = cvs.length ? cvs[cvs.length >> 1] : NaN, cvMax = cvs.length ? cvs[cvs.length - 1] : NaN;
-  console.log(`${lift.padEnd(14)} speed ${med.toFixed(2)} m/s · all 5 reps from ${full}/${rows.length} spots · speed within ${dev.length ? Math.max(...dev.map((x) => Math.abs(x.d))).toFixed(1) : '—'}% of the middle (worst ${far.yaw}° round, ${far.pitch}° up: ${pct(far.d)}) · set to set ±${cvMed.toFixed(1)}% (worst ±${cvMax.toFixed(1)}%)${missed.length ? ' · short of 5: ' + missed.join(' ') : ''}`);
-  if (ALL) for (const x of dev) console.log(`    ${String(x.yaw).padStart(3)}° round ${String(x.pitch).padStart(3)}° up: ${x.counted} reps, ${x.mean.toFixed(3)} m/s (${pct(x.d)}; vs true ${pct(x.err)}), set to set ±${x.cv.toFixed(1)}%, 2D/3D ${Number.isFinite(x.agree) ? x.agree.toFixed(2) : '—'}, view ${Number.isFinite(x.view) ? x.view.toFixed(2) : '—'}${x.view < VIEW_MIN ? ' (flagged)' : ''}`);
+  console.log(`${lift.padEnd(14)} speed ${med.toFixed(2)} m/s · all 5 reps from ${full}/${rows.length} spots · speed within ${dev.length ? Math.max(...dev.map((x) => Math.abs(x.d))).toFixed(1) : '—'}% of the middle (worst ${far.yaw}° round, ${far.pitch}° up: ${pct(far.d)}) · set to set ${Number.isFinite(cvMed) ? `±${cvMed.toFixed(1)}% (worst ±${cvMax.toFixed(1)}%)` : 'untested'}${missed.length ? ' · short of 5: ' + missed.join(' ') : ''}`);
+  if (ALL) for (const x of dev) console.log(`    ${String(x.yaw).padStart(3)}° round ${String(x.pitch).padStart(3)}° up: ${x.counted} reps, ${x.mean.toFixed(3)} m/s (${pct(x.d)}; vs true ${pct(x.err)}), set to set ${Number.isFinite(x.cv) ? `±${x.cv.toFixed(1)}%` : 'untested'}, 2D/3D ${Number.isFinite(x.agree) ? x.agree.toFixed(2) : '—'}, view ${Number.isFinite(x.view) ? x.view.toFixed(2) : '—'}${x.view < VIEW_MIN ? ' (flagged)' : ''}`);
   {
     // The app's own check (liftSession.viewOf): spots it accepts for speed, and how far off those still are.
     const rated = rows.filter((x) => Number.isFinite(x.mean) && x.counted === 5);
@@ -94,7 +95,8 @@ for (const lift of Object.keys(LIFTS)) {
     const mx = (xs) => (xs.length ? Math.max(...xs.map((x) => Math.abs(x.err))) : NaN);
     console.log(`    truth ${truth.toFixed(3)} m/s · kept ${kept.length}/${rated.length} spots, worst kept ${mx(kept).toFixed(1)}% (${kept.map((x) => `${x.yaw}/${x.pitch}:${pct(x.err)}`).join(' ')}) · cut: ${cut.map((x) => `${x.yaw}/${x.pitch}:${pct(x.err)}@${Number.isFinite(x.agree) ? x.agree.toFixed(2) : '—'}`).join(' ')}`);
   }
-  out.push({ lift, plane: LIFTS[lift].plane, end: LIFTS[lift].end, truth, truthReps: truthRes.reps.map((x) => x.mv), rows });
+  const truthReps = Array.from({ length: truthRes.truthReps }, (_, i) => truthRes.reps.find(r => r.truth === i)?.mv ?? null);
+  out.push({ lift, plane: LIFTS[lift].plane, end: LIFTS[lift].end, truth, truthReps, rows });
   worst.push({ lift, spread: dev.length ? Math.max(...dev.map((x) => Math.abs(x.d))) : Infinity, full, n: rows.length });
 }
 console.log('\nlift           spots passing the view check: error vs true speed (median / worst) · flagged spots: (median / worst)');

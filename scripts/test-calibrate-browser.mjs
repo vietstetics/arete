@@ -90,6 +90,9 @@ try {
   assert.equal(await pickVideo(page, videoFile), false, 'height asked first for a body-point exercise');
   assert.match(await page.$eval('#setup-msg', (e) => e.textContent), /height/i);
   await page.type('#height', '180');
+  await page.keyboard.press('Backspace');
+  assert.equal(await pickVideo(page, videoFile), false, 'invalid height cannot reuse the old 180 cm');
+  await page.type('#height', '0');
   step(2, 'weight 50 kg, pulley 2:1, Vitruve on the handle, height 180 cm');
 
   // 3. Upload: kept on the phone, previewed, one Analyse button.
@@ -271,6 +274,9 @@ try {
   await page.type('#kg', '100');
   assert.equal(await pickVideo(page, videoFile), false, 'no picker before the plate size');
   assert.match(await page.$eval('#setup-msg', (e) => e.textContent), /plate/i, 'plate size asked before a plate lift');
+  await page.click('#plate-45');
+  await page.type('#plate-cm', '2');
+  assert.equal(await pickVideo(page, videoFile), false, 'invalid plate cannot reuse the old 45 cm');
   await page.click('#plate-45');
   assert.equal(await pickVideo(page, videoFile), true);
   await page.waitForFunction(() => !document.getElementById('up-card').hidden, { timeout: 10000 });

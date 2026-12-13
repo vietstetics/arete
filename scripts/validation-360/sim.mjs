@@ -70,7 +70,7 @@ function view(lift, value, cam, r, depth, tiltA, vw, vh) {
   const B = world.map((q) => [q.x, q.y, q.z]); // the body upright (what hides what is worked out here)
   // The demo poses pull-ups and calf raises in the picture only: their rise goes into the 3D body too.
   const flat = demoLiftPose(lift, value, { vw: 1, vh: 1 }).pose, flat0 = demoLiftPose(lift, DEMO_RANGE[lift][0], { vw: 1, vh: 1 }).pose;
-  if (lift === 'pullUp' || lift === 'calfRaise') for (let i = 0; i < 33; i++) B[i][1] += (flat[i].y - flat0[i].y) / 0.42;
+  if (['pullUp', 'pullUpShoulders', 'dipShoulders', 'calfRaise'].includes(lift)) for (let i = 0; i < 33; i++) B[i][1] += (flat[i].y - flat0[i].y) / 0.42;
   const P = tiltA ? B.map((q) => tilt(q, tiltA)) : B; // the body as placed (hips at the origin, so it turns about them)
   const Cb = tiltA ? tilt(cam.C, -tiltA) : cam.C; // the phone, seen from the upright body
   const hip = [(P[23][0] + P[24][0]) / 2, (P[23][1] + P[24][1]) / 2, (P[23][2] + P[24][2]) / 2];

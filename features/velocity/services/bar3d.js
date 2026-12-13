@@ -364,6 +364,25 @@ export function barStill(samples, t0, t1, { minMove = 0.08, minSeen = 0.6 } = {}
   return Math.max(...ys) - Math.min(...ys) < minMove;
 }
 
+// A missing plate rise must not lend the adjacent rep its speed. Pose anchors
+// are bottoms on squat/bench and lockouts on deadlift. Partition rises at
+// those anchors, preserving a pause at the bottom or a held lockout.
+export function plateLiftFor(rep, poses, lifts, concentricFirst) {
+  const at = rep.topT;
+  if (concentricFirst) {
+    const prev = poses.filter(p => p.topT < at).at(-1);
+    return lifts.filter(x => {
+      const start = x.ok ? x.tStart : x.tBottom, end = x.ok ? x.tEnd : x.tTop;
+      return start < at + 0.25 && (!prev || start >= prev.topT + 0.25) && at - end < 3;
+    }).at(-1);
+  }
+  const next = poses.find(p => p.topT > at);
+  return lifts.find(x => {
+    const start = x.ok ? x.tStart : x.tBottom, end = x.ok ? x.tEnd : x.tTop;
+    return end > at && (!next || end <= next.topT) && start - at < 4;
+  });
+}
+
 export function barMetrics(samplesIn, { minRom = 0.12, half, maxGap = MAX_GAP, maxEdgeGap = MAX_EDGE_GAP, threshold = LIFT_THRESHOLD, tail = tailK } = {}) {
   const samples = despike(samplesIn);
   const h = half || smoothingHalf(samples);

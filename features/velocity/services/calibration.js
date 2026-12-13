@@ -54,6 +54,7 @@ export const FALSE_REASONS = [
   { id: 'racking', label: 'Racking or unracking' }, { id: 'other', label: 'Other' }, { id: 'unknown', label: 'Unknown' },
 ];
 export const STATUS_TEXT = {
+  'bad-view': 'Camera angle', 'bad-speed': 'Speed excluded',
   valid: 'Valid', 'needs-vitruve': 'Enter Vitruve', 'bad-reference': 'Vitruve 0', 'no-arete': 'No ARETE speed',
   'not-comparable': 'Not comparable', false: 'False rep', missed: 'Missed rep', 'not-counted': 'Not counted',
 };
@@ -132,7 +133,9 @@ export function detectedFromRecord(record, { clipT0 = 0 } = {}) {
   const mps = record?.units === 'm/s';
   const at = (t) => (fin(t) ? r3(Math.max(0, t - clipT0)) : null);
   const item = (r) => ({ n: r.n, tStart: r3(r.tStart), tEnd: r3(r.tEnd), videoT: at(r.tStart), mcv: mps && fin(r.mcv) && r.mcv > 0 ? r3(r.mcv) : null, velocity: r.velocity || null, why: r.why || '',
-    view: fin(r.cameraView?.score) ? r.cameraView.score : null, viewOk: r.cameraView ? r.cameraView.ok !== false : null });
+    view: fin(r.cameraView?.score) ? r.cameraView.score : null, viewOk: r.cameraView ? r.cameraView.ok !== false : null,
+    excluded: record.trackingProfile?.matches === false || record.trackingProfile?.speedOff === true ||
+      ['unsupported', 'rejected'].includes(r.measurementQuality?.class) });
   const detected = rows.filter((r) => r.result === 'counted').map((r, i) => ({ idx: i, ...item(r) }));
   const uncounted = rows.filter((r) => r.result !== 'counted').map((r, i) => ({ uidx: i, ...item(r), result: r.result || 'unclear' }));
   return { detected, uncounted, units: record?.units || null };
@@ -174,7 +177,8 @@ export function buildRows(detected, ann = emptyAnnotations(), { comparable = tru
     row.diff = genuine && fin(row.arete) && fin(row.vitruve) ? r3(row.arete - row.vitruve) : null;
     row.errPct = row.diff != null && row.vitruve > 0 ? r2(Math.abs(row.diff) / row.vitruve * 100) : null;
     row.status = row.isFalse ? 'false' : row.kind === 'uncounted' ? (row.isRep ? 'missed' : 'not-counted') : row.kind === 'missed' ? 'missed' : !fin(row.arete) ? 'no-arete'
-      : row.vitruve == null ? 'needs-vitruve' : !(row.vitruve > 0) ? 'bad-reference' : !comparable ? 'not-comparable' : 'valid';
+      : row.vitruve == null ? 'needs-vitruve' : !(row.vitruve > 0) ? 'bad-reference' : !comparable ? 'not-comparable'
+      : detected[row.detIdx]?.viewOk === false ? 'bad-view' : detected[row.detIdx]?.excluded ? 'bad-speed' : 'valid';
   }
   return rows;
 }
@@ -202,7 +206,11 @@ export function fillInOrder(rows, values, ann, { now = Date.now() } = {}) {
 }
 /** Numbers from pasted text: one per line or separated by commas/spaces; a decimal comma is accepted. */
 export function parseReadings(text) {
-  return String(text || '').replace(/(\d),(\d)/g, '$1.$2').split(/[\s;,]+/).map((s) => parseFloat(s)).filter((v) => fin(v));
+  // A dot-decimal CSV such as 0.62,0.58 must keep both reps. A single comma in a
+  // whitespace-delimited number is a decimal separator.
+  return String(text || '').split(/[\s;]+/).filter(Boolean)
+    .flatMap((s) => /^\d+,\d+$/.test(s) ? [s.replace(',', '.')] : s.split(','))
+    .filter(Boolean).map(Number).filter(fin);
 }
 
 /**
@@ -246,7 +254,9 @@ export function buildCalibrationSet({ id = null, previous = null, setup, ex, rec
     camera: cameraOf(setup, record, previous),
     code: raw.code ?? record?.code ?? null, recordId: record?.id ?? raw.id ?? null, clipKey: raw.clipKey ?? null, clipT0: raw.clipT0 ?? 0,
     page: raw.page ?? cameraKind(ex), source: raw.source ?? null, measured: comp.measured, comparable: comp.ok, comparableWhy: comp.why,
-    algorithm: { measurementVersion: record?.measurementVersion ?? null, recordVersion: record?.version ?? null, tracker: record?.tracker ?? null, source: record?.source ?? null, fps: record?.fps ?? null, units: record?.units ?? null, flags: record?.quality?.flags ?? [] },
+    algorithm: { measurementVersion: record?.measurementVersion ?? null, recordVersion: record?.v ?? record?.version ?? null,
+      lift: record?.lift ?? null, heightCm: record?.calibration?.heightCm ?? null, diameterM: record?.calibration?.diameterM ?? null,
+      tracker: record?.tracker ?? null, source: record?.source ?? null, fps: record?.fps ?? null, units: record?.units ?? null, flags: record?.quality?.flags ?? [] },
     trackingProfile: record?.trackingProfile ?? null,
     synthetic: !!record?.synthetic,   // the camera page's demo (synthetic poses): never real data
     ...frozen,

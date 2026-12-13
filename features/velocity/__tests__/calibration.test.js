@@ -6,6 +6,7 @@ import {
   calibrationPlan, calibrationUrl, cameraKind, refreshCalibrationSets,
 } from '../services/calibration.js';
 import { VALIDATION_KEY } from '../services/vbtProgress.js';
+import { buildLiveSetRecord } from '../services/record.js';
 import { vbtExercise, VBT_EXERCISES } from '../data/vbtExercises.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
@@ -15,6 +16,30 @@ const record = (mcvs, extra = {}) => ({
   ...extra,
 });
 const stack = vbtExercise('lat-pulldown'), squat = vbtExercise('bb-back-squat');
+
+test('body speed, stored timing and the video review use the same concentric window', () => {
+  const live = buildLiveSetRecord({ scaled: true, velocityScale: 0.5, reps: [
+    { result: 'counted', isStandard: true, startT: 2, vel: { start: 3.2, end: 3.8, mv: 1, dist: 0.6, dur: 0.6 } },
+  ] });
+  const [r] = detectedFromRecord(live, { clipT0: 1 }).detected;
+  assert.deepEqual([r.tStart, r.tEnd, r.videoT, r.mcv], [3.2, 3.8, 2.2, 0.5]);
+});
+
+test('bad views, rejected speeds and wrong measurement points stay reviewable but cannot calibrate', () => {
+  const rec = record([0.6, 1, 1.2, 0.8]);
+  rec.reps[1].cameraView = { score: 0.3, ok: false };
+  rec.reps[2].measurementQuality = { class: 'rejected' };
+  rec.reps[3].measurementQuality = { class: 'unsupported' };
+  const ann = { vitruve: [0.6, 0.5, 0.4, 0.3] };
+  const rows = buildRows(detectedFromRecord(rec).detected, ann);
+  assert.deepEqual(rows.map(r => r.status), ['valid', 'bad-view', 'bad-speed', 'bad-speed']);
+  assert.equal(rows[1].arete, 1);
+  assert.equal(summary(rows).actual, 4);
+  assert.equal(summary(rows).matched, 1);
+  assert.equal(summary(rows).maeMs, 0);
+  rec.trackingProfile = { matches: false };
+  assert.equal(summary(buildRows(detectedFromRecord(rec).detected, ann)).matched, 0);
+});
 
 test('detected reps are a frozen copy of what ARETE counted, timed in video seconds', () => {
   const { detected, uncounted } = detectedFromRecord(record([0.6, null, 0.5]), { clipT0: 9.5 });
@@ -83,6 +108,7 @@ test('summary: MAE, MAPE, RMSE and signed bias from valid reps only', () => {
 });
 
 test('parseReadings accepts lines, commas, spaces and decimal commas', () => {
+  assert.deepEqual(parseReadings('0.62,0.58,0.55'), [0.62, 0.58, 0.55]);
   assert.deepEqual(parseReadings('0.62\n0,58  0.55;0.5'), [0.62, 0.58, 0.55, 0.5]);
   assert.deepEqual(parseReadings(''), []);
 });

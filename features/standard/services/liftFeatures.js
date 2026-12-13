@@ -187,9 +187,14 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
     out.armPx2d = sides.length ? sides.reduce((acc, [S, E, W]) => acc + dist(Q(S), Q(E)) + dist(Q(E), Q(W)), 0) / sides.length : NaN; }
   // The toes seen (side-on, the far foot is behind the near one: the near one alone is enough).
   const toes = [31, 32].filter((i) => v(i) >= minVis), toeY = toes.reduce((a, i) => a + Q(i)[1], 0) / toes.length;
-  out.rise2d = toes.length ? (toeY - (Q(11)[1] + Q(12)[1] + Q(23)[1] + Q(24)[1]) / 4) / torso2d : NaN;
+  out.risePx = toes.length ? toeY - (Q(11)[1] + Q(12)[1] + Q(23)[1] + Q(24)[1]) / 4 : NaN;
+  out.rise2d = out.risePx / torso2d;
   out.torso2d = torso2d;
   out.across2d = torso2d > 0 ? sw2d / torso2d : NaN;
+  // Projected shoulder/torso area, normalised for image size. At a high or low
+  // angle the shoulder line can run along the torso even in a pure side view.
+  const a = sub(Q(11), Q(12)), b = sub(mid(Q(11), Q(12)), mid(Q(23), Q(24)));
+  out.acrossPerp = Math.abs(a[0] * b[1] - a[1] * b[0]) / (torso2d * torso2d);
   return out;
 }
 

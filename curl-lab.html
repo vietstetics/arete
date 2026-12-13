@@ -449,10 +449,10 @@ import { createPlateSession } from './features/velocity/services/live/plateSessi
 import { findUltraWide, lensConstraints, zoomOut, ultraWideAvailable, hfovFor, savedLens, saveLens } from './features/velocity/services/live/lens.js';
 import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
-import { barMetrics, barStill } from './features/velocity/services/bar3d.js';
+import { barMetrics, barStill, plateLiftFor } from './features/velocity/services/bar3d.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { createLiftDetector, countBarReps } from './features/velocity/services/sbd.js';
-import { createFrameClock } from './features/velocity/services/live/frameClock.js';
+import { createFrameClock, fileGrid } from './features/velocity/services/live/frameClock.js';
 import { buildLiveSetRecord, saveSetRecord } from './features/velocity/services/record.js';
 import { compareSet } from './features/velocity/services/compare.js';
 import { VBT_EXERCISES, vbtExercisesForCamera, vbtExercise } from './features/velocity/data/vbtExercises.js';
@@ -1024,9 +1024,7 @@ function showSource() {
 function plateRepVel(rep, metrics) {
   const cf = !!EX.concentricFirst;
   const reps = metrics || barMetrics(barTrace.filter((q) => q.t >= rep.topT - (cf ? 6 : 3) && q.t <= rep.topT + (cf ? 3 : 6))).reps;
-  const L = cf
-    ? reps.filter((x) => (x.ok ? x.tStart : x.tBottom) < rep.topT + 0.25 && rep.topT - (x.ok ? x.tEnd : x.tTop) < 3).pop()
-    : reps.find((x) => (x.ok ? x.tEnd : x.tTop) > rep.topT && (x.ok ? x.tStart : x.tBottom) - rep.topT < 4);
+  const L = plateLiftFor(rep, counter.reps, reps, cf);
   if (!L || !L.ok) return null;
   return { mv: L.mcv, pv: L.pv, mpv: L.mpv, dist: L.distance, T: L.T, tStart: L.tStart, tEnd: L.tEnd, avgPower: setLoadKg > 0 ? (setLoadKg * 9.81 * L.distance) / L.T : NaN,
     src: 'plate', ...(L.estimate ? { estimate: true } : {}) };
@@ -1099,7 +1097,8 @@ function plateFinish() {
 }
 const readNum = (k) => { try { const v = parseFloat(localStorage.getItem(k)); return v > 0 ? v : null; } catch { return null; } };
 const writeNum = (k, v) => { try { v > 0 ? localStorage.setItem(k, String(v)) : localStorage.removeItem(k); } catch {} };
-let heightCm = readNum(HEIGHT_KEY), kg = readNum(KG_KEY);
+const storedHeight = readNum(HEIGHT_KEY);
+let heightCm = storedHeight >= 120 && storedHeight <= 230 ? storedHeight : null, kg = readNum(KG_KEY);
 const loadHistory = () => { try { const h = JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); return Array.isArray(h) ? h : []; } catch { return []; } };
 let armLens = [];
 function mpu() {
@@ -1575,7 +1574,13 @@ async function startFile(file) {
     await openVideo();
     if (generation !== startGeneration) return;
     begin({ stepped: true });
-    stepFile(generation).catch((e) => { console.error('file analysis stopped:', e); if (generation === startGeneration) { setStatus('Couldn’t read the rest of this video: ' + (e.message || e), 'warn'); endSet(); } });
+    stepFile(generation).catch((e) => {
+      console.error('file analysis stopped:', e);
+      if (generation !== startGeneration || phase === 'done' || phase === 'idle') return;
+      fileProgress(null);
+      endSet();
+      setStatus('Video analysis stopped early. Completed reps were kept. ' + (e.message || e), 'warn');
+    });
   } catch (e) { setStatus('Couldn’t analyse this video: ' + (e.message || e), 'warn'); }
   finally { starting = false; }
 }
@@ -1601,9 +1606,14 @@ function openVideo() {
 }
 /** Seek the paused video to t (s) and wait until that frame is ready to be read. */
 function seekFrame(t) {
-  return new Promise((ok) => {
-    const done = () => { video.removeEventListener('seeked', done); clearTimeout(slow); ok(); };
-    // A seek that never reports back (a broken file): carry on rather than hang; the frame read is whatever is shown.
+  return new Promise((ok, bad) => {
+    const done = () => {
+      video.removeEventListener('seeked', done); clearTimeout(slow);
+      if (video.seeking || video.readyState < 2 || Math.abs(video.currentTime - t) > 0.5 / FILE_FPS)
+        bad(new Error('the requested video frame was unavailable'));
+      else ok();
+    };
+    // Never measure a stale frame at a new timestamp.
     const slow = setTimeout(done, 5000);
     video.addEventListener('seeked', done);
     video.currentTime = t;
@@ -1611,11 +1621,8 @@ function seekFrame(t) {
 }
 /** Every step of the file, in order, each read once (see FILE_FPS). The set ends at the last step. */
 async function stepFile(generation) {
-  const dur = video.duration, step = 1 / FILE_FPS;
-  if (!(dur > 0)) throw new Error('the video has no length');
-  const n = Math.max(1, Math.floor((dur - step / 2) / step) + 1);
+  const { count: n, time: tOf } = fileGrid(video.duration, FILE_FPS);
   fileProgress(0);
-  const tOf = (k) => Math.min(dur - 0.001, (k + 0.5) * step);
   let next = seekFrame(tOf(0));
   for (let k = 0; k < n; k++) {
     const t = tOf(k);
@@ -2012,7 +2019,7 @@ async function labFinish() {
   const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: tp ? tp.matches !== false : true, scaled: metres, source: barSource === 'plate' ? 'plate' : 'body', timing: ftiming,
     calibration: { status: barSource === 'plate' ? (diameterConfirmed ? 'confirmed' : 'assumed') : heightCm ? 'assumed' : 'missing',
       note: barSource === 'plate' ? (diameterConfirmed ? null : 'plate size not confirmed: a 45 cm plate assumed') : 'scaled from your height through average body proportions' },
-    plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke };
+    plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke, phoneMoved: plateMoved };
   const live = reps.map((r, i) => {
     const v = r.vel || null, next = reps[i + 1];
     const cs = v ? v.start ?? v.tStart : null, ce = v ? v.end ?? v.tEnd : null;
@@ -2074,6 +2081,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   for (const ev of out.events) {
     if (ev.type !== 'restart') continue;
     barTrace = []; trace = []; pendingVel = null; liveHist = [];
+    viewNote = ''; viewWarnDue = false;
     $('chips').innerHTML = ''; updateCounts();
     if (ev.rebuilt) rebuilt = ev;
     else setStatus(ev.why === 'switched' ? 'Found you — counting from your next rep' : 'Following your hand now — counting from your next rep', 'good');
@@ -2615,11 +2623,11 @@ function currentLiveRecord() {
   // Frame timing as the camera delivered it, and how far each rep's speed can be trusted (VBT 2.0 §24): reliable,
   // elevated uncertainty, rejected or unsupported, every reason kept. Separate from the rep count (result) and from
   // accuracy against a reference device (calibration.validated stays false until the Validation Lab says so).
-  record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? 'video-media-time' : 'camera-capture-time' };
+  record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? 'video-seek-grid' : 'camera-capture-time' };
   const scaledSpeed = record.units === 'm/s';
   const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: record.trackingProfile ? record.trackingProfile.matches !== false : true,
     scaled: scaledSpeed, source: barSource === 'plate' ? 'plate' : 'body', calibration: record.calibration, timing: record.timing,
-    plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke };
+    plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke, phoneMoved: plateMoved };
   for (const row of record.reps || []) {
     const gap = Number.isFinite(row.tStart) && Number.isFinite(row.tEnd) && row.tEnd > row.tStart ? fstats.maxGapIn(row.tStart, row.tEnd) : null;
     row.measurementQuality = repQuality({ result: row.result, hasSpeed: row.velocity === 'ok', mps: scaledSpeed ? row.mcv : null,

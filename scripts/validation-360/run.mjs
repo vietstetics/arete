@@ -109,7 +109,7 @@ function simCell(row, truthReps, det) {
     for (const r of reps) {
       if (r.truth != null && !seen.has(r.truth)) { seen.add(r.truth); matched++; }
       if (r.targetSeen != null) idS.push(r.targetSeen);
-      if (r.mv == null || r.truth == null) continue;
+      if (!Number.isFinite(r.mv) || r.truth == null || !Number.isFinite(truthReps[r.truth])) continue;
       measured++;
       const e = r.mv - truthReps[r.truth];
       errsAll.push({ e, ok: r.viewOk });

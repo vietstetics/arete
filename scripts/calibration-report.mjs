@@ -92,9 +92,15 @@ function totals(joined) {
 export function fits(joined) {
   const by = new Map();
   for (const { set: s } of joined) {
-    const key = `${s.exerciseId}|${s.pulley}|${s.attachment}`;
-    const g = by.get(key) || { exercise: s.exercise || s.exerciseId, pulley: s.pulley, attachment: s.attachment, measured: s.measured, sets: new Map() };
-    const pairs = (s.rows || []).filter((r) => r.status === 'valid' && fin(r.arete) && fin(r.vitruve) && r.arete > 0).map((r) => [r.arete, r.vitruve]);
+    if (s.synthetic || s.trackingProfile?.matches === false || s.trackingProfile?.speedOff) continue;
+    // In particular, side-on and rear-view dips use different algorithms.
+    const mode = s.algorithm?.lift ?? null;
+    const key = JSON.stringify([s.exerciseId, s.pulley, s.attachment, s.measured, mode, s.algorithm?.source, s.algorithm?.measurementVersion]);
+    const g = by.get(key) || { exercise: s.exercise || s.exerciseId, pulley: s.pulley, attachment: s.attachment, measured: s.measured, mode, sets: new Map() };
+    const pairs = (s.rows || []).filter((r) => {
+      const d = s.detected?.[r.detIdx];
+      return r.status === 'valid' && !d?.excluded && d?.viewOk !== false && fin(r.arete) && fin(r.vitruve) && r.arete > 0 && r.vitruve > 0;
+    }).map((r) => [r.arete, r.vitruve]);
     if (pairs.length) g.sets.set(s.code || s.id, pairs);
     by.set(key, g);
   }
@@ -108,7 +114,7 @@ export function fits(joined) {
       const rest = [...g.sets].filter(([c]) => c !== code).flatMap(([, p]) => p), kr = kOf(rest);
       return { code, n: ps.length, k: kr, maeRaw: mae(ps), maeCal: mae(ps, kr) };
     }) : [];
-    return { exercise: g.exercise, pulley: g.pulley, attachment: g.attachment, measured: g.measured, sets: g.sets.size, reps: n, k,
+    return { exercise: g.exercise, mode: g.mode, pulley: g.pulley, attachment: g.attachment, measured: g.measured, sets: g.sets.size, reps: n, k,
       r: sxx && syy ? sxy / Math.sqrt(sxx * syy) : null, maeRaw: mae(all), maeCal: mae(all, k), held, ready: n >= 50 && g.sets.size >= 3 };
   });
 }
@@ -127,7 +133,7 @@ async function main() {
     for (const t of totals(list)) console.log(`  ${t.exercise}: ${t.sets} sets, ${t.matched} matched reps, precision ${pct(t.precision)}, recall ${pct(t.recall)}, MAE ${f3(t.maeMs)} m/s, MAPE ${fin(t.mapePct) ? t.mapePct.toFixed(1) + '%' : '—'}, RMSE ${f3(t.rmseMs)}, bias ${f3(t.biasMs)}`);
     console.log('\nCalibration fit, Vitruve ≈ k × ARETE (computed, not applied):');
     for (const f of fits(list)) {
-      console.log(`  ${f.exercise} · ARETE ${f.measured || '?'} vs Vitruve on ${f.attachment}, pulley ${f.pulley}: ${f.reps} reps, ${f.sets} set${f.sets === 1 ? '' : 's'}; k ${f3(f.k)}, r ${f2(f.r)}; MAE ${f3(f.maeRaw)} → ${f3(f.maeCal)} m/s fitted${f.ready ? '' : ' · too few to calibrate (needs 50+ reps from 3+ sets)'}`);
+      console.log(`  ${f.exercise} · ARETE ${f.measured || '?'}${f.mode ? ' (' + f.mode + ')' : ''} vs Vitruve on ${f.attachment}, pulley ${f.pulley}: ${f.reps} reps, ${f.sets} set${f.sets === 1 ? '' : 's'}; k ${f3(f.k)}, r ${f2(f.r)}; MAE ${f3(f.maeRaw)} → ${f3(f.maeCal)} m/s fitted${f.ready ? '' : ' · too few to calibrate (needs 50+ reps from 3+ sets)'}`);
       for (const h of f.held) console.log(`      ${h.code} left out: k ${f3(h.k)} from the others; its MAE ${f3(h.maeRaw)} → ${f3(h.maeCal)} m/s`);
     }
   }

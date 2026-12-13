@@ -39,6 +39,7 @@ export function setReasons(ctx = {}) {
   if (ctx.matches === false) add('unsupported', 'measured at another point than the exercise’s');
   if (ctx.scaled === false) add('unsupported', 'no physical scale (no plate size, height or machine taps): relative speed only');
   if (ctx.source === 'plate' && (ctx.plateBroke || (ctx.plate && ctx.plate.ok === false))) add('rejected', 'plate tracking failed');
+  if (ctx.phoneMoved) add('rejected', 'the phone moved during the measurement');
   const fps = ctx.timing?.fps;
   if (Number.isFinite(fps) && fps > 0 && fps < QC.minFps) add('rejected', `${Math.round(fps)} frames a second: too few to time a rep (${QC.minFps}+ needed)`);
   if (Number.isFinite(fps) && fps >= QC.minFps && fps < QC.goodFps) add('elevated', `${Math.round(fps)} frames a second: coarse timing (${QC.goodFps}+ is better)`);

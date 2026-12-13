@@ -276,7 +276,7 @@ let clipRec = null;
 
 // ── Frames ──
 function begin() {
-  clock.reset();
+  clock.reset(); lastVT = -1;
   if (source === 'demo') { demoRaf = requestAnimationFrame(demoLoop); return; }
   if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) rvfc = video.requestVideoFrameCallback(onVideoFrame);
   else raf = requestAnimationFrame(loop);
@@ -287,13 +287,19 @@ function onVideoFrame(now, md) {
   if (t !== null) frame(t / 1000);
 }
 let lastVT = -1;
-function loop() { raf = requestAnimationFrame(loop); if (video.readyState < 2 || video.currentTime === lastVT) return; lastVT = video.currentTime; frame(source === 'file' ? video.currentTime : performance.now() / 1000); }
+function loop() {
+  raf = requestAnimationFrame(loop);
+  if (video.readyState < 2 || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  const t = clock.time(lastVT, performance.now(), { file: source === 'file' });
+  if (t !== null) frame(t / 1000);
+}
 let t0 = NaN;
 function frame(t) {
   if (phase !== 'live' || !tracker) return;
   if (!Number.isFinite(t0)) t0 = t;
   const rel = t - t0 + 1e-6;
-  const r = tracker.plan(frameW, frameH, 1 / 60);
+  const r = tracker.planAt(frameW, frameH, rel);
   if (!(r.sw > tracker.size && r.sh > tracker.size)) { track.push({ t: rel, x: NaN, y: NaN, score: 0, ok: false }); return; }
   const img = grabber.grab(mediaSource(), r.sx, r.sy, r.sw, r.sh, r.sw, r.sh); img.ox = r.sx; img.oy = r.sy;
   const p = tracker.track(img, rel); track.push(p);

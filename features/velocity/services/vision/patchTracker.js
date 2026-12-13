@@ -55,6 +55,8 @@ export function createPatchTracker(options = {}) {
   const half = o.size >> 1;
   let tpl0 = null, tplU = null, x = NaN, y = NaN, vx = 0, vy = 0, lastT = NaN, lost = 0, ok = false;
 
+  // The crop and the search must predict the same position, including after dropped frames.
+  const interval = (t) => Number.isFinite(lastT) && t > lastT ? t - lastT : 1 / 60;
   function search(img, tpl, cx, cy, r) {
     const ox = img.ox || 0, oy = img.oy || 0;
     const xMin = Math.max(ox, Math.round(cx - r) - half), xMax = Math.min(ox + img.w - o.size, Math.round(cx + r) - half);
@@ -98,10 +100,11 @@ export function createPatchTracker(options = {}) {
       const sx = Math.max(0, Math.floor(cx - m)), sy = Math.max(0, Math.floor(cy - m));
       return { sx, sy, sw: Math.min(frameW - sx, 2 * m + 1), sh: Math.min(frameH - sy, 2 * m + 1), radius: r };
     },
+    planAt(frameW, frameH, t) { return this.plan(frameW, frameH, interval(t)); },
     /** Find the patch in this frame or crop at time t (seconds). */
     track(img, t) {
       if (!tpl0) return { t, x: NaN, y: NaN, score: 0, ok: false };
-      const dt = Number.isFinite(lastT) && t > lastT ? t - lastT : 1 / 60;
+      const dt = interval(t);
       const r = lost ? Math.min(o.lostRadius * (1 + lost / 10), 160) : o.radius + Math.hypot(vx, vy) * dt * 1.5;
       const cx = x + (ok ? vx * dt : 0), cy = y + (ok ? vy * dt : 0);
       let m = search(img, tpl0, cx, cy, r);

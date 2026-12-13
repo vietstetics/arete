@@ -295,9 +295,18 @@ function keepSetup() { saveSetup(store, setup); }
 $('ex').onchange = () => { pickExercise($('ex').value); keepSetup(); };
 $('kg').oninput = () => { const v = parseFloat($('kg').value); setup.weightKg = fin(v) && v >= 0 ? v : null; keepSetup(); };
 $('notes').oninput = () => { setup.notes = $('notes').value; };
-$('height').oninput = () => { const v = parseFloat($('height').value); if (v >= 120 && v <= 230) store.setItem(HEIGHT_KEY, String(v)); };
+$('height').oninput = () => {
+  const v = Number($('height').value);
+  if (v >= 120 && v <= 230) store.setItem(HEIGHT_KEY, String(v));
+  else store.removeItem(HEIGHT_KEY);
+};
 $('plate-45').onclick = () => { writeJson(PLATE_KEY, { cm: 45, at: Date.now() }); $('plate-cm').value = ''; renderSetup(); };
-$('plate-cm').oninput = () => { const v = parseFloat($('plate-cm').value); if (v >= 5 && v <= 100) writeJson(PLATE_KEY, { cm: v, at: Date.now() }); renderSetup(); };
+$('plate-cm').oninput = () => {
+  const v = Number($('plate-cm').value);
+  if (v >= 5 && v <= 100) writeJson(PLATE_KEY, { cm: v, at: Date.now() });
+  else store.removeItem(PLATE_KEY);
+  renderSetup();
+};
 
 function setupProblem() {
   const ex = vbtExercise(setup.exerciseId);

@@ -39,6 +39,16 @@ test('the patch tracker follows a plate to a fraction of a pixel, through noise 
   assert.ok(worst < 0.35, `worst error ${worst.toFixed(3)} px`);
 });
 
+test('a machine crop follows the elapsed video time across a dropped frame burst', () => {
+  const tr = createPatchTracker({ size: 31 });
+  const at = (k) => frame(220, 260, { x: 60, y: 160 - k * 6, w: 90, h: 60 });
+  assert.ok(tr.init(at(0), 100, 185));
+  for (const k of [1, 2, 3, 4, 5, 11]) {
+    const p = tr.track(crop(at(k), tr.planAt(220, 260, k / 60)), k / 60);
+    assert.ok(p.ok && Math.abs(p.y - (185 - k * 6)) < 0.4);
+  }
+});
+
 test('covered or flat: lost, never a guess, and found again when it reappears', () => {
   const W = 200, H = 200, t = createPatchTracker({ size: 31 }), plate = { x: 50, y: 80, w: 90, h: 60 };
   assert.ok(t.init(frame(W, H, plate), 90, 105));

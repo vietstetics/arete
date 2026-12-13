@@ -58,7 +58,7 @@ export const LIFTS = {
   fly: { name: 'Fly', plane: 'frontal', action: 'Horizontal adduction', muscles: 'Chest, front delts', limb: 'arm', value: (f) => 100 * f.handGap, both: 'pair', minRange: 60, hysteresis: 25, fmt: (v) => `${Math.round(v)}%`, per: 1 / 100, unit: 0.13, end: 'wrist', start: 'open', finish: 'together' },
   legExtension: { name: 'Leg extension', plane: 'sagittal', action: 'Knee extension', muscles: 'Quads', limb: 'leg', value: inv('knee'), both: true, minRange: 20, hysteresis: 10, fmt: fromInv, per: Math.PI / 180, unit: 0.246, end: 'ankle', start: 'bent', finish: 'straight' },
   legCurl: { name: 'Leg curl', plane: 'sagittal', action: 'Knee flexion', muscles: 'Hamstrings', limb: 'leg', value: sided('knee'), both: true, minRange: 20, hysteresis: 10, fmt: deg, per: Math.PI / 180, unit: 0.246, end: 'ankle', start: 'straight', finish: 'bent' },
-  calfRaise: { name: 'Calf raise', plane: 'vertical', oneSide: true, action: 'Ankle plantarflexion', muscles: 'Calves', limb: 'leg', value: (f) => -100 * f.rise2d, both: 'pair', minRange: 8, hysteresis: 3, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'heel', start: 'heels down', finish: 'on your toes' },
+  calfRaise: { name: 'Calf raise', plane: 'vertical', oneSide: true, action: 'Ankle plantarflexion', muscles: 'Calves', limb: 'leg', scale: 'torso2d', value: (f, s, ref = f.torso2d) => -100 * f.risePx / ref, both: 'pair', minRange: 8, hysteresis: 3, fmt: (v) => `${Math.round(-v)}`, per: 1 / 100, unit: 0.288, end: 'heel', start: 'heels down', finish: 'on your toes' },
   // Pull-up / chin-up: the body rises past fixed hands. Measured by the hips' height in the picture (in
   // torso lengths, so the phone's distance doesn't matter; the hips stay in view when close filming cuts
   // off the hands and head at the top). The torso length is the one seen over the set's first second,
@@ -137,7 +137,7 @@ LIFTS.fly.fallback.push('elbow'); LIFTS.fly.elbowValue = (f) => 100 * f.elbowGap
 /**
  * Is the phone where this lift's speed can be read? 1 = looking straight at the plane the measured point
  * moves in, 0 = edge-on to it (the point then moves towards and away from the phone, where the pose model's
- * depth is weakest: scripts/velocity-angles.mjs, scripts/pose-depth-check.mjs). Read from the picture alone:
+ * depth is weakest: scripts/velocity-angles.mjs, scripts/pose-depth-check.mjs). First read from the picture:
  * how far apart the shoulders are against the torso's length (liftFeatures.across2d), as the sine of the
  * angle from side-on (SHOULDER_TORSO when square to the phone). Lying or leaning, the torso's length and the
  * shoulder line still give it. NaN: shoulders or hips not seen.
@@ -148,13 +148,23 @@ LIFTS.fly.fallback.push('elbow'); LIFTS.fly.elbowValue = (f) => 100 * f.elbowGap
 export const VIEW_MIN = Math.SQRT1_2, SHOULDER_TORSO = 0.76;
 export function viewScore(def, f) {
   if (!f) return NaN;
-  if (def.plane === 'vertical') return 1;
-  const s = Math.min(1, f.across2d / SHOULDER_TORSO); // sine of the angle from side-on
-  if (!Number.isFinite(s)) return NaN;
-  return def.plane === 'frontal' ? s : Math.sqrt(1 - s * s);
+  // Vertical trackers read image y. Yaw is free, but a steep or rolled view
+  // foreshortens the rise. Torso direction is a proxy on these upright lifts.
+  if (def.plane === 'vertical') return f.three ? Math.abs(f.up[1]) : 1;
+  // Under weak perspective the projected area is proportional to the frontal
+  // normal's depth component. Undo the shortened torso in the denominator.
+  // The frontal, left-right and up axes form an orthonormal frame.
+  const upZ = f.three ? f.up[2] : 0;
+  const plane = Math.max(0, 1 - upZ * upZ);
+  const front = Math.min(Math.sqrt(plane), (f.acrossPerp ?? f.across2d) * plane / SHOULDER_TORSO);
+  // Depth is often compressed. A shortened/leaning torso can make a poor
+  // diagonal view appear side-on, so the extra cue can only lower confidence.
+  const width = Math.min(1, f.across2d / SHOULDER_TORSO);
+  return def.plane === 'frontal' ? Math.min(width, front)
+    : Math.sqrt(Math.max(0, Math.min(1 - width * width, plane - front * front)));
 }
 /** Where the phone should stand for this lift's speed, in words ("the phone wasn't …", "film with the phone …"). */
-export const VIEW_ADVICE = { sagittal: 'side-on to you', frontal: 'in front of you or behind you', vertical: 'where your whole body is in the picture' };
+export const VIEW_ADVICE = { sagittal: 'side-on to you', frontal: 'in front of you or behind you', vertical: 'level with your torso and upright' };
 
 /**
  * Follows one lift through a clip or the live camera: picks the lifter, measures the lift's value
