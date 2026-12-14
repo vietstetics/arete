@@ -1,6 +1,35 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFrameClock, fileGrid } from '../services/live/frameClock.js';
+import { createFrameClock, fileGrid, watchFrames } from '../services/live/frameClock.js';
+
+test('a stalled video callback yields to new decoded frames once, and stops cleanly', (t) => {
+  let paint, callback, count = 1;
+  const now = performance.now(), times = [];
+  globalThis.requestAnimationFrame = fn => { paint = fn; return 1; };
+  globalThis.cancelAnimationFrame = () => { paint = null; };
+  t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; });
+  const video = {
+    readyState: 4, videoWidth: 720, videoHeight: 1280, currentTime: 0,
+    requestVideoFrameCallback(fn) { callback = fn; return 0; },
+    getVideoPlaybackQuality: () => ({ totalVideoFrames: count }),
+  };
+  const stop = watchFrames(video, time => times.push(time));
+  callback(now, { mediaTime: 0 });
+  callback(now + 33, { mediaTime: 0 });
+  video.currentTime = 0.4;
+  paint(now + 400);
+  callback(now + 410, { mediaTime: 0.41 });
+  video.currentTime = 0.42;
+  paint(now + 420);
+  count++;
+  video.currentTime = 0.44;
+  paint(now + 440);
+  assert.deepEqual(times.map(time => Math.round(time - now)), [0, 400, 440]);
+  stop();
+  assert.equal(paint, null);
+  callback(now + 480, { mediaTime: 0.48 });
+  assert.equal(times.length, 3);
+});
 
 test('camera uploads and extracted poses seek the same midpoints, never the video end', () => {
   for (const fps of [15, 24, 25, 30, 60]) {

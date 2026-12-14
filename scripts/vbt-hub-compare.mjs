@@ -4,6 +4,7 @@
 // frame at 30 fps, a fresh session), then its reps are lined up with the Vitruve's.
 //
 //   node scripts/vbt-hub-compare.mjs "Back/Pull-up" pullUp --height=167 [--json=out.json]
+//   --ordinal pairs by position only, for reviewed clips with the same number of reps.
 //
 // Lining up: the Vitruve logs every concentric it sees, ARETE counts reps and calls some short or unclear. The two
 // lists are aligned in order (dynamic programming): a pair costs how far its speed ratio is from the set's typical
@@ -18,6 +19,7 @@ import { repConcentric } from '../features/standard/services/velocity.js';
 import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
 import { LIFTS } from '../features/standard/services/liftTrackers.js';
 import { readSheet } from './vbt-hub/xlsx.mjs';
+import { flyVbtSpeed } from '../features/velocity/services/pecDeck.js';
 
 const args = process.argv.slice(2);
 const opt = (k) => (args.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null;
@@ -33,9 +35,10 @@ const col = (name) => head.findIndex((h) => h.startsWith(name));
 const C = { code: col('Video code'), set: col('Set'), rep: col('Rep'), v: col('Vitruve speed'), rom: col('Vitruve ROM') };
 const vit = new Map();
 for (const row of table.slice(1)) {
-  const code = row[C.code]; if (!code) continue;
+  const code = String(row[C.code] ?? '').trim(); if (!code) continue;
   if (!vit.has(code)) vit.set(code, []);
-  vit.get(code).push({ rep: row[C.rep], v: Number(row[C.v]), rom: Number(row[C.rom]) });
+  vit.get(code).push({ rep: row[C.rep], v: Number(row[C.v]), rom: Number(row[C.rom]),
+    variant: row[col('Variant')], view: row[col('Camera spot')], loadKg: row[col('Weight (kg)')] });
 }
 
 export function readClip(data, liftKey, hCm) {
@@ -50,7 +53,7 @@ export function readClip(data, liftKey, hCm) {
     const cv = repConcentric(s.traceOf(rep), rep, s.reps);
     const src = s.sourcesOf(rep), view = s.viewCheck(rep);
     return { n: rep.n, result: rep.result, startT: rep.startT, topT: rep.topT, isStandard: !!rep.isStandard,
-      viewOk: view.ok, view: view.score, ms: cv ? cv.mv * k : null, dist: cv ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null,
+      viewOk: view.ok, view: view.score, rate: cv?.mv, ms: cv ? cv.mv * k : null, dist: cv ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null,
       standIn: (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0), rangeM: Number.isFinite(rep.top) && Number.isFinite(rep.bottom) ? Math.abs(rep.top - rep.bottom) * LIFTS[liftKey].per * k : null };
   });
 }
@@ -107,11 +110,17 @@ for (const [code, v] of vit) {
   const reps = readClip(data, lift, heightCm);
   const again = readClip(data, lift, heightCm);
   const same = JSON.stringify(reps) === JSON.stringify(again);
-  // The set's typical ratio from reps paired in order, then aligned with it (twice: the second with the aligned ratio).
-  let ratio = median(reps.filter((r) => r.result === 'counted').map((r, i) => (v[i] ? r.ms / v[i].v : NaN))) || 1;
-  let al = align(v, reps, ratio);
-  ratio = median(al.filter((p) => p.vi != null && p.ai != null).map((p) => reps[p.ai].ms / v[p.vi].v)) || ratio;
-  al = align(v, reps, ratio);
+  let al;
+  if (args.includes('--ordinal')) {
+    if (v.length !== reps.length) throw new Error(`${code}: review alignment first (${v.length} readings, ${reps.length} detections)`);
+    al = v.map((_, i) => ({ vi: i, ai: i }));
+  } else {
+    // Estimate a typical ratio, then refine it once using the paired reps.
+    let ratio = median(reps.filter((r) => r.result === 'counted').map((r, i) => (v[i] ? r.ms / v[i].v : NaN))) || 1;
+    al = align(v, reps, ratio);
+    ratio = median(al.filter((p) => p.vi != null && p.ai != null).map((p) => reps[p.ai].ms / v[p.vi].v)) || ratio;
+    al = align(v, reps, ratio);
+  }
   const counts = { counted: reps.filter((r) => r.result === 'counted').length, short: reps.filter((r) => r.result === 'short').length, unclear: reps.filter((r) => r.result === 'unclear').length };
   const brief = args.includes('--brief');
   const pr = al.filter((p) => p.vi != null && p.ai != null && reps[p.ai].result === 'counted' &&
@@ -126,9 +135,11 @@ for (const [code, v] of vit) {
   if (!brief) console.log('  Vit#  Vit m/s  ARETE#  result    t(s)   ARETE m/s  ratio  range cm  dur s');
   for (const p of al) {
     const vr = p.vi != null ? v[p.vi] : null, ar = p.ai != null ? reps[p.ai] : null;
+    const flyVbtMps = lift === 'fly' && /^PDF-1214-[1345]$/.test(code) && vr?.variant === 'Fly' && vr.view === 'Front' && ar
+      ? flyVbtSpeed(ar.rate, { loadKg: vr.loadKg, result: ar.result, view: ar.view, estimate: ar.standIn > 0.3 || !ar.viewOk }) : null;
     const check = vr && ar ? (ar.result === 'counted' ? 'Match' : `ARETE ${ar.result}`) : vr ? 'Missed by ARETE' : 'Extra in ARETE';
     if (!brief) console.log(`  ${String(vr ? vr.rep : '').padStart(4)}  ${vr ? f2(vr.v).padStart(7) : '       '}  ${String(ar ? ar.n : '').padStart(6)}  ${(ar ? ar.result : '').padEnd(8)} ${ar ? ar.startT.toFixed(2).padStart(6) : '      '}  ${ar ? f2(ar.ms).padStart(9) : '         '}  ${vr && ar ? f2(ar.ms / vr.v).padStart(5) : '     '}  ${ar ? f2(ar.rangeM * 100).padStart(8) : '        '}  ${ar ? f2(ar.dur).padStart(5) : '     '}  ${check}`);
-    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, view: ar?.view ?? null, viewOk: ar?.viewOk ?? null, check });
+    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, view: ar?.view ?? null, viewOk: ar?.viewOk ?? null, check, flyVbtMps });
   }
 }
 // Pooled over every rep both counted (ARETE counted, Vitruve logged), no correction applied.
@@ -147,4 +158,13 @@ for (const [code, v] of vit) {
   }
 }
 const opJson = opt('json');
+if (args.includes('--ordinal') && lift === 'fly') {
+  const valid = out.filter(r => Number.isFinite(r.flyVbtMps) && r.vitruve > 0);
+  for (const fit of [true, false]) {
+    const group = valid.filter(r => (r.code === 'PDF-1214-1') === fit);
+    if (!group.length) continue;
+    const avg = fn => (group.reduce((sum, r) => sum + fn(r), 0) / group.length).toFixed(4);
+    console.log(`PDF-1214 ${fit ? 'fit' : 'held out'} n=${group.length} · MAE ${avg(r => Math.abs(r.flyVbtMps-r.vitruve))} m/s · bias ${avg(r => r.flyVbtMps-r.vitruve)} m/s · MAPE ${avg(r => 100*Math.abs(r.flyVbtMps/r.vitruve-1))}%`);
+  }
+}
 if (opJson) await writeFile(opJson, JSON.stringify({ exercise: exDir, lift, heightCm, rows: out }, null, 1));

@@ -14,17 +14,18 @@ const pct = (xs, q) => {
 const r = (v, k = 3) => (Number.isFinite(v) ? Math.round(v * 10 ** k) / 10 ** k : null);
 
 export function createFrameStats({ keepSecs = 900 } = {}) {
-  let frames = [], refused = 0, lags = [];
+  let frames = [], refused = 0, lags = [], cached = null;
   return {
     /** One analysed frame: its video time (s), the pose model's time for it (ms), how far behind the camera it ran (ms). */
     frame(t, { inferMs = null, lagMs = null } = {}) {
       if (!Number.isFinite(t)) return;
+      cached = null;
       frames.push(Number.isFinite(inferMs) ? { t, ms: inferMs } : { t });
       if (Number.isFinite(lagMs) && lagMs >= 0) { lags.push(lagMs); if (lags.length > 5000) lags.shift(); }
       while (frames.length > 1 && t - frames[0].t > keepSecs) frames.shift();
     },
     /** A frame the clock refused: a repeat of the last one, or earlier than it. */
-    refuse() { refused++; },
+    refuse() { refused++; cached = null; },
     /** The longest wait between analysed frames over [t0, t1] (s), the frames either side included. */
     maxGapIn(t0, t1) {
       let last = null, gap = 0;
@@ -48,20 +49,24 @@ export function createFrameStats({ keepSecs = 900 } = {}) {
       return { fps: span > 0 ? r((n - 1 - i) / span, 1) : null, inferMs: ms.length ? r(pct(ms, 0.5), 1) : null, maxGap: r(gap), refused, lagMs: lags.length ? r(lags[lags.length - 1], 1) : null };
     },
     summary() {
+      // The panel, rep list and saved record query the same stats per rep.
+      // Sort the frame intervals only once per update.
+      if (cached) return { ...cached };
       const s = frameTiming(frames);
       const dts = [];
       for (let i = 1; i < frames.length; i++) { const d = frames[i].t - frames[i - 1].t; if (d > 0) dts.push(d); }
       const mean = dts.length ? dts.reduce((a, b) => a + b, 0) / dts.length : 0;
       const sd = dts.length > 1 ? Math.sqrt(dts.reduce((a, b) => a + (b - mean) ** 2, 0) / (dts.length - 1)) : 0;
       const seen = s.frames + refused;
-      return {
+      cached = {
         frames: s.frames, duration: r(s.duration), fps: r(s.fps, 2), medianDt: r(s.medianDt, 4), dropped: s.dropped,
         refused, refusedShare: seen ? r(refused / seen, 4) : 0, maxGap: Number.isFinite(s.maxGap) ? r(s.maxGap) : null,
         intervalCv: mean > 0 ? r(sd / mean, 3) : null,
         inferMs: s.inferMs ? { median: r(s.inferMs.median, 1), p95: r(s.inferMs.p95, 1) } : null,
         lagMs: lags.length ? { median: r(pct(lags, 0.5), 1), p95: r(pct(lags, 0.95), 1) } : null,
       };
+      return { ...cached };
     },
-    reset() { frames = []; refused = 0; lags = []; },
+    reset() { frames = []; refused = 0; lags = []; cached = null; },
   };
 }

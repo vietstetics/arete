@@ -144,7 +144,7 @@ import { MUSCLE_ACTIONS } from './features/muscles/data/muscleActions.js';
 import { ISO_ACTIONS } from './features/isometric/data/actions.js';
 import { isoFigure, BONES } from './features/isometric/services/figure.js';
 import { pickPerson } from './features/standard/services/repEngine.js';
-import { createFrameClock } from './features/velocity/services/live/frameClock.js';
+import { watchFrames } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -255,10 +255,10 @@ function drawGhost() {
 addEventListener('resize', () => { if (phase === 'idle') drawGhost(); });
 
 // ── Camera, video file or demo ───────────────────────────
-let landmarker = null, stream = null, source = 'camera', phase = 'idle', rvfc = 0, raf = 0, demoRaf = 0;
+let landmarker = null, stream = null, source = 'camera', phase = 'idle', demoRaf = 0;
 let frameW = 0, frameH = 0, prevCenter = null, lastTs = -1, tsShift = 0, setLastMs = -Infinity;
 let trying = false, tryFrames = [], tryStartedAt = 0, recorder = null, recChunks = [], fileInfo = null, lastLive = 0;
-const clock = createFrameClock();
+let stopFrames = () => {};
 function setStatus(t, kind = '') { const el = $('status'); el.textContent = t; el.hidden = !t; el.className = 'status' + (kind ? ' ' + kind : ''); }
 
 async function loadTracker() {
@@ -273,8 +273,7 @@ async function loadTracker() {
 }
 function showLive() { $('setup').hidden = true; $('result').hidden = true; $('live').hidden = false; }
 function stopAll() {
-  if (rvfc && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(rvfc); rvfc = 0;
-  cancelAnimationFrame(raf); cancelAnimationFrame(demoRaf);
+  stopFrames(); cancelAnimationFrame(demoRaf);
   if (recorder && recorder.state !== 'inactive') try { recorder.stop(); } catch {}
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
 }
@@ -316,18 +315,10 @@ $('file').onchange = async () => {
   finally { $('file').value = ''; }
 };
 function begin() {
-  phase = 'live'; clock.reset(); setLastMs = -Infinity;
-  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) rvfc = video.requestVideoFrameCallback(onFrame);
-  else raf = requestAnimationFrame(loop);
+  stopFrames();
+  phase = 'live'; setLastMs = -Infinity;
+  stopFrames = watchFrames(video, processFrame, { file: source === 'file' });
 }
-function onFrame(now, md) {
-  rvfc = 0; if (phase !== 'live') return;
-  rvfc = video.requestVideoFrameCallback(onFrame);
-  const t = clock.time(md.mediaTime, now, { file: source === 'file', captureTime: md.captureTime });
-  if (t !== null) processFrame(t);
-}
-let lastVT = -1;
-function loop() { raf = requestAnimationFrame(loop); if (phase !== 'live' || video.readyState < 2 || video.currentTime === lastVT) return; lastVT = video.currentTime; processFrame(source === 'file' ? video.currentTime * 1000 : performance.now()); }
 function processFrame(tMs) {
   if (!(tMs > setLastMs) || !landmarker) return;
   setLastMs = tMs;

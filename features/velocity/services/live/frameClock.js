@@ -32,3 +32,63 @@ export function createFrameClock() {
     },
   };
 }
+
+// A playing MediaStream can keep painting while video frame callbacks stop
+// or repeat a timestamp. Switch once per stream to polling the player clock.
+// A display refresh by itself is never evidence of a new camera frame.
+export function watchFrames(video, consume, { file = false, refused = () => {} } = {}) {
+  const clock = createFrameClock();
+  let active = true, polling = false, callback = null, raf = null;
+  let lastGood = performance.now(), lastTime = -Infinity, lastPlayer = -Infinity;
+  let decoded = 0;
+  const ready = () => video.readyState >= 2 && video.videoWidth && video.videoHeight && !video.seeking;
+  function request() {
+    try { callback = video.requestVideoFrameCallback(next); }
+    catch { fallback(); }
+  }
+  function next(now, md) {
+    if (!active || polling) return;
+    request();
+    if (!ready() || polling) return;
+    const t = clock.time(md.mediaTime, now, { file, captureTime: md.captureTime });
+    if (t === null) { refused(); return; }
+    lastTime = t;
+    lastGood = performance.now();
+    lastPlayer = video.currentTime;
+    consume(t, md.captureTime > 0 ? md.captureTime : now);
+  }
+  function fallback() {
+    polling = true;
+    if (callback != null) video.cancelVideoFrameCallback?.(callback);
+    callback = null;
+    // The player and callback clocks may have different origins.
+    clock.reset();
+  }
+  function poll(now) {
+    if (!active) return;
+    raf = requestAnimationFrame(poll);
+    if (!ready() || video.paused || video.ended) return;
+    if (!polling) {
+      if (now - lastGood < 350) return;
+      fallback();
+    }
+    const media = video.currentTime;
+    if (!(media > lastPlayer)) return;
+    const count = video.getVideoPlaybackQuality?.().totalVideoFrames || 0;
+    if (count && count === decoded) return;
+    decoded = count;
+    lastPlayer = media;
+    const t = clock.time(media, now, { file });
+    if (t === null || t <= lastTime) return;
+    lastTime = t;
+    consume(t, null);
+  }
+  if (typeof video.requestVideoFrameCallback === 'function') request();
+  else fallback();
+  raf = requestAnimationFrame(poll);
+  return () => {
+    active = false;
+    cancelAnimationFrame(raf);
+    if (callback != null) video.cancelVideoFrameCallback?.(callback);
+  };
+}

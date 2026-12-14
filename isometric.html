@@ -186,7 +186,7 @@ import { pickPerson } from './features/standard/services/repEngine.js';
 import { ISO_ACTIONS, isoActionById, isoActionByName } from './features/isometric/data/actions.js';
 import { isoFigure, BONES } from './features/isometric/services/figure.js';
 import { MUSCLE_ACTIONS } from './features/muscles/data/muscleActions.js';
-import { createFrameClock } from './features/velocity/services/live/frameClock.js';
+import { watchFrames } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 
@@ -215,8 +215,9 @@ let targetSec = 6, rpe = null;
 let landmarker = null, stream = null, wakeLock = null, audio = null, source = 'camera', starting = false;
 let phase = 'idle';            // idle | relax | countdown | push | result | done
 let frames = [], side = null, baseline = null, phaseAt = 0, lastCheck = 0, prevCenter = null, lastLive = 0, beeped = -1;
-let pushStartMs = 0, rvfc = 0, raf = 0, lastTs = -1, tsShift = 0, setLastMs = -Infinity;
-const clock = createFrameClock(), motion = createMotionWatch();
+let pushStartMs = 0, lastTs = -1, tsShift = 0, setLastMs = -Infinity;
+const motion = createMotionWatch();
+let stopFrames = () => {};
 const pushes = [];
 let frameW = 0, frameH = 0;      // the picture's size in pixels (the video's, or the demo's)
 let demoRaf = 0, demoRelaxAt = 0;
@@ -386,8 +387,7 @@ $('file').addEventListener('change', async () => {
 
 function showLive() { $('setup').hidden = true; $('live').hidden = false; $('finish').hidden = true; $('idle').hidden = true; }
 function stopCamera() {
-  if (rvfc && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(rvfc); rvfc = 0;
-  cancelAnimationFrame(raf); cancelAnimationFrame(demoRaf);
+  stopFrames(); cancelAnimationFrame(demoRaf);
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
   motion.stop();
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
@@ -409,27 +409,11 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 function begin() {
-  clock.reset(); setLastMs = -Infinity;
+  stopFrames();
+  setLastMs = -Infinity;
   startRelax();
-  const RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
-  if (RVFC) rvfc = video.requestVideoFrameCallback(onVideoFrame);
-  else raf = requestAnimationFrame(loop);
+  stopFrames = watchFrames(video, processFrame, { file: source === 'file' });
 }
-function onVideoFrame(now, md) {
-  rvfc = 0;
-  if (phase === 'idle' || phase === 'done') return;
-  rvfc = video.requestVideoFrameCallback(onVideoFrame);
-  const t = clock.time(md.mediaTime, now, { file: source === 'file', captureTime: md.captureTime });
-  if (t !== null) processFrame(t);
-}
-let lastVideoT = -1;
-function loop() {
-  raf = requestAnimationFrame(loop);
-  if (phase === 'idle' || phase === 'done' || video.readyState < 2 || video.currentTime === lastVideoT) return;
-  lastVideoT = video.currentTime;
-  processFrame(source === 'file' ? video.currentTime * 1000 : performance.now());
-}
-
 // The pose model needs times that only ever increase, across a camera and then a file.
 function processFrame(tMs) {
   if (!(tMs > setLastMs) || !landmarker) return;

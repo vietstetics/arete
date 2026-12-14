@@ -155,7 +155,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
 import { createPatchTracker } from './features/velocity/services/vision/patchTracker.js';
 import { calibrate, heightsFrom, measureMachineSet, minRomFor, FLAG_TEXT } from './features/velocity/services/machineSet.js';
 import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
-import { createFrameClock } from './features/velocity/services/live/frameClock.js';
+import { watchFrames } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { buildSetRecord, saveSetRecord, listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
@@ -172,7 +172,8 @@ try { $('code').value = sessionStorage.getItem('arete.machinecam.code') || ''; }
 const videoCode = () => { const v = String($('code').value || '').trim().toUpperCase(); return codeIn(v) || (v || null); };
 $('code').addEventListener('input', () => { try { sessionStorage.setItem('arete.machinecam.code', $('code').value); } catch {} });
 const video = $('video'), overlay = $('overlay'), demoCv = $('demo-cv');
-const grabber = createFrameGrabber(), clock = createFrameClock(), motion = createMotionWatch();
+const grabber = createFrameGrabber(), motion = createMotionWatch();
+let stopFrames = () => {};
 const STORE = 'arete.machinecam';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
 const remember = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} };
@@ -184,7 +185,7 @@ $('ex').innerHTML = MACHINE.map((x) => `<option value="${x.id}"${start && start.
 const exId = () => $('ex').value;
 if (!params.get('exercise')) { const back = $('back'); back.href = 'index.html'; back.setAttribute('aria-label', 'Back home'); }
 
-let source = 'camera', stream = null, wakeLock = null, rvfc = 0, raf = 0, demoRaf = 0, starting = false;
+let source = 'camera', stream = null, wakeLock = null, demoRaf = 0, starting = false;
 let phase = 'idle';          // idle | calib | live | done
 let frameW = 0, frameH = 0, still = null, stillImg = null, taps = [], dir = 'away', tracker = null, cal = null, track = [], startedMs = 0, lastLive = 0, result = null;
 
@@ -276,23 +277,9 @@ let clipRec = null;
 
 // ── Frames ──
 function begin() {
-  clock.reset(); lastVT = -1;
+  stopFrames();
   if (source === 'demo') { demoRaf = requestAnimationFrame(demoLoop); return; }
-  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) rvfc = video.requestVideoFrameCallback(onVideoFrame);
-  else raf = requestAnimationFrame(loop);
-}
-function onVideoFrame(now, md) {
-  rvfc = video.requestVideoFrameCallback(onVideoFrame);
-  const t = clock.time(md.mediaTime, now, { file: source === 'file', captureTime: md.captureTime });
-  if (t !== null) frame(t / 1000);
-}
-let lastVT = -1;
-function loop() {
-  raf = requestAnimationFrame(loop);
-  if (video.readyState < 2 || video.currentTime === lastVT) return;
-  lastVT = video.currentTime;
-  const t = clock.time(lastVT, performance.now(), { file: source === 'file' });
-  if (t !== null) frame(t / 1000);
+  stopFrames = watchFrames(video, t => frame(t / 1000), { file: source === 'file' });
 }
 let t0 = NaN;
 function frame(t) {
@@ -410,8 +397,7 @@ $('start').onclick = () => begin2('camera');
 $('file').onchange = () => { const f = $('file').files[0]; $('file').value = ''; if (f) begin2('file', f); };
 $('demo').onclick = () => begin2('demo');
 function stopMedia() {
-  if (rvfc && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(rvfc); rvfc = 0;
-  cancelAnimationFrame(raf); cancelAnimationFrame(demoRaf);
+  stopFrames(); cancelAnimationFrame(demoRaf);
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
   motion.stop(); if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   if (source === 'file') video.pause();
