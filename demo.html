@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arete Demo</title>
+<style>
+body{font:16px system-ui;background:#f4f4ef;color:#172421;margin:0;padding:32px}
+main{max-width:480px;margin:12vh auto}
+[hidden]{display:none!important}
+button,a{display:inline-block;border:1px solid;padding:10px 16px;border-radius:12px;font:inherit;color:inherit;background:white;margin:4px 4px 4px 0}
+</style>
+<main>
+  <h1>Arete demo</h1>
+  <p>Open a fictional athlete’s training, velocity, nutrition and health history. Changes stay in this browser tab.</p>
+  <button id="start">Start fresh demo</button>
+  <a href="index.html" id="resume" hidden>Resume demo</a>
+  <button id="exit">Exit to my app</button>
+  <p id="status" role="status"></p>
+</main>
+<script type="module" src="js/demo.js"></script>
+</html>

@@ -16,6 +16,43 @@
  *  Until CFG is filled, the app runs locally (no login wall), so nothing
  *  breaks before you're ready.
  * ==========================================================================*/
+// The demo entry point seeds an isolated store for this tab before opening Home.
+const areteHasDemoData = () => {
+  try { return sessionStorage.getItem('arete-demo-data') !== null; }
+  catch { return false; }
+};
+window.addEventListener('pageshow', event => {
+  if (event.persisted && Boolean(window.ARETE_DEMO) !== areteHasDemoData()) location.reload();
+});
+if (areteHasDemoData()) {
+  const demoKey = 'arete-demo-data';
+  const read = () => JSON.parse(sessionStorage.getItem(demoKey)) || {};
+  const save = data => sessionStorage.setItem(demoKey, JSON.stringify(data));
+  Object.defineProperty(window, 'localStorage', { value: {
+    get length() { return Object.keys(read()).length; },
+    key(index) { return Object.keys(read())[index] ?? null; },
+    getItem(key) { return Object.hasOwn(read(), key) ? read()[key] : null; },
+    setItem(key, value) { save({ ...read(), [key]: String(value) }); },
+    removeItem(key) { const data = read(); delete data[key]; save(data); },
+    clear() { save({}); },
+  } });
+  window.ARETE_DEMO = true;
+  const factory = window.indexedDB;
+  if (factory) {
+    for (const method of ['open', 'deleteDatabase']) {
+      const original = factory[method].bind(factory);
+      factory[method] = (name, ...args) => original('arete-demo:' + name, ...args);
+    }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const badge = document.createElement('a');
+    badge.href = 'demo.html';
+    badge.textContent = 'Demo · Exit';
+    badge.style.cssText = 'position:fixed;top:env(safe-area-inset-top,0px);right:10px;z-index:2147483647;background:#172421;color:white;border-radius:20px;padding:5px 10px;font:600 11px system-ui;text-decoration:none';
+    document.body.append(badge);
+  });
+}
+
 window.Auth = (() => {
   const CFG = {
     url:     'https://infduomurmdldywucfof.supabase.co',
@@ -23,7 +60,7 @@ window.Auth = (() => {
   };
 
   let client = null, loadingPromise = null, watching = false;
-  const isConfigured = () => !!(CFG.url && CFG.anonKey);
+  const isConfigured = () => !window.ARETE_DEMO && !!(CFG.url && CFG.anonKey);
 
   function loadSDK() {
     if (window.supabase && window.supabase.createClient) return Promise.resolve(window.supabase);

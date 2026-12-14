@@ -128,5 +128,19 @@ try {
   assert.deepEqual(camera.errors, []);
   await camera.page.close();
 
+  const demo = await open('demo.html');
+  const demoPage = demo.page;
+  await demoPage.evaluate(() => localStorage.setItem('jarvis_workouts', 'real-account-sentinel'));
+  await Promise.all([demoPage.waitForNavigation(), demoPage.click('#start')]);
+  await demoPage.goto(base+'/velocity.html');
+  await demoPage.waitForSelector('#latest');
+  assert.match(await demoPage.$eval('#section', el => el.textContent), /Best rep/);
+  assert.equal(await demoPage.evaluate(() => Auth.isConfigured()), false);
+  await demoPage.goto(base+'/demo.html');
+  await Promise.all([demoPage.waitForNavigation(), demoPage.click('#exit')]);
+  assert.equal(await demoPage.evaluate(() => localStorage.getItem('jarvis_workouts')), 'real-account-sentinel');
+  assert.deepEqual(demo.errors, []);
+  await demoPage.close();
+
   console.log('Velocity views, corrections, targets, empty state, logger and camera passed.');
 } finally { await browser.close(); server.close(); }

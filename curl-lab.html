@@ -859,7 +859,7 @@ const CALIB_HEIGHT_SECS = 0.3;
 
 const $ = (id) => document.getElementById(id);
 const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
-const demo = new URLSearchParams(location.search).has('demo');
+const demo = window.ARETE_DEMO || new URLSearchParams(location.search).has('demo');
 // Calibration mode (calibrate.html): the set goes back to the calibration page when it ends, with its code,
 // the Vitruve exercise it was recorded for, and (for an uploaded video) the clip key in the phone's video store.
 // What's measured comes from the exercise's tracking profile in the URL (cameraPlan.js): nothing to tap or pick.
@@ -2680,7 +2680,7 @@ function currentLiveRecord() {
   return record;
 }
 function persistTrackedSet(updateTypedRir = false) {
-  if (!counter?.reps.length || (demo && !chainCtx)) return null;
+  if (!counter?.reps.length || (demo && !chainCtx && !window.ARETE_DEMO)) return null;
   const record = currentLiveRecord();
   let saved = false;
   try { saveSetRecord(localStorage, record); saved = true; } catch {}

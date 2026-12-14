@@ -12,6 +12,7 @@
 // (npm run dev), never on the live site. The pairing key from the printed link is kept before any
 // redirect to login, then taken out of the address bar.
 (function () {
+  if (window.ARETE_DEMO) return;
   var h = location.hostname;
   if (!/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/.test(h) && !/\.local$/.test(h)) return;
   try {
