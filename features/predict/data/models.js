@@ -83,10 +83,10 @@ export const MODELS = [
     evidence: ['greig-2023', 'marston-2022'], equation: 'Two fitted profiles (a, b) with their calibration points and uncertainty',
     inputs: { from: 'lv-profile-ols', sameMeasurement: true }, assumptions: ['Profiles share measurement definition and calibration method.'],
     limitations: ['A change in slope or intercept is not a specific physiological adaptation.'] }),
-  M({ id: 'readiness-baseline', name: 'Performance readiness (standardised warm-up deviation)', type: 'performance-readiness', kind: 'individually-fitted', status: 'personal-calibration-required', category: 'CALCULATED',
+  M({ id: 'readiness-baseline', version: '2.0.0', name: 'Performance readiness (standardised warm-up deviation)', type: 'performance-readiness', kind: 'individually-fitted', status: 'personal-calibration-required', category: 'CALCULATED',
     evidence: ['hopkins-2000', 'weir-2005', 'weakley-2021', 'hirsch-2025'],
-    equation: 'Deviation% = (today − baseline) / baseline × 100; baseline = mean of earlier comparable sessions; TE = SD(consecutive differences)/√2; SDC95 = 1.96 × √2 × TE',
-    inputs: { metric: 'mean-concentric-velocity', units: ['m/s'], quantities: LINEAR_QUANTITIES, sameLoad: true, maximalIntent: true, comparableSessions: 'three or more for a variability estimate' },
+    equation: 'Deviation% = (today − baseline) / baseline × 100; baseline = median of earlier comparable sessions; TE = SD(consecutive differences)/√2; SDC95 = 1.96 × √2 × TE',
+    inputs: { metric: 'mean-concentric-velocity', units: ['m/s'], quantities: LINEAR_QUANTITIES, sameLoad: true, maximalIntent: true, comparableSessions: 'five or more for the median and variability estimate' },
     assumptions: ['Comparable warm-up conditions, maximal intent, same load and point.', 'No trend within the window beyond what consecutive differences remove.', 'Errors similar in size across sessions.'],
     limitations: ['An observed velocity deviation, not physiological readiness, recovery or nervous-system fatigue.', 'No score out of 100; no diagnosis.'] }),
 

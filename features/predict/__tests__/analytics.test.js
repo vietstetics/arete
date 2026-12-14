@@ -78,7 +78,7 @@ test('between-set change and recovery ratio: first valid rep, same load, compati
   const lens = setRecord([0.5]); lens.lens = '0.5x';
   assert.equal(startComparison(adaptSet(lens), ref).status, 'unavailable', 'other lens');
   assert.equal(startComparison(A([0.5], { units: 'relative' }), ref).status, 'unavailable', 'relative units');
-  assert.ok(sameLoad(101, 100) && !sameLoad(103, 100));
+  assert.ok(sameLoad(100, 100) && !sameLoad(101, 100));
 });
 
 test('a session series compares each set with the first comparable set and records rest', () => {
@@ -94,20 +94,20 @@ test('a session series compares each set with the first comparable set and recor
 const session = (i, v, extra = {}) => A([v, v * 0.97], { session: i, setNumber: 1, ...extra });
 
 test('readiness variability is the person’s own typical error, exactly as defined', () => {
-  const obs = [0.60, 0.62, 0.59, 0.63].map((value, i) => ({ value, at: i }));
+  const obs = [0.60, 0.62, 0.59, 0.63, 0.61].map((value, i) => ({ value, at: i }));
   const b = readinessBaseline(obs);
-  const diffs = [0.02, -0.03, 0.04], m = diffs.reduce((a, x) => a + x) / 3;
-  const te = Math.sqrt(diffs.reduce((a, x) => a + (x - m) ** 2, 0) / 2) / Math.SQRT2;
+  const diffs = [0.02, -0.03, 0.04, -0.02], m = diffs.reduce((a, x) => a + x) / diffs.length;
+  const te = Math.sqrt(diffs.reduce((a, x) => a + (x - m) ** 2, 0) / 3) / Math.SQRT2;
   close(b.typicalError, te); close(b.sdc95, 1.96 * Math.SQRT2 * te); close(b.baseline, 0.61);
   assert.equal(readinessBaseline(obs.slice(0, 2)).sdc95, null, 'two sessions give no variability');
-  assert.equal(MIN_VARIABILITY_SESSIONS, 3);
+  assert.equal(MIN_VARIABILITY_SESSIONS, 5);
 });
 
 test('readiness classifies only against personal variability: no universal percentages', () => {
-  // Noisy history: an 8% drop is within this person's usual variation.
+  // Noisy history: a small drop is within this person's usual variation.
   const noisy = [0.55, 0.65, 0.56, 0.66, 0.57].map((v, i) => session(i, v));
   const r1 = readiness(session(9, 0.55), noisy);
-  assert.equal(r1.status, 'ok'); assert.equal(r1.classification, 'within'); assert.ok(r1.diffPct < -7);
+  assert.equal(r1.status, 'ok'); assert.equal(r1.classification, 'within'); assert.ok(r1.diffPct < -3);
   // Very steady history: a 2% drop is below this person's usual variation.
   const steady = [0.600, 0.601, 0.600, 0.601, 0.600].map((v, i) => session(i, v));
   const r2 = readiness(session(9, 0.588), steady);
@@ -117,9 +117,9 @@ test('readiness classifies only against personal variability: no universal perce
   for (const r of [r1, r2]) assert.doesNotMatch(JSON.stringify(r), /under-recovered|primed|overtrain|fatigued|score/i);
 });
 
-test('readiness: fewer than three sessions shows the difference but no class; none shows nothing', () => {
+test('readiness: fewer than five sessions withholds a baseline', () => {
   const r = readiness(session(9, 0.55), [session(1, 0.6), session(2, 0.6)]);
-  assert.equal(r.classification, 'insufficient'); assert.equal(r.sdc95, null); assert.ok(r.diffPct < 0);
+  assert.equal(r.status, 'unavailable'); assert.equal(r.sessions, 2); assert.equal(r.diffPct, undefined);
   assert.equal(readiness(session(9, 0.55), []).status, 'unavailable');
   assert.equal(readiness(session(9, 0.55, { maximalIntent: false }), [session(1, 0.6)]).status, 'unavailable');
 });
@@ -133,14 +133,14 @@ test('readiness uses one set per earlier session, same load and key, never today
 
 test('the logger entry point keeps the logger’s shape with the new levels', () => {
   const rec = (i, v) => ({ record: setRecord([v], { session: i }), loadKg: 100, sessionId: `w-${i}`, at: T0 + i * 3 * 864e5 });
-  const r = speedReadiness(rec(9, 0.6), [rec(1, 0.6), rec(2, 0.62), rec(3, 0.59), rec(4, 0.61)]);
+  const r = speedReadiness(rec(9, 0.6), [rec(1, 0.6), rec(2, 0.62), rec(3, 0.59), rec(4, 0.61), rec(5, 0.6)]);
   assert.equal(r.status, 'ok'); assert.ok(['above', 'within', 'below'].includes(r.level));
   assert.ok(Number.isFinite(r.usual) && Number.isFinite(r.sdc95) && Array.isArray(r.actions));
   assert.equal(speedReadiness(rec(9, 0.6), []).status, 'unavailable');
 });
 
 test('same-load progression: against the previous comparable session, judged by typical error', () => {
-  const hist = [0.60, 0.61, 0.60, 0.62].map((v, i) => session(i, v));
+  const hist = [0.60, 0.61, 0.60, 0.61, 0.62].map((v, i) => session(i, v));
   const p = sameLoadProgression(session(9, 0.66), hist);
   assert.equal(p.status, 'ok'); close(p.changePct, (0.66 - 0.62) / 0.62 * 100);
   assert.equal(p.best.isCurrentBest, true); assert.equal(typeof p.beyondTypicalVariation, 'boolean');

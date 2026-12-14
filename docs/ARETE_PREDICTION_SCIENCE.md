@@ -1,6 +1,6 @@
 # ARETE Predict: prediction science
 
-Generated from the evidence registry (`features/predict/data/evidence.js`, 2026-12-10) and the model registry (`features/predict/data/models.js`, 1.0.0) by `npm run predict:science-doc`, for engine 1.0.0. Edit the registries, then regenerate: `npm run predict:science-audit` fails when this file is out of date.
+Generated from the evidence registry (`features/predict/data/evidence.js`, 2026-12-10) and the model registry (`features/predict/data/models.js`, 1.0.0) by `npm run predict:science-doc`, for engine 2.0.0. Edit the registries, then regenerate: `npm run predict:science-audit` fails when this file is out of date.
 
 ## What ARETE Predict is
 
@@ -49,9 +49,9 @@ Each rule is tested on the person’s own sets, predicting later data only from 
 
 - **1RM:** At least one later measured 1RM predicted only from earlier data on this setup, a mean absolute percentage error of 10% or less (spec §52 engineering objective), and ranges not shown to contain fewer outcomes than stated.
 - **Loads from the profile:** At least one later set predicted from an earlier profile (the next calibration session, or a later training set inside the calibrated weights), with ranges not shown to contain fewer outcomes than stated.
-- **Repetitions and RIR:** Tested on the latest session with confirmed failure sets, which the shown model never saw: mean absolute error of 2 repetitions or less (spec §52 engineering objective), and ranges not shown to contain fewer outcomes than stated.
+- **Repetitions and RIR:** Tested on the latest session with confirmed failure sets, which the shown model never saw: mean absolute error of 1 repetitions or less (spec §52 engineering objective), and ranges not shown to contain fewer outcomes than stated.
 
-Provisional objectives: estimated-1RM mean absolute percentage error ≤ 10%; RIR and repetition mean absolute error ≤ 2 repetitions.
+Provisional objectives: estimated-1RM mean absolute percentage error ≤ 10%; RIR and repetition mean absolute error ≤ 1 repetitions.
 
 ## Uncertainty
 
@@ -523,7 +523,7 @@ Provisional objectives: estimated-1RM mean absolute percentage error ≤ 10%; RI
 
 ### Performance readiness
 
-#### Performance readiness (standardised warm-up deviation) (`readiness-baseline` v1.0.0)
+#### Performance readiness (standardised warm-up deviation) (`readiness-baseline` v2.0.0)
 
 | Field | Value |
 | --- | --- |
@@ -531,8 +531,8 @@ Provisional objectives: estimated-1RM mean absolute percentage error ≤ 10%; RI
 | State | Personal calibration required (`personal-calibration-required`) |
 | Result class | Calculation: shown as CALCULATED |
 | Training views | Yes, when its inputs are valid |
-| Equation | Deviation% = (today − baseline) / baseline × 100; baseline = mean of earlier comparable sessions; TE = SD(consecutive differences)/√2; SDC95 = 1.96 × √2 × TE |
-| Inputs | metric: mean-concentric-velocity; units: m/s; quantities: vertical-bar-velocity, landmark-velocity, path-speed; sameLoad: true; maximalIntent: true; comparableSessions: three or more for a variability estimate |
+| Equation | Deviation% = (today − baseline) / baseline × 100; baseline = median of earlier comparable sessions; TE = SD(consecutive differences)/√2; SDC95 = 1.96 × √2 × TE |
+| Inputs | metric: mean-concentric-velocity; units: m/s; quantities: vertical-bar-velocity, landmark-velocity, path-speed; sameLoad: true; maximalIntent: true; comparableSessions: five or more for the median and variability estimate |
 | Coefficients | None |
 | Coefficient source | none |
 | Needs further evidence | No |

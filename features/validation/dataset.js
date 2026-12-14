@@ -96,19 +96,47 @@ export function buildPairs(idx, { sessions = idx.sessions, predictionsFor = (s) 
   return { pairs, sets, excluded, perSession };
 }
 
+/** First live threshold crossing, with identical rep coverage required for both instruments. */
+export function crossingAgreement(groups, threshold = 20) {
+  if (!Number.isFinite(threshold) || threshold <= 0 || threshold >= 100) return null;
+  const first = (rows, key) => {
+    let best = 0;
+    return rows.findIndex(row => {
+      best = Math.max(best,row[key]);
+      return 100 * (best-row[key])/best >= threshold - 1e-9;
+    });
+  };
+  let exact = 0, early = 0, late = 0, missed = 0, falseAlerts = 0, n = 0;
+  for (const rows of groups) {
+    if (rows.length < 2 || rows.some(p => !fin(p.arete) || !fin(p.ref) || p.arete <= 0 || p.ref <= 0)) continue;
+    const a = first(rows,'arete'), r = first(rows,'ref');
+    n++;
+    if (a === r) exact++;
+    else if (a < 0) missed++;
+    else if (r < 0) falseAlerts++;
+    else if (a < r) early++;
+    else late++;
+  }
+  return { threshold, n, exact, early, late, missed, falseAlerts, accuracy: n ? exact/n : null };
+}
+
 /** The full summary a report or the lab shows. */
 export function summarise({ pairs, sets, excluded }, { targets, minPairs } = {}) {
   const valid = pairs.filter((p) => fin(p.arete) && fin(p.ref));
   const bySet = new Map(); for (const p of valid) { if (!bySet.has(p.session)) bySet.set(p.session, []); bySet.get(p.session).push(p); }
   const rom = pairedMae(valid, 'areteRom', 'refRom', 100), timing = pairedMae(valid, 'areteDur', 'refDur', 1000), peak = pairedMae(valid, 'aretePeak', 'refPeak');
-  const vl = velocityLossError([...bySet.values()].map((ps) => ps.sort((a, b) => a.refIndex - b.refIndex)));
+  const complete = sets.filter(s => s.counted === s.matched && s.references === s.matched && bySet.get(s.session)?.length === s.matched)
+    .map(s => bySet.get(s.session).sort((a,b) => a.refIndex-b.refIndex))
+    .filter(ps => ps.every((p,i) => p.arete > 0 && p.ref > 0 && (!i || p.repIndex > ps[i-1].repIndex)));
+  const vl = velocityLossError(complete);
   const summary = {
     agreement: agreement(valid), detection: detection(sets),
     romMaeCm: rom.mae, romN: rom.n, timingMaeMs: timing.mae, timingN: timing.n, peakMae: peak.mae, peakN: peak.n,
+    crossings: [10,20,30,40].map(t => crossingAgreement(complete,t)),
     velocityLossMaePts: vl.mae, velocityLossSets: vl.sets, excluded, pairsWithoutSpeed: pairs.length - valid.length,
   };
   if (targets) summary.targets = { initial: judgeTargets(summary, targets.initial, minPairs), advanced: judgeTargets(summary, targets.advanced, minPairs) };
-  summary.groups = Object.fromEntries(['exercise', 'condition', 'participant', 'angle', 'distance', 'orientation', 'device', 'speedBand', 'algorithm', 'partition'].map((k) => [k, byGroup(valid, k)]));
+  summary.groups = Object.fromEntries(['exercise', 'condition', 'participant', 'angle', 'distance', 'cameraHeight', 'lens', 'orientation', 'device', 'speedBand', 'algorithm', 'partition'].map((k) => [k, byGroup(valid, k)]));
   summary.groups.view = byGroup(valid, (p) => (fin(p.view) ? (p.view >= 0.9 ? '≥ 0.90' : p.view >= 0.7 ? '0.70–0.90' : '< 0.70') : 'not recorded'));
   return summary;
 }

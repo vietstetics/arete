@@ -6,13 +6,12 @@
 // The earlier personal-v1 models (session-weighted ridge RIR, a load–MCV line through maximal-intent sets,
 // RPE = 10 − RIR and an optional Epley estimate) are retired; docs/ARETE_PREDICTION_SCIENCE.md lists what replaced each
 // and why. Estimates read 'available' only when Predict shows them: a passed personal evaluation, a supported
-// exercise, no gate, and the experimental setting on (context.experimental, else the stored setting).
+// exercise, no gate, and explicit research mode, never an old device preference.
 //
 // The identity helpers are unchanged: they key camera sets by person, exercise, equipment, source and lens, units and
 // metric (lens.test.js). Predict's own comparability key (measurement.js) adds the measured point and versions.
 import { adaptSet } from '../../predict/services/measurement.js';
 import { predictForSet, ENGINE_VERSION } from '../../predict/services/engine.js';
-import { experimentalEnabled } from '../../predict/services/eligibility.js';
 import { appendPredictions } from '../../predict/services/store.js';
 
 export const MODEL_VERSION = `arete-predict-${ENGINE_VERSION}`;
@@ -63,7 +62,7 @@ export function pageShape(it, { wholeRepetitions = false } = {}) {
 export function predictionsForSet(record, historyRecords = [], context = {}) {
   const set = adaptSet(record, context);
   const history = (Array.isArray(historyRecords) ? historyRecords : []).filter((r) => r && r.id !== record.id).map((r) => adaptSet(r));
-  const experimental = context.experimental ?? experimentalEnabled(context.storage ?? globalThis.localStorage);
+  const experimental = context.experimental === true;
   const result = predictForSet(set, history, { experimental, measuredMaxima: context.measuredMaxima ?? [], targetVelocity: context.targetVelocity ?? null,
     incrementKg: context.incrementKg ?? null, vlThresholdPct: context.vlThresholdPct ?? record.vlThreshold?.thresholdPct ?? null, generatedAt: context.now ?? Date.now() });
   const i = result.items;

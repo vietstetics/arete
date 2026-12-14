@@ -31,12 +31,25 @@ export function profileForRecord(record = {}, { exerciseName, equipmentId, userI
   };
   return ['userId','exerciseId','equipmentId','source','units','metric'].every((k) => typeof profile[k] === 'string' && profile[k]) ? profile : null;
 }
-/** Local records retain their original session and athlete; workout copies win over an older standalone copy. */
+/** Resolve calibration edits by capture ID without rewriting source observations. */
+export function calibrationReviews(storage) {
+  const reviews = new Map();
+  try {
+    for (const review of JSON.parse(storage.getItem('arete_calibration_sets') || '[]')) {
+      if (!review?.recordId || review.synthetic) continue;
+      if ((reviews.get(review.recordId)?.updatedAt ?? -1) <= (review.updatedAt ?? 0)) reviews.set(review.recordId, review);
+    }
+  } catch { /* A malformed review must not prevent opening the workout. */ }
+  return reviews;
+}
 export function gatherPredictionHistory(storage) {
-  const records = new Map(); let anonymous = 0;
+  const records = new Map(), reviews = calibrationReviews(storage);
+  let anonymous = 0;
   const add = (record) => {
     if (!record || !Array.isArray(record.reps)) return;
-    records.set(record.id || `legacy-${anonymous++}`, { ...record });
+    const review = reviews.get(record.id);
+    records.set(record.id || `legacy-${anonymous++}`, review ? { ...record, annotations: review.annotations,
+      reviewId: review.id, reviewRevision: review.revision } : { ...record });
   };
   listSetRecords(storage).forEach(add);
   let workouts = [], active = null;
@@ -48,7 +61,8 @@ export function gatherPredictionHistory(storage) {
       userId: set.velocity.userId || workout.userId || null,
       exercise: exercise.name, exerciseId: canonicalExerciseId(exercise.name),
       equipmentKey: set.velocity.equipmentKey || equipmentKeyFor(exercise),
-      sessionId: set.velocity.sessionId || workout.id,
+      sessionId: set.velocity.sessionId || workout.id, workoutId: workout.id, setId: set.id ?? set.velocity.setId,
+      controlledTempo: set.controlledTempo ?? set.velocity.controlledTempo,
       reportedEffort: set.reportedEffort || set.velocity.reportedEffort || null,
       failureEndpoint: set.failureEndpoint || set.velocity.failureEndpoint || null,
       rirEndpoint: set.rirEndpoint || set.velocity.rirEndpoint || null,

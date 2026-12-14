@@ -28,10 +28,10 @@ test('exercise summary: sessions and the last top set across all workouts', () =
   assert.deepEqual(exerciseSummary('back squat', w), { name: 'back squat', sessions: 2, last: { weight: 110, reps: 2, at: D(9) } });
 });
 
-test('tracked weights group loads within 2.5% and count each set once (in-workout and standalone copies)', () => {
+test('tracked weights keep distinct loads separate and count each set once (in-workout and standalone copies)', () => {
   const w = [wk('w1', 2, [sq([s(100, 3, { velocity: rec('a', D(2), 0.5) }), s(80, 5, { velocity: rec('b', D(2), 0.7, { loadKg: 80 }) })])])];
   const standalone = [rec('a', D(2), 0.5, { exercise: 'Back Squat' }), rec('c', D(5), 0.55, { exercise: 'Back Squat', loadKg: 101 })];
-  assert.deepEqual(trackedWeights('Back Squat', w, standalone), [{ loadKg: 101, sets: 2, sessions: 2 }, { loadKg: 80, sets: 1, sessions: 1 }]);
+  assert.deepEqual(trackedWeights('Back Squat', w, standalone), [{ loadKg: 101, sets: 1, sessions: 1 }, { loadKg: 100, sets: 1, sessions: 1 }, { loadKg: 80, sets: 1, sessions: 1 }]);
 });
 
 test('speed at a weight: first set of each session, change from first to latest; faster = easier', () => {

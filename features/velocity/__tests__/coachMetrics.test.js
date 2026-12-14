@@ -124,9 +124,9 @@ test('absent derivatives and power remain explicitly unavailable without hiding 
   assert.equal(m.summary.mpv, null);
   assert.equal(m.summary.avgPower, null);
   assert.equal(m.summary.peakForce, null);
-  assert.match(html, /Average power/);
-  assert.match(html, /Peak power/);
-  assert.match(html, /Peak force/);
+  assert.doesNotMatch(html, /Average power/);
+  assert.doesNotMatch(html, /Peak power/);
+  assert.doesNotMatch(html, /Peak force/);
   assert.match(html, /Unavailable/);
   assert.equal(m.summary.lossPct, null, 'one rep cannot describe a velocity loss trend');
 });

@@ -314,8 +314,8 @@ export function exerciseProfileHtml(storage, exerciseName) {
   const { sets } = predictionDataset(storage);
   const own = sets.filter((s) => norm(s.exercise.name) === norm(exerciseName) && comparabilityKey(s));
   const profiles = [...currentProfiles(own).values()];
-  const shown = profiles.filter((p) => p.status === 'available').slice(0, 3);
-  const link = '<a href="velocity.html#predict">Open Predict</a>';
+  const shown = profiles.filter((p) => p.status === 'available' && p.distinctLoads >= 3 && !p.needsReview).slice(0, 3);
+  const link = '<a href="velocity.html#profile">Open profile</a>';
   if (!shown.length) {
     const why = profiles.at(-1)?.reasons?.map((r) => r.detail || r.message).join(' ') || 'Mark rested sets at three or more weights as load–velocity calibration sets.';
     return `<div class="velocity-summary velocity-detail">Load–velocity profile: build it from calibration sets. ${esc(why)} ${link}</div>`;

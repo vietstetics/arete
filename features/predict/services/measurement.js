@@ -4,7 +4,7 @@
 import { profileFor, registryEntry } from '../../velocity/services/trackingProfile.js';
 import { MEASUREMENT } from '../data/models.js';
 
-export const ADAPTER_VERSION = '1.0.0';
+export const ADAPTER_VERSION = '2.0.0';
 const finite = Number.isFinite;
 const positive = (x) => finite(x) && x > 0;
 const text = (x) => (typeof x === 'string' && x.trim() ? x.trim() : null);
@@ -28,18 +28,25 @@ function scaleOf(record) {
   return { method: text(c.version) || text(c.method), status: text(c.status), value, referenceValidated: c.validated === true };
 }
 
-function repOf(rep, i, set) {
+function repOf(rep, i, set, correction) {
   const qualityClass = rep?.measurementQuality?.class ?? null;
-  const full = rep?.result === 'counted', speedOk = rep?.velocity === 'ok';
+  const full = rep?.result === 'counted' && !correction && !rep.falseRep && !['false','failed','partial'].includes(rep.status), speedOk = rep?.velocity === 'ok';
   const physical = set.units === 'm/s';
   const why = [];
-  if (!full) why.push(rep?.result === 'short' ? 'partial repetition' : 'repetition not seen clearly');
+  if (correction) why.push(correction.reason || 'False rep');
+  else if (!full) why.push(rep?.result === 'short' ? 'partial repetition' : 'repetition not seen clearly');
+  if (['rejected','uncertain','partial','failed','false'].includes(rep?.status) || rep?.falseRep) why.push(rep.status || 'False rep');
+  if (qualityClass === 'elevated') why.push('Elevated uncertainty');
   if (!speedOk) why.push('no valid speed');
   if (physical && rep?.estimate) why.push('speed marked as an estimate');
   if (qualityClass === 'rejected' || qualityClass === 'unsupported') why.push(`speed ${qualityClass}`);
   const mcv = physical && positive(rep?.mcv) ? rep.mcv : null, rel = positive(rep?.rel) ? rep.rel : null;
   if (speedOk && full && (physical ? mcv == null : rel == null)) why.push('no speed value');
   return {
+    id: rep?.id ?? (set.recordId ? set.recordId + ':' + i : null), correction: correction || null,
+    rawMcv: positive(rep?.rawMcv) ? rep.rawMcv : null, side: rep?.side ?? null, tEnd: finite(rep?.tEnd) ? rep.tEnd : null,
+    eccentricSec: finite(rep?.eccentricSec) && rep.eccentricSec >= 0 ? rep.eccentricSec : null,
+    pauseSec: finite(rep?.pauseSec) && rep.pauseSec >= 0 ? rep.pauseSec : null,
     index: i + 1, n: finite(rep?.n) ? rep.n : i + 1, result: rep?.result ?? null, full, valid: why.length === 0, why,
     mcv, rel, peak: physical && positive(rep?.peak) ? rep.peak : null, mpv: physical && positive(rep?.mpv) ? rep.mpv : null,
     rom: positive(rep?.rom) ? rep.rom : positive(rep?.distance) ? rep.distance : null,
@@ -59,7 +66,10 @@ export function adaptSet(record = {}, context = {}) {
   const endpoint = ENDPOINTS.includes(failure?.type) ? failure.type : ENDPOINTS.includes(record.rirEndpoint) ? record.rirEndpoint : null;
   const reported = record.reportedEffort ?? null;
   const set = {
-    adapterVersion: ADAPTER_VERSION,
+    adapterVersion: ADAPTER_VERSION, calibrationVersion: text(record.calibrationVersion),
+    loadConvention: text(record.loadConvention), loadUnit: text(record.loadUnit) ?? 'kg',
+    protocol: text(record.protocol), captureSetup: text(record.captureSetup), reviewRevision: record.reviewRevision ?? null,
+    missed: (record.annotations?.missed?.length || 0) + Object.keys(record.annotations?.uncountedReps || {}).length,
     recordId: text(record.id), setId: text(record.setId) || text(record.id), sessionId: text(record.sessionId), workoutId: text(record.workoutId),
     userId: id(record.userId ?? context.userId), at: finite(record.at) ? record.at : null,
     exercise: { name: text(record.exercise), registryId: entry?.id ?? null, variant: profile?.variant ?? null, sbd: entry?.sbd === true, mode: profile?.mode ?? null },
@@ -77,7 +87,7 @@ export function adaptSet(record = {}, context = {}) {
     intent: { maximal: record.maximalIntent === true, controlledTempo: record.controlledTempo === true },
     failure: { confirmed: failure?.verified === true && endpoint != null && ENDPOINTS.includes(failure?.type), endpoint,
       assisted: record.assisted === true, forcedReps: record.forcedReps === true },
-    endedVoluntarily: record.endedVoluntarily === true, loadChanged: record.loadChanged === true,
+    endedVoluntarily: record.endedVoluntarily === true, loadChanged: record.loadChanged === true || new Set([record.loadKg, ...(Array.isArray(record.reps) ? record.reps.map(r => r?.loadKg) : [])].filter(finite)).size > 1 || (Array.isArray(record.reps) && record.reps.some(r => r?.loadUnit && r.loadUnit !== (record.loadUnit || 'kg'))),
     reported: { rir: finite(reported?.rir) ? reported.rir : null, rpe: finite(reported?.rpe) ? reported.rpe : null, enteredAs: reported?.enteredAs ?? null },
     restSec: finite(record.restSec) && record.restSec >= 0 ? record.restSec : finite(record.restSeconds) && record.restSeconds >= 0 ? record.restSeconds : null,
     setNumber: Number.isInteger(record.setNumber ?? context.setNumber) ? (record.setNumber ?? context.setNumber) : null,
@@ -87,7 +97,10 @@ export function adaptSet(record = {}, context = {}) {
     tested1RM: record.tested1RM?.verified === true && positive(record.tested1RM.loadKg) ? { loadKg: record.tested1RM.loadKg, at: finite(record.tested1RM.at) ? record.tested1RM.at : record.at } : null,
     reps: [],
   };
-  set.reps = (Array.isArray(record.reps) ? record.reps : []).map((rep, i) => repOf(rep, i, set));
+  let detected = 0;
+  set.reps = (Array.isArray(record.reps) ? record.reps : []).map((rep, i) =>
+    repOf(rep, i, set, rep?.result === 'counted' ? record.annotations?.falseReps?.[detected++] : null));
+  if (set.loadChanged || set.missed || set.reps.some(r => r.correction || r.full && !r.valid)) set.quality.accepted = false;
   set.completedReps = set.reps.filter((r) => r.full).length;
   return set;
 }
@@ -107,7 +120,8 @@ export function repValue(set, rep, metric = MEASUREMENT.metric) {
  */
 export function comparabilityKey(set) {
   const parts = [set.userId ?? 'local-device', set.exercise.registryId, set.exercise.variant ?? '-', set.equipmentKey ?? '-', set.quantity, set.point.measured ?? set.point.target,
-    set.source, set.metric, set.units, set.measurementVersion, set.scale.method ?? '-', set.scale.value ?? '-'];
+    set.source, set.metric, set.units, set.measurementVersion, set.scale.method ?? '-', set.scale.value ?? '-', set.calibrationVersion, set.loadConvention, set.loadUnit,
+    set.captureSetup, set.protocol, set.trackerId, set.trackingProfileVersion, set.bodyMassKg];
   if ([0, 1, 4, 6, 7, 8, 9].some((i) => parts[i] == null)) return null;
   return JSON.stringify(parts);
 }

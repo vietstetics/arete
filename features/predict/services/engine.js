@@ -29,7 +29,7 @@ import { WORKFLOWS, workflowExercises } from '../data/calibration.js';
 import { modelById, REGISTRY_VERSION, STATE_LABELS, PROHIBITED } from '../data/models.js';
 import { evidenceById } from '../data/evidence.js';
 
-export const ENGINE_VERSION = '1.0.0';
+export const ENGINE_VERSION = '2.0.0';
 const finite = Number.isFinite;
 const DAY = 864e5;
 const SUPPORTED = new Set(['personal-calibration-required', 'experimental-personal', 'independently-evaluated', 'release-eligible']);
@@ -234,6 +234,21 @@ function headline(reasons, type, support) {
 export function item(modelId, result, opts = {}) {
   const model = modelById(modelId);
   const decision = decide(model, result, opts);
+  // Even a released registry entry needs compatible hardware and personal held-out evidence.
+  if (decision.category === 'PREDICTED' && opts.set) {
+    const { set, profile, personal } = opts;
+    const hardware = set.scale.referenceValidated && set.point.matches && set.equipmentKey && set.calibrationVersion
+      && set.loadConvention && set.protocol && set.quality.accepted && !set.loadChanged && !set.intent.controlledTempo;
+    const verified = personal?.passed && personal.empirical?.passed && personal.empirical.n >= 3;
+    const reliable = !profile || (profile.scaleValidated && profile.distinctLoads >= 3 && profile.intervals && !profile.needsReview
+      && profile.loadRange[0] <= 0.8 * profile.loadRange[1] && profile.s <= 0.05
+      && set.at >= profile.calibratedAt && set.at - profile.calibratedAt <= 90 * 864e5
+      && !(result.extrapolation?.beyondPct > 25));
+    if (!hardware || !verified || !reliable || !finite(result.lower) || !finite(result.upper)) {
+      decision.category = 'UNAVAILABLE';
+      decision.reasons.push(reason('not-validated', 'Needs a validated setup, personal holdout results and a reliable interval.'));
+    }
+  }
   const computed = available(result);
   const value = computed ? (opts.value ? opts.value(result) : result.value) : null;
   const lower = computed ? (opts.lower ? opts.lower(result) : result.lower) : null, upper = computed ? (opts.upper ? opts.upper(result) : result.upper) : null;

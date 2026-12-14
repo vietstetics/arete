@@ -84,7 +84,7 @@ export function buildSetRecord(analysis, options = {}) {
     const value = eligible ? (scaled ? own(r) : native(r)) : null;
     const rel = eligible && positive(ref) && positive(value) ? value / ref : eligible && finite(r.rel) ? r.rel : null;
     return {
-      n: r.n ?? i + 1, result: r.result, velocity: eligible ? 'ok' : r.result === 'counted' ? 'unclear' : 'none',
+      side: r.side ?? null, eccentricSec: r3(r.eccentricSec), pauseSec: r3(r.pauseSec), n: r.n ?? i + 1, result: r.result, velocity: eligible ? 'ok' : r.result === 'counted' ? 'unclear' : 'none',
       isStandard: !!r.isStandard, T: eligible ? r3(r.T) : null, tStart: r3(r.tStart), tEnd: r3(r.tEnd),
       mcv: eligible && scaled ? r3(value) : null, mcvOwn: eligible && scaled ? r3(value) : null,
       standardizedMcv: eligible && scaled ? r3(r.mcv) : null,
@@ -114,13 +114,17 @@ export function buildSetRecord(analysis, options = {}) {
     view: analysis.view ? { ...analysis.view, mmPerPx: analysis.view.scaled && finite(analysis.view.mPerPx) ? analysis.view.mPerPx * 1000 : null, diameterM: analysis.diameterM ?? null } : null,
   });
 }
+export function ownSpeed(v) {
+  const distance = v?.dist ?? v?.range, duration = v?.T ?? v?.dur;
+  return positive(distance) && positive(duration) ? distance / duration : null;
+}
 /** Live capture: seconds remain seconds; one explicit scale applies to all physical distances and speeds. */
 export function buildLiveSetRecord(options = {}) {
   const { reps = [], standard = null, source = 'pose', scaled = false, velocityScale = 1 } = options;
   const scale = positive(velocityScale) ? velocityScale : 1;
   const duration = (v) => v?.T ?? v?.dur;
   const displacement = (v) => v?.dist ?? v?.range;
-  const own = (v) => positive(displacement(v)) && positive(duration(v)) ? displacement(v) / duration(v) : null;
+  const own = ownSpeed;
   // Each counted rep's speed stands on its own measurement: a standard rep the camera half lost no longer blanks
   // every other rep's speed. Relative values (rel, loss, standardRel) are against the standard rep only, and stay
   // empty without its speed (the reference never moves to a later rep: a loss from rep 2 isn't a loss from rep 1).
@@ -134,7 +138,7 @@ export function buildLiveSetRecord(options = {}) {
     const rel = v && reference ? value / first : null;
     const standardRel = v && positive(reference?.vel.mv) && positive(v.mv) ? v.mv / reference.vel.mv : null;
     return {
-      n: r.n ?? i + 1, result: r.result, velocity: v ? 'ok' : r.result === 'counted' ? 'unclear' : 'none', isStandard: !!r.isStandard,
+      side: r.side ?? null, eccentricSec: r3(r.eccentricSec), pauseSec: r3(r.pauseSec), n: r.n ?? i + 1, result: r.result, velocity: v ? 'ok' : r.result === 'counted' ? 'unclear' : 'none', isStandard: !!r.isStandard,
       // Body traces use start/end, plate traces tStart/tEnd. A counter's startT may include a long hold.
       T: v ? r3(duration(v)) : null, tStart: v ? r3(v.tStart ?? v.start ?? r.tStart ?? r.startT) : null, tEnd: v ? r3(v.tEnd ?? v.end ?? r.tEnd) : null,
       mcv: v && scaled ? r3(value * scale) : null, mcvOwn: v && scaled ? r3(value * scale) : null,

@@ -5,7 +5,6 @@
 import { repValue, comparabilityKey } from './measurement.js';
 import { reason } from './eligibility.js';
 import { QC } from '../../velocity/services/measurementQuality.js';
-import { READINESS } from '../../velocity/services/readiness.js';
 
 const finite = Number.isFinite;
 const r1 = (x) => (finite(x) ? Math.round(x * 10) / 10 : null);
@@ -15,8 +14,8 @@ export const START_DEFINITION = 'first valid repetition of the set (repetition i
 export const LIVE_REFERENCE = 'fastest valid repetition observed so far';
 export const FINAL_REFERENCE = 'fastest valid repetition of the completed set';
 
-/** Same load: the app's one definition (features/velocity/services/readiness.js): within max(1 kg, 2.5%). */
-export const sameLoad = (a, b) => finite(a) && finite(b) && Math.abs(a - b) <= Math.max(READINESS.minLoadKg, READINESS.loadTol * b);
+/** Match recorded kg exactly. Rounding to equipment increments belongs at entry. */
+export const sameLoad = (a, b) => finite(a) && a > 0 && a === b;
 
 /** Conditions that make every velocity-loss number meaningless for this set. → reasons */
 function setBlockers(set) {

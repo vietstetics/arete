@@ -2,17 +2,17 @@
 // comparable sessions, with variability estimated from those sessions. No universal thresholds, no score out of
 // 100, no diagnosis: the result is an observed deviation, classified only against the person's own typical error.
 //   Typical error (Hopkins 2000): SD of consecutive between-session differences / √2 (removes slow trends).
-//   SDC95 = 1.96 × √2 × TE (spec §32; Weir 2005). Conservative for a mean baseline, whose own error is smaller.
+//   SDC95 = 1.96 × √2 × TE (spec §32; Weir 2005). Used as a conservative comparison band.
 import { adaptSet, repValue, comparabilityKey } from './measurement.js';
 import { sameLoad } from './fatigue.js';
 import { reason } from './eligibility.js';
-import { mean, sd } from './stats.js';
+import { median, sd } from './stats.js';
 import { READINESS } from '../../velocity/services/readiness.js';
 
 const finite = Number.isFinite;
 export const READINESS_DEFINITION = 'fastest of the first three valid repetitions (mean concentric velocity) of the first comparable set at this load in a session, with maximal intent';
-/** Two consecutive differences are the fewest that give a standard deviation: three sessions. */
-export const MIN_VARIABILITY_SESSIONS = 3;
+/** Product minimum for interpreting a matched session baseline. */
+export const MIN_VARIABILITY_SESSIONS = 5;
 
 /** The standardised velocity of one set (same definition as velocity/services/readiness.js setSpeed). */
 export function standardVelocity(set) {
@@ -49,8 +49,8 @@ export function readinessHistory(today, history, { windowDays = READINESS.window
 /** Baseline and the person's own variability from earlier comparable sessions (spec §32). */
 export function readinessBaseline(observations) {
   const values = observations.map((o) => o.value), n = values.length;
-  const out = { sessions: n, baseline: n ? mean(values) : null, sd: n > 1 ? sd(values) : null, typicalError: null, typicalErrorPct: null, sdc95: null, df: null,
-    estimator: 'mean of earlier comparable sessions' };
+  const out = { sessions: n, baseline: n ? median(values) : null, sd: n > 1 ? sd(values) : null, typicalError: null, typicalErrorPct: null, sdc95: null, df: null,
+    estimator: 'median of earlier comparable sessions' };
   if (n >= MIN_VARIABILITY_SESSIONS) {
     const diffs = values.slice(1).map((v, i) => v - values[i]), te = sd(diffs) / Math.SQRT2;
     if (te > 0) Object.assign(out, { typicalError: te, typicalErrorPct: te / out.baseline * 100, sdc95: 1.96 * Math.SQRT2 * te, df: diffs.length - 1 });
@@ -75,7 +75,7 @@ export function readiness(todaySet, historySets = []) {
   if (!today) blockers.push(reason('no-valid-reps'));
   if (blockers.length) return { status: 'unavailable', reasons: blockers };
   const observations = readinessHistory(todaySet, historySets), base = readinessBaseline(observations);
-  if (!base.sessions) return { status: 'unavailable', reasons: [reason('insufficient-history', 'More comparable warm-up sessions required at this load.')], sessions: 0 };
+  if (base.sessions < MIN_VARIABILITY_SESSIONS) return { status: 'unavailable', reasons: [reason('insufficient-history', 'More comparable warm-up sessions required at this load.')], sessions: base.sessions, observations };
   const diff = today.value - base.baseline, diffPct = diff / base.baseline * 100;
   const classification = base.sdc95 == null ? 'insufficient' : diff > base.sdc95 ? 'above' : diff < -base.sdc95 ? 'below' : 'within';
   const direction = diff >= 0 ? 'above' : 'below';
@@ -86,7 +86,7 @@ export function readiness(todaySet, historySets = []) {
     scale: { method: todaySet.scale.method, status: todaySet.scale.status, referenceValidated: todaySet.scale.referenceValidated },
     actions: ACTIONS[classification],
     explanation: classification === 'insufficient'
-      ? `Today’s speed is ${Math.abs(diffPct).toFixed(1)}% ${direction} your average at this load over ${base.sessions} earlier session${base.sessions === 1 ? '' : 's'}. At least ${MIN_VARIABILITY_SESSIONS} comparable sessions are needed to estimate your usual variation.`
+      ? `Today’s speed is ${Math.abs(diffPct).toFixed(1)}% ${direction} your median at this load over ${base.sessions} earlier session${base.sessions === 1 ? '' : 's'}. At least ${MIN_VARIABILITY_SESSIONS} comparable sessions are needed to estimate your usual variation.`
       : classification === 'within'
         ? 'Your starting speed at this load is within your usual session-to-session variation.'
         : `Your starting speed is ${direction} your usual recorded performance at this load, beyond your usual variation. This does not independently establish the cause of the change.`,

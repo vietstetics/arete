@@ -49,7 +49,7 @@ try {
   const url = await page.evaluate(async () => {
     const t = await import('./features/velocity/services/workout.js');
     const w = JSON.parse(localStorage.getItem('jarvis_active_workout'));
-    const u = t.prepareWorkoutTracking(w, 'ce', 'c1', { chain: true });
+    const u = t.prepareWorkoutTracking(w, 'ce', 'c1', { chain: true, choice: { variant: 'barbell' } });
     localStorage.setItem('jarvis_active_workout', JSON.stringify(w));
     return u;
   });
@@ -81,7 +81,17 @@ try {
   const fat = await page.$eval('.fat', (el) => ({ text: el.textContent.replace(/\s+/g, ' ').trim(), shown: el.getClientRects().length > 0 }));
   console.log('opened:', fat.text);
   assert.ok(fat.shown, 'the bars show once the fold is opened');
-  assert.match(fat.text, /Set 1.*Set 2/); assert.match(fat.text, /from set 1 to set 2/);
+  assert.match(fat.text, /Set 1.*Set 2/); // Synthetic poses cannot validate a barbell measurement.
+  assert.match(fat.text, /Comparison unavailable|Comparison needs complete/);
+  assert.doesNotMatch(fat.text, /add your height/);
+  const comparison = await page.evaluate(async () => {
+    const {setRecord}=await import('./features/predict/__tests__/fixtures.js');
+    const {fatigueAcrossSets}=await import('./features/velocity/services/setChain.js');
+    return fatigueAcrossSets([[0.5,0.6],[0.54,0.48]].map((values,i)=>({velocity:{
+      ...setRecord(values,{setNumber:i+1}),calibrationVersion:'v1',protocol:'standard',loadConvention:'total'
+    }}))).drop;
+  });
+  assert.ok(Math.abs(comparison.pct-10)<1e-6);
   assert.ok(await page.evaluate(() => +localStorage.getItem('arete_rest_end') > Date.now()), 'rest timer running after return');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'no horizontal overflow');
   await page.screenshot({ path: join(tmpdir(), 'arete-chain-logger.png') });

@@ -103,13 +103,13 @@ test('mounting reads storage, keeps the experimental setting off by default, log
   assert.match(root.innerHTML, /Calibration guide/);
 });
 
-test('the logger’s profile card draws only calibration sets and links to Predict', () => {
+test('the logger’s profile card draws only calibration sets and links to Profile', () => {
   const storage = memoryStorage({ arete_velocity_sets: JSON.stringify(records) });
   const name = records.find((r) => r.predictCalibration).exercise;
   const html = exerciseProfileHtml(storage, name);
   assert.match(html, /<svg class="pd-chart"/, 'the profile is drawn');
   assert.match(html, /pd-calculated/);
-  assert.match(html, /velocity\.html#predict/);
+  assert.match(html, /velocity\.html#profile/);
   assert.match(html, /Load–velocity profile/);
   assert.match(exerciseProfileHtml(memoryStorage(), 'Bench Press'), /build it from calibration sets/);
 });

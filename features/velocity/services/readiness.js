@@ -5,10 +5,10 @@
 // (features/predict/services/readiness.js): it judges a difference only against your own session-to-session
 // variation, never against fixed percentages, and never as recovery or fatigue.
 
-/** Same load: within max(minLoadKg, loadTol × load). History window for readiness baselines, in days. */
-export const READINESS = { loadTol: 0.025, minLoadKg: 1, windowDays: 90 };
+/** Require the same recorded kg. History window for readiness baselines, in days. */
+export const READINESS = { loadTol: 0, minLoadKg: 0, windowDays: 90 };
 
-const SPEED_REJECTED = new Set(['rejected', 'unsupported']);
+const SPEED_REJECTED = new Set(['elevated', 'rejected', 'unsupported']);
 
 /**
  * A set's speed: the fastest of its first three counted reps with a clean speed in m/s (not marked an estimate,

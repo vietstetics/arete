@@ -35,10 +35,14 @@ test('nothing ends a set before its first rep, however long you rest', () => {
 });
 
 const vel = (mcvs, { units = 'm/s', loadKg = 80, lossPct = 20 } = {}) => ({ units, loadKg, lossPct, counted: mcvs.length,
+  exercise:'Squat',equipmentKey:'rack',metric:'mean-concentric-velocity',source:'plate',tracker:'test',
+  measurementVersion:'v2',calibrationVersion:'v1',calibration:{version:'plate'},maximalIntent:true,
+  trackingProfile:{id:'squat',quantity:'vertical-bar-velocity',measured:'plate'},quality:{accepted:true},
+  sessionId:'test',protocol:'standard',loadConvention:'total',at:1,
   reps: mcvs.map((mcv, i) => ({ n: i + 1, result: 'counted', velocity: 'ok', mcv })) });
 
-test('fatigue across sets: first-rep speed drop at the same weight', () => {
-  const r = fatigueAcrossSets([{ id: 'a', weight: 80, velocity: vel([0.60, 0.55]) }, { id: 'b', weight: 80, velocity: vel([0.57]) }, { id: 'c', weight: 80, velocity: vel([0.51, 0.45]) }]);
+test('fatigue across sets: best-rep speed drop at the same weight', () => {
+  const r = fatigueAcrossSets([{ id: 'a', weight: 80, velocity: vel([0.55, 0.60]) }, { id: 'b', weight: 80, velocity: vel([0.57]) }, { id: 'c', weight: 80, velocity: vel([0.51, 0.45]) }]);
   assert.equal(r.sets.length, 3);
   assert.equal(r.drop.from, 1); assert.equal(r.drop.to, 3);
   assert.ok(Math.abs(r.drop.pct - 15) < 1e-9);
@@ -49,7 +53,7 @@ test('fatigue across sets: no drop when the weight changed or speeds are relativ
   assert.equal(mixed.drop, null); assert.match(mixed.reason, /weight changed/);
   const rel = fatigueAcrossSets([{ weight: 80, velocity: vel([1], { units: 'relative' }) }, { weight: 80, velocity: vel([1], { units: 'relative' }) }]);
   assert.equal(rel.drop, null); assert.match(rel.reason, /m\/s/);
-  assert.equal(rel.sets[0].lossPct, 20, 'each set’s own loss is still shown');
+  assert.equal(rel.sets[0].lossPct, null, 'a stale saved loss cannot substitute for accepted speeds');
 });
 
 function store(workout) {

@@ -298,7 +298,7 @@ export function evaluateReadiness(sets) {
     const series = [...readinessHistory(x.set, sets, { windowDays: Infinity }).map((o) => ({ sessionId: o.sessionId, at: o.at, value: o.value })),
       { sessionId: sessionIdOf(x.set), at: x.set.at, value: x.velocity }].sort((a, b) => a.at - b.at);
     const base = readinessBaseline(series);
-    groups.push({ key: x.key, loadKg: x.set.loadKg, sessions: series.length, mean: base.baseline, sd: base.sd, typicalError: base.typicalError,
+    groups.push({ key: x.key, loadKg: x.set.loadKg, sessions: series.length, median: base.baseline, sd: base.sd, typicalError: base.typicalError,
       typicalErrorPct: base.typicalErrorPct, sdc95: base.sdc95, trend: trendCheck(series.map((o) => o.value)), enough: series.length >= MIN_VARIABILITY_SESSIONS });
   }
   const judged = replays.filter((r) => r.classification !== 'insufficient');
@@ -307,7 +307,7 @@ export function evaluateReadiness(sets) {
     method: 'reliability from each setup and load’s comparable sessions; each session classified only from the sessions before it', groups,
     replays, classifications: { above: count('above'), within: count('within'), below: count('below'), insufficient: count('insufficient') },
     withinBand: judged.length ? count('within') / judged.length : null,
-    note: 'With no real change in performance, almost every session should fall within the band (it is built for the difference of two single measurements, so a mean baseline makes it conservative). Readiness makes no strength prediction, so there is no same-day strength outcome to compare.',
+    note: 'With no real change in performance, almost every session should fall within the band (it is built for the difference of two single measurements, so a median baseline makes it conservative). Readiness makes no strength prediction, so there is no same-day strength outcome to compare.',
   };
 }
 

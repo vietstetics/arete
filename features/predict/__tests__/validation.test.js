@@ -166,8 +166,8 @@ test('readiness: reliability from repeated sessions, a trend check, and walk-for
   close(g.typicalError, te, 1e-12);
   close(g.sdc95, 1.96 * Math.SQRT2 * te, 1e-12);
   assert.equal(g.trend.flagged, false);
-  assert.equal(r.replays.length, 5, 'every session after the first is judged from earlier sessions only');
-  assert.equal(r.classifications.insufficient, 2, 'sessions 2 and 3 have fewer than three earlier sessions');
+  assert.equal(r.replays.length, 1, 'only the sixth session has five earlier sessions');
+  assert.equal(r.classifications.insufficient, 0, 'earlier sessions are ineligible');
   const rising = trendCheck([0.7, 0.72, 0.74, 0.761, 0.779, 0.8]);
   assert.equal(rising.flagged, true, 'a steady climb is a trend, not usual variation');
   assert.equal(trendCheck([0.7, 0.71]), null);

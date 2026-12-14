@@ -1397,30 +1397,24 @@ function readinessFor(ex){
 }
 function readinessRaw(ex,s){
   const R=window.VelocityReadiness;
-  const load=r=>Number.isFinite(r?.loadKg)?r.loadKg:null;
-  const loadOf=(x)=>load(x.velocity)??(x.weight!==''&&x.weight!=null&&Number.isFinite(+x.weight)?+x.weight:NaN);
-  const key=normExName(ex.name), history=[];
-  completed().forEach(w=>(w.exercises||[]).filter(e=>normExName(e.name)===key).forEach(e=>(e.sets||[]).forEach((x,i)=>{
-    if(x.velocity) history.push({record:x.velocity,loadKg:loadOf(x),equipmentKey:x.velocity.equipmentKey||null,sessionId:w.id,at:(w.startedAt||w.completedAt)+i});
-  })));
-  return R.speedReadiness({record:s.velocity,loadKg:loadOf(s),equipmentKey:s.velocity.equipmentKey||null,sessionId:active.id,at:Date.now()},history);
+  const records=window.VelocityWorkout.gatherPredictionHistory(localStorage);
+  const today=records.find(x=>x.id===s.velocity.id);
+  if(!today?.protocol || !today.equipmentKey || !today.loadConvention || !today.calibrationVersion)
+    return {status:'unavailable',reason:'Record the setup, protocol and load convention to compare sessions.'};
+  const input=record=>({record,at:record.at,sessionId:record.sessionId,loadKg:record.loadKg});
+  return R.speedReadiness(input(today),records.filter(x=>x.setNumber===today.setNumber && x.setType===today.setType).map(input));
 }
 function speedReadinessHtml(ex,s){
   const R=window.VelocityReadiness; if(!R||!active) return '';
   const first=ex.sets.find(x=>x.velocity); if(first!==s) return '';
-  const load=r=>Number.isFinite(r?.loadKg)?r.loadKg:null;
-  const loadOf=(x)=>load(x.velocity)??(x.weight!==''&&x.weight!=null&&Number.isFinite(+x.weight)?+x.weight:NaN);
-  const key=normExName(ex.name), history=[];
-  completed().forEach(w=>(w.exercises||[]).filter(e=>normExName(e.name)===key).forEach(e=>(e.sets||[]).forEach((x,i)=>{
-    if(x.velocity) history.push({record:x.velocity,loadKg:loadOf(x),equipmentKey:x.velocity.equipmentKey||null,sessionId:w.id,at:(w.startedAt||w.completedAt)+i});
-  })));
-  const r=R.speedReadiness({record:s.velocity,loadKg:loadOf(s),equipmentKey:s.velocity.equipmentKey||null,sessionId:active.id,at:Date.now()},history);
+  const r=readinessRaw(ex,s);
   if(r.status!=='ok') return `<div class="velocity-detail sr-wait">Readiness: ${esc(r.reason)}</div>`;
   const spread=Number.isFinite(r.sdc95)?` · usual variation ±${r.sdc95.toFixed(2)} m/s`:'';
   return `<div class="sr sr-${r.level}"><b>Readiness</b> ${esc(r.message)}<span class="velocity-detail"> · ${r.today.toFixed(2)} vs usual ${r.usual.toFixed(2)} m/s (${r.diffPct>=0?'+':''}${r.diffPct.toFixed(1)}%, ${r.sessions} session${r.sessions===1?'':'s'}${spread})</span>${r.actions&&r.actions.length?`<span class="sr-act">${esc(r.actions[0])}</span>`:''}</div>`;
 }
 function renderVelocityResult(record, chartMax){
   if(!record || !Array.isArray(record.reps)) return '';
+  if(window.velocityDisplayRecord) record=window.velocityDisplayRecord(record);
   const abs=record.units==='m/s';
   const rows=record.reps;
   const value=r=>r.result==='counted' && r.velocity==='ok' ? (abs?r.mcv:r.rel) : null;
@@ -1429,9 +1423,8 @@ function renderVelocityResult(record, chartMax){
   const fmt=v=>Number.isFinite(v)?(abs?v.toFixed(2):Math.round(v*100)+'%'):'—';
   const short=rows.filter(r=>r.result==='short').length, unclear=rows.filter(r=>r.result==='unclear').length;
   const loss=Number.isFinite(record.lossPct)?` · ${Math.round(record.lossPct)}% loss from ${record.v>=2?'fastest valid rep':'rep 1 (legacy)'}`:'';
-  const peak=abs?rows.filter(r=>r.result==='counted').map(r=>r.peak).filter(Number.isFinite):[];
   return `<div class="velocity-summary"><b>${esc(record.counted)} counted</b>${short?' · '+short+' short':''}${unclear?' · '+unclear+' unclear':''}${loss}
-    <div class="velocity-detail">${abs?'Mean concentric speed · m/s (camera estimate)':'Relative speed · rep 1 = 100%'}${abs&&peak.length?' · peak '+Math.max(...peak).toFixed(2)+' m/s (estimate)':''}</div>
+    <div class="velocity-detail">${abs?'Mean concentric speed · m/s (camera estimate)':'Relative speed · rep 1 = 100%'}</div>
     <div class="velocity-bars" role="img" aria-label="Velocity by repetition">${rows.map(r=>{
       const v=value(r), good=Number.isFinite(v)&&v>=0;
       const label=good?fmt(v):(r.result==='counted'?'unclear speed':r.result);
@@ -1454,19 +1447,19 @@ function veloLine(r){
   if(r.lens==='0.5x') bits.push('0.5× lens');
   return bits.join(' · ');
 }
-// Speed set to set (features/velocity/services/setChain.js): each tracked set's first-rep speed and its own speed loss.
+// Speed set to set (features/velocity/services/setChain.js): each tracked set's best-rep speed and its own speed loss.
 function fatigueHtml(ex){
   const C=window.VelocityChain; if(!C) return '';
-  const f=C.fatigueAcrossSets(ex.sets); if(f.sets.length<2) return '';
+  const f=C.fatigueAcrossSets(ex.sets.map(s=>s.velocity?{...s,velocity:{...window.velocityDisplayRecord(s.velocity),setType:s.type}}:s)); if(f.sets.length<2) return '';
   const abs=f.sets.filter(x=>x.units==='m/s'&&Number.isFinite(x.first));
   const top=Math.max(1,...abs.map(x=>x.first));
   const pct=f.drop?Math.round(f.drop.pct):0;
-  const line=!f.drop?esc(f.reason):pct===0?`First-rep speed held steady from set ${f.drop.from} to set ${f.drop.to} at ${esc(f.drop.loadKg)} kg`:`First-rep speed ${pct>0?'fell':'rose'} ${Math.abs(pct)}% from set ${f.drop.from} to set ${f.drop.to} at ${esc(f.drop.loadKg)} kg`;
-  const short=!f.drop?'':pct===0?'held steady':`first-rep speed ${pct>0?'down':'up'} ${Math.abs(pct)}%`;
+  const line=!f.drop?esc(f.reason):pct===0?`Best-rep speed held steady from set ${f.drop.from} to set ${f.drop.to} at ${esc(f.drop.loadKg)} kg`:`Best-rep speed ${pct>0?'fell':'rose'} ${Math.abs(pct)}% from set ${f.drop.from} to set ${f.drop.to} at ${esc(f.drop.loadKg)} kg`;
+  const short=!f.drop?'':pct===0?'held steady':`best-rep speed ${pct>0?'down':'up'} ${Math.abs(pct)}%`;
   return statFold('f-'+ex.id,`<b>Speed set to set</b>${esc(short)}`,`<div class="velocity-summary fat"><span class="velocity-detail">camera estimate</span>
-    <div class="velocity-bars" role="img" aria-label="First-rep speed by set">${f.sets.map(x=>{ const ok=x.units==='m/s'&&Number.isFinite(x.first);
+    <div class="velocity-bars" role="img" aria-label="Best-rep speed by set">${f.sets.map(x=>{ const ok=x.units==='m/s'&&Number.isFinite(x.first);
       return `<div class="velocity-slot"><span>${ok?x.first.toFixed(2):'—'}</span><div class="velocity-track"><i class="velocity-bar${ok?'':' empty'}" style="${ok?'height:'+Math.max(1,x.first/top*100).toFixed(1)+'%':''}"></i></div><span>Set ${x.n}</span><span class="fat-loss">${Number.isFinite(x.lossPct)?'−'+Math.round(x.lossPct)+'%':'–'}</span></div>`; }).join('')}</div>
-    <div class="velocity-detail">${line}. Bars: fastest of the first reps (m/s, camera estimate). Under each: that set's speed loss.</div></div>`);
+    <div class="velocity-detail">${line}. Bars: fastest accepted rep per set (m/s, camera estimate). Under each: that set's speed loss.</div></div>`);
 }
 function velocityHistoryHtml(name,srcWorkouts){
   const key=normExName(name), list=[];
@@ -1485,17 +1478,14 @@ function strengthAnalyticsHtml(name,srcWorkouts){
   const profile=window.AretePredictUI?window.AretePredictUI.exerciseProfileHtml(localStorage,name):'';
   if(!rows.length&&!profile) return '';
   rows.sort((a,b)=>b.w.completedAt-a.w.completedAt);
-  // ARETE Predict: a stored estimate is shown only if Predict made it (not the retired personal-v1 models) and Predict
-  // would show it now: EXPERIMENTAL needs the experimental setting on (velocity.html#predict).
-  let experimental=false; try{ experimental=localStorage.getItem('arete_predict_experimental')==='1'; }catch(_){}
   const estimate=(p,x,unit,d=1)=>{
-    if(!String(p?.version||'').startsWith('arete-predict-')) return p?'Earlier model, retired':'—';
-    if(x?.status!=='available'||!(x.category==='PREDICTED'||(x.category==='EXPERIMENTAL'&&experimental))) return 'Unavailable';
+    if(p?.engineVersion!=='2.0.0') return p?'Earlier model, retired':'—';
+    if(x?.status!=='available'||x.category!=='PREDICTED') return 'Unavailable';
     const r=Array.isArray(x.range)&&x.range.length===2&&x.range.every(Number.isFinite)?x.range:null;
     const v=r?(r[0]===r[1]?r[0].toFixed(d):`${r[0].toFixed(d)}–${r[1].toFixed(d)}`):Number.isFinite(x.estimate)?x.estimate.toFixed(d):'—';
     return `${v}${unit}${x.category==='EXPERIMENTAL'?' · experimental':''}`;
   };
-  return `<h4 style="margin:18px 0 8px">Strength estimates &amp; actual tests</h4><div class="velocity-detail">Estimates come from ARETE Predict and are shown only after they pass a test on your own later sessions, with experimental predictions turned on. Actual tests, reported effort and estimates stay separate.</div>
+  return `<h4 style="margin:18px 0 8px">Strength estimates &amp; actual tests</h4><div class="velocity-detail">Estimates come from ARETE Predict and are shown only after they pass a test on your own later sessions and the setup has been validated. Actual tests, reported effort and estimates stay separate.</div>
     ${profile}
     ${rows.length?`<div class="coach-reps-wrap"><table class="coach-reps-table"><thead><tr><th>Date / set</th><th>Equipment</th><th>Actual tested 1RM</th><th>Estimated 1RM</th><th>Estimated RIR</th><th>Estimated RPE equivalent</th></tr></thead><tbody>${rows.slice(0,20).map(({s,e,w,set,p})=>`<tr><td>${esc(F.fmtDate(w.completedAt))} · ${set}</td><td>${esc(e.equipmentKey||e.machine?.name||'Unspecified')}</td><td>${s.tested1RM?.verified&&Number.isFinite(s.tested1RM.loadKg)?esc(s.tested1RM.loadKg)+' kg':'—'}</td><td>${esc(estimate(p,p?.oneRm,' kg'))}</td><td>${esc(estimate(p,p?.rir,' RIR',0))}</td><td>${esc(estimate(p,p?.rpe,'',0))}</td></tr>`).join('')}</tbody></table></div>`:''}`;
 }
@@ -2808,28 +2798,28 @@ function renderAnalytics(){
       chart=`<section class="card an-card">
         <div class="an-k">Weight</div>
         <div class="an-big sm"><b class="${d>0?'up':d<0?'down':''}">${d>0?'+':''}${d} kg</b><span>top set since ${esc(F.fmtDate(first.t))} · best ${esc(best.top)} kg</span></div>
-        ${progChart(h, 'anPickLoad', _an.load, 110)}<div class="an-note" style="margin-top:4px">Tap a point to see its bar speed below.</div></section>`;
+        ${progChart(h, 'anPickLoad', _an.load, 110)}<div class="an-note" style="margin-top:4px">Tap a point to see its measured speed below.</div></section>`;
     } else {
       chart=`<section class="card an-card"><div class="an-k">Weight</div><div class="an-note" style="margin:0">${h.length?'One session logged with a weight. After the next one, the progression graph shows here.':'No sessions with a weight logged yet.'}</div></section>`;
     }
     let speed;
     if(!weights.length && _an.load==null){
-      speed=`<section class="card an-card"><div class="an-k">Bar speed</div><div class="an-note" style="margin:0">Track a set of this exercise with the camera and its bar speed shows here, by weight.</div></section>`;
+      speed=`<section class="card an-card"><div class="an-k">Tracked speed</div><div class="an-note" style="margin:0">Track a set of this exercise with the camera and its tracked speed shows here, by weight.</div></section>`;
     } else {
-      const r=A.speedAtWeight(_an.ex,_an.load,workouts,records), kg=Math.round(_an.load*100)/100;
+      const r=sample?A.speedAtWeight(_an.ex,_an.load,workouts,records):window.matchedVelocityHistory(_an.ex,_an.load), kg=Math.round(_an.load*100)/100;
       const chips=!weights.length?'':`<div class="an-chips">${weights.map(w=>`<button class="an-chip${Math.abs(w.loadKg-_an.load)<1e-9?' on':''}" onclick="anPickLoad(${w.loadKg})"><b>${esc(w.loadKg)} kg</b><span>${w.sessions} session${w.sessions===1?'':'s'}</span></button>`).join('')}</div>`;
       let body='';
       if(r.change){
         const pct=Math.round(r.change.pct), up=pct>0;
         body+=`<div class="an-big sm" style="margin-top:14px"><b class="${pct===0?'':up?'up':'down'}">${pct===0?'Same':(up?'+':'−')+Math.abs(pct)+'%'}</b><span>${pct===0?'speed':up?'faster':'slower'} at ${esc(kg)} kg since ${esc(F.fmtDate(r.change.since))}</span></div>
-          <div class="an-note" style="margin-top:0">≈${r.change.from.toFixed(2)} → ${r.change.to.toFixed(2)} m/s (camera estimate). ${up?'The same weight moves faster: it has got easier for you.':pct<0?'The same weight moves slower than it did. One slow day can be fatigue; watch the trend.':'No change yet.'}</div>`;
+          <div class="an-note" style="margin-top:0">≈${r.change.from.toFixed(2)} → ${r.change.to.toFixed(2)} m/s (camera estimate). ${up?'The recorded speed is higher. Check usual variation in Velocity.':pct<0?'The recorded speed is lower. Check usual variation in Velocity.':'No change yet.'}</div>`;
       }
       if(r.points.length) body+=`${speedChart(r.points,130)}
         ${r.points.slice().reverse().map(p=>`<button class="an-sess${_an.rec===p.recordId?' on':''}" onclick="anGo('rec','${jsName(p.recordId)}')"><span>${esc(F.fmtDate(p.at))}</span><span>≈${p.speed.toFixed(2)} m/s</span></button>${_an.rec===p.recordId?renderVelocityResult(p.record):''}`).join('')}
-        <div class="an-note">Each point is that day's first set at ${esc(kg)} kg: the fastest of its first three reps. Camera estimate.</div>`;
-      if(r.reason) body+=`<div class="an-note">${!r.points.length&&!r.relative.length?`No camera-tracked sets at ${esc(kg)} kg yet. Film a set at this weight and its speed shows here.`:esc(r.reason)}</div>`;
+        <div class="an-note">Each point is a matched set at ${esc(kg)} kg: the fastest of its first three reps. Camera estimate.</div>`;
+      if(r.reason) body+=`<div class="an-note">${esc(r.reason)}</div>`;
       if(r.relative.length) body+=`<div class="an-k" style="margin-top:14px">Tracked without your height</div>${r.relative.slice().reverse().map(x=>`<div class="an-sess"><span>${esc(F.fmtDate(x.at))}</span><span>${Number.isFinite(x.record.lossPct)?Math.round(x.record.lossPct)+'% speed loss':x.record.counted+' reps'}</span></div>`).join('')}`;
-      speed=`<section class="card an-card" id="an-speed"><div class="an-k">Bar speed at ${esc(kg)} kg</div>${chips}${body}</section>`;
+      speed=`<section class="card an-card" id="an-speed"><div class="an-k">Tracked speed at ${esc(kg)} kg</div>${chips}${body}</section>`;
     }
     host.innerHTML=`${banner}${back(_an.plan&&_an.plan.name||'Exercises')}<h2 class="an-h">${esc(_an.ex)}<em>.</em></h2><div class="an-sub">${h.length} session${h.length===1?'':'s'} logged</div>${chart}${speed}`;
     return;
@@ -3371,6 +3361,7 @@ window.addEventListener('storage',e=>{ if(e.key===K_ACTIVE){ active=rj(K_ACTIVE,
 import * as tracking from './features/velocity/services/workout.js';
 import * as predictions from './features/velocity/services/predictions.js';
 import * as metrics from './features/velocity/services/coachMetrics.js';
+import { displayRecord, analyze, matches } from './features/velocity/services/analytics.js';
 import * as readiness from './features/predict/services/readiness.js';
 import * as predictHistory from './features/predict/services/history.js';
 import { exerciseProfileHtml } from './features/predict/ui/dashboard.js';
@@ -3381,6 +3372,18 @@ import * as isoHandoff from './features/isometric/services/handoff.js';
 import { isoModeFor } from './features/isometric/services/isometric.js';
 window.IsoTracking={...isoHandoff,isoModeFor};
 window.VelocityWorkout=tracking;
+window.matchedVelocityHistory=(exercise,load)=>{
+  const rows=tracking.gatherPredictionHistory(localStorage).filter(r=>!r.synthetic && trainAnalytics.exerciseKey(r.exercise)===trainAnalytics.exerciseKey(exercise) && r.loadKg===load).map(analyze);
+  const current=rows.at(-1), bySession=new Map();
+  for(const row of rows){
+    if(!matches(current,row)||bySession.has(row.set.sessionId)) continue;
+    bySession.set(row.set.sessionId,{at:row.set.at,speed:row.velocity,recordId:row.record.id,record:row.record});
+  }
+  const points=[...bySession.values()], first=points[0],last=points.at(-1);
+  return {points,relative:[],change:points.length>1?{from:first.speed,to:last.speed,pct:(last.speed/first.speed-1)*100,since:first.at}:null,
+    reason:points.length<2?'Track comparable sets with the same setup, protocol and maximal intent to see change.':null};
+};
+window.velocityDisplayRecord=r=>displayRecord(r,tracking.calibrationReviews(localStorage).get(r.id));
 window.PredictHistory=predictHistory;
 window.AretePredictUI={ exerciseProfileHtml };
 window.VelocityReadiness=readiness;

@@ -55,7 +55,7 @@ test('a 0.5× set is never compared with 1× sets, for readiness or predictions'
     maximalIntent: true, quality: { accepted: true }, calibration: { version: 'plate-diameter-v1', diameterM: 0.45, status: 'confirmed' },
     trackingProfile: { id: 'squat', version: '1.0.0', variant: 'barbell', quantity: 'vertical-bar-velocity', target: 'plate', measured: 'plate', matches: true },
     ...(lens ? { lens } : {}), reps: [{ result: 'counted', velocity: 'ok', mcv: v, mcvOwn: v }] });
-  const history = [1, 2, 3].map((i) => ({ record: rec(0.6 + i / 100), loadKg: 100, sessionId: 's' + i, at: now - i * day }));
+  const history = [1, 2, 3, 4, 5].map((i) => ({ record: rec(0.6 + i / 100), loadKg: 100, sessionId: 's' + i, at: now - i * day }));
   const today = (lens) => ({ record: rec(0.5, lens), loadKg: 100, sessionId: 'today', at: now });
   assert.notEqual(speedReadiness(today(), history).status, 'unavailable');
   assert.equal(speedReadiness(today('0.5x'), history).status, 'unavailable');

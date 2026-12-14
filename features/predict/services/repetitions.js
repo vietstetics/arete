@@ -20,7 +20,7 @@ import { modelById } from '../data/models.js';
 
 export const REPETITIONS_VERSION = '1.0.0';
 /** Spec §52: a proposed engineering objective for held-out RIR error, not a scientific standard. */
-export const PROVISIONAL_RIR_MAE = 2;
+export const PROVISIONAL_RIR_MAE = 1;
 export const ENDPOINTS = ['technical', 'momentary'];
 const LEVEL = 0.95;
 const finite = Number.isFinite;
@@ -275,7 +275,7 @@ export function repetitionModels(sets) {
       // RTF has no target of its own in spec §52; ARETE applies the RIR objective because RTF − completed repetitions is an RIR.
       gates: { rir: m < 2 ? 'needs a later session' : passes(rirChoice) ? 'passed' : 'did not meet the provisional target',
         rtf: m < 2 ? 'needs a later session' : passes('rtf-first') ? 'passed' : 'did not meet the provisional target',
-        rtfTargetNote: 'Repetitions to failure is held to the RIR objective (MAE ≤ 2 repetitions): an ARETE choice, because RTF − completed repetitions is an RIR.' },
+        rtfTargetNote: 'Repetitions to failure is held to the RIR objective (MAE ≤ 1 repetition): an ARETE choice, because RTF − completed repetitions is an RIR.' },
       rows,
     };
   });

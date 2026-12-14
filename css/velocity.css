@@ -1,0 +1,32 @@
+.pg{font-variant-numeric:tabular-nums;--accent:#126950}
+.filters,.cards,.settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.filters label,.settings label,small,.panel p,.caption{font-size:13px;color:var(--t2);display:block}
+.pg :is(select,input){display:block;width:100%;min-width:0;background:var(--card);color:var(--t1);font:inherit;font-size:16px;padding:9px;border-radius:11px;border:1px solid var(--bd);margin-top:4px;text-overflow:ellipsis}
+.panel{min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:17px;margin-top:14px;overflow-wrap:anywhere}
+.cards .panel{margin:0}
+.panel h2,summary{font-size:16px;font-weight:600;letter-spacing:-.015em}
+.panel p,.panel a,.panel small{margin-top:7px}
+.panel a,.action{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.panel strong{font-size:clamp(21px,4vw,29px);letter-spacing:-.04em;display:block;margin-top:6px;line-height:1.2}
+.panel strong span{font-size:14px;font-weight:500;letter-spacing:0}
+.panel summary{cursor:pointer}
+.action{display:inline-block;padding:10px 0;font-weight:600}
+.panel svg{display:block;width:100%;overflow:visible;margin:14px 0 5px;max-height:300px}
+.chart text{font:12px Inter,sans-serif;fill:var(--t2)}
+.chart circle{fill:var(--accent);stroke:white;stroke-width:2;cursor:pointer}
+.chart circle:focus,.chart circle:hover,.chart circle.active{fill:#a44e14;stroke:currentColor}
+.caption{min-height:22px}
+.rep-scroll{overflow-x:auto;padding:6px 0}
+.reps{display:flex;gap:6px;position:relative;height:172px;min-width:100%;width:max-content}
+.reps button{flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;min-width:42px;font-size:12px;gap:4px}
+.reps i{background:#a1c8bd;border-radius:6px 6px 2px 2px;width:78%}
+.reps [aria-pressed=true] i{background:var(--accent)}
+.reps [aria-pressed=true]{font-weight:700;text-decoration:underline}
+.reps em{position:absolute;left:0;right:0;border-top:2px dashed #a44e14;pointer-events:none}
+.stats{display:flex;flex-wrap:wrap;gap:10px 24px;margin:10px 0}
+.stats b{display:block;font-size:17px;color:var(--t1)}
+.panel details{margin-top:12px}
+@media(min-width:760px){.filters,.cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:370px){.panel{padding:12px}.seg button{font-size:11px;padding:10px 1px}}
+
+.reps i.uncertain{background:repeating-linear-gradient(135deg,#d7d7dc 0 4px,#f3f3f7 4px 8px)}

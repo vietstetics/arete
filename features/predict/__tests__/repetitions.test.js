@@ -107,15 +107,15 @@ test('velocity-loss RIR stays research-only: no function, no number; invalid fra
 
 test('selection: linear unless it misses the target and the quadratic meets it; disagreement withholds', () => {
   assert.deepEqual(selectRirModel({}), { direct: 'rir-linear', choice: 'rir-linear' }, 'no selection data: the simpler model');
-  assert.equal(selectRirModel({ linear: 1.4, quadratic: 0.9 }).direct, 'rir-linear', 'never chosen for a lower error alone');
-  assert.equal(selectRirModel({ linear: 2.6, quadratic: 1.8 }).direct, 'rir-quadratic');
+  assert.equal(selectRirModel({ linear: 0.95, quadratic: 0.9 }).direct, 'rir-linear', 'never chosen for a lower error alone');
+  assert.equal(selectRirModel({ linear: 1.4, quadratic: 1.0 }).direct, 'rir-quadratic');
   assert.equal(selectRirModel({ linear: 2.6, quadratic: 2.2 }).direct, 'rir-linear');
   assert.equal(selectRirModel({ linear: 1.5, fromRtf: 1.1 }).choice, 'rir-from-rtf');
   assert.equal(selectRirModel({ linear: 1.1, fromRtf: 1.5 }).choice, 'rir-linear');
   const p = (lower, upper) => ({ status: 'available', lower, upper });
   assert.equal(intervalsDisagree(p(0, 2), p(3, 5)), true); assert.equal(intervalsDisagree(p(0, 3), p(2, 5)), false);
   assert.equal(intervalsDisagree(p(0, 2), { status: 'available', lower: null, upper: null }), false);
-  assert.equal(PROVISIONAL_RIR_MAE, 2);
+  assert.equal(PROVISIONAL_RIR_MAE, 1);
 });
 
 test('walk-forward: middle sessions select, the latest is the final test, and the model shown never saw it', () => {
