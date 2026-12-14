@@ -57,13 +57,14 @@ export function sameRep(a, b, slack = 0) {
   return len > 0 && ov / len >= 0.4;
 }
 
-export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter = 2, traceSecs = 120 } = {}) {
+export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter = 2, traceSecs = 120, linkedBar = false } = {}) {
   const def = LIFTS[lift];
   if (!def) throw new Error(`Unknown lift: ${lift}`);
+  const tied = def.both === true || (lift === 'triceps' && linkedBar);
   const sides = def.both === 'pair' ? [null] : ['L', 'R'];
   // One-arm lifts done alternately, filmed side-on: the far arm is often scored as hidden. Its reading
   // is still taken while the near arm rests (a copy of the near arm can't rest while it moves).
-  const make = (side, preset = null) => createLiftTracker(lift, { ...(side ? { side, otherRest: def.both ? 0 : 25 } : {}), preset });
+  const make = (side, preset = null) => createLiftTracker(lift, { ...(side ? { side, otherRest: tied ? 0 : 25 } : {}), preset });
   let chans, merged, std, lastSide, locked, act, inputs, history, rebuilds, lastOkT = -Infinity;
   // Session decisions (shown, merged, refused), with times; rep ids never repeat within the session.
   let seq = 0, decisions = [], nowT = NaN;
@@ -93,7 +94,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
   const viewOf = (rep) => merged.find((v) => v.parts.some((p) => p.rep === rep));
   // Both sides tied together (a bar, a machine): a side's reps within half a second of the other side's
   // are the same rep. Sides that move on their own (one arm, alternate arms): only reps that overlap.
-  const slack = def.both === true ? 0.5 : 0;
+  const slack = tied ? 0.5 : 0;
 
   function onEvent(c, ev, events) {
     if (ev.type === 'finish') return;
@@ -170,9 +171,29 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     if (ev) onEvent(c, ev, events);
   }
 
+  // The lifter stays at the cable station. Once locked, don't let a passer-by
+  // across the frame displace them when the pose detector changes its order.
+  let station = null;
+  const shoulders = p => ({ x: (p[11].x + p[12].x) / 2, y: (p[11].y + p[12].y) / 2 });
   function push(t, poses, worlds, vw, vh, hands = null) {
     const events = [];
     nowT = t;
+    if (linkedBar && lift === 'triceps' && locked) {
+      const prev = chans.find(c => c.m?.ok && c.m.lm)?.m.lm;
+      if (!station && prev) {
+        const p = shoulders(prev);
+        station = { ...p, radius: 0.65 * Math.hypot((p.x - (prev[23].x + prev[24].x) / 2) * vw,
+          (p.y - (prev[23].y + prev[24].y) / 2) * vh) };
+      }
+      if (station?.radius > 0) {
+        const keep = poses.map(p => {
+          const q = shoulders(p);
+          return Math.hypot((station.x - q.x) * vw, (station.y - q.y) * vh) <= station.radius;
+        });
+        poses = poses.filter((_, i) => keep[i]);
+        worlds = worlds?.filter((_, i) => keep[i]);
+      }
+    } else station = null;
     const frame = { t, poses, worlds, vw, vh, hands };
     if (chans.some((c) => c.warm)) { inputs.push(frame); while (inputs.length > 1 && t - inputs[0].t > WARM_SECS) inputs.shift(); }
     else if (inputs.length) inputs = [];

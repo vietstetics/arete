@@ -5,6 +5,7 @@
 //
 //   node scripts/vbt-hub-compare.mjs "Back/Pull-up" pullUp --height=167 [--json=out.json]
 //   --ordinal pairs by position only, for reviewed clips with the same number of reps.
+//   --straight-bar uses linked arms for triceps sets labelled Bar.
 //
 // Lining up: the Vitruve logs every concentric it sees, ARETE counts reps and calls some short or unclear. The two
 // lists are aligned in order (dynamic programming): a pair costs how far its speed ratio is from the set's typical
@@ -41,12 +42,12 @@ for (const row of table.slice(1)) {
     variant: row[col('Variant')], view: row[col('Camera spot')], loadKg: row[col('Weight (kg)')] });
 }
 
-export function readClip(data, liftKey, hCm) {
-  const s = createLiftSession(liftKey, { tolPct: 0.2 });
+export function readClip(data, liftKey, hCm, linkedBar = false) {
+  const s = createLiftSession(liftKey, { tolPct: 0.2, linkedBar });
   for (const fr of data.frames) {
     const poses = fr.poses.map((p) => toPose(p.lm)), worlds = fr.poses.map((p) => toWorld(p.w));
     const hands = fr.hands.map((h) => h.lm.map((q) => ({ x: q[0], y: q[1] })));
-    s.push(fr.t, poses, worlds, data.vw, data.vh, hands);
+    s.push(fr.t, poses, worlds, data.vw, data.vh, linkedBar ? null : hands);
   }
   const unit = s.tracker.unit, k = Number.isFinite(hCm) && Number.isFinite(unit) ? (unit * hCm) / 100 : NaN;
   return s.reps.map((rep) => {
@@ -107,8 +108,9 @@ const out = [];
 for (const [code, v] of vit) {
   const data = JSON.parse(await readFile(join(posesDir, `${code}.json`), 'utf8').catch(() => 'null'));
   if (!data) { console.log(`${code}: no landmarks yet`); continue; }
-  const reps = readClip(data, lift, heightCm);
-  const again = readClip(data, lift, heightCm);
+  const linkedBar = args.includes('--straight-bar') && lift === 'triceps' && v.every(r => r.variant === 'Bar');
+  const reps = readClip(data, lift, heightCm, linkedBar);
+  const again = readClip(data, lift, heightCm, linkedBar);
   const same = JSON.stringify(reps) === JSON.stringify(again);
   let al;
   if (args.includes('--ordinal')) {

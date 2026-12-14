@@ -61,6 +61,19 @@ function run(lift, frames, { seed = 1, edit = null, extra = null } = {}) {
   return { s, events, ...s.summary() };
 }
 
+test('straight-bar pushdowns keep the lifter when another person enters the picture', () => {
+  const session = createLiftSession('triceps', { linkedBar: true });
+  const random = rng(7);
+  for (const f of setFrames('triceps', 'B')) {
+    const { pose, world } = poseAt('triceps', f.vL, f.vR, random);
+    const other = pose.map(p => ({ ...p, x: p.x + 0.4 }));
+    const out = f.i >= 3 ? session.push(f.t, [other, pose], [world, world], 1280, 720)
+      : session.push(f.t, [pose], [world], 1280, 720);
+    if (f.i >= 3 && out.lm) assert.ok(Math.abs(out.lm[11].x - pose[11].x) < 0.2);
+  }
+  assert.equal(session.summary().counted, 6);
+});
+
 test('alternating curls: every rep of both arms counts, each on its own arm', () => {
   const frames = setFrames('curl', (i) => (i % 2 ? 'R' : 'L'));
   const { s, counted, short, unclear } = run('curl', frames);
