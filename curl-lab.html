@@ -326,6 +326,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       <label class="field">Equipment / setup ID<input id="equipment-in" type="text" maxlength="160" placeholder="Optional, e.g. home bench + straight bar"></label>
       <label id="fly-option" hidden><input type="checkbox" id="fly-vbt"> Estimate weight stack speed on the PDF-1214 pec deck (30 kg, front view, grips). Use with the same lifter and machine. History keeps hand speed.</label>
       <label id="pushdown-option" hidden><input type="checkbox" id="pushdown-bar"> Straight-bar pushdown with both hands. Use only at the TPU-1214 station. At 30 kg and 167 cm, film side-on to estimate stack speed. History keeps hand speed.</label>
+      <label id="tbar-option" hidden><input type="checkbox" id="tbar-stack"> Estimate stack speed on the TBR-1214 chest-supported machine only. Use the rigid handle, 30 kg and 167 cm. Film side-on with a fixed phone. Keep shoulders, hips and hands in frame. History keeps hand speed.</label>
       <label class="field">Load convention<select id="load-convention"><option value="">Unspecified</option><option>Total barbell</option><option>Per dumbbell</option><option>Stack label</option><option>Added weight</option><option>Assistance</option></select></label>
       <label class="field">Benchmark protocol<input id="benchmark-protocol" maxlength="100" placeholder="Same ROM, tempo, order and camera position"></label>
       <label><input type="checkbox" id="controlled-tempo"> Intentionally slow concentric</label>
@@ -460,6 +461,7 @@ import { createLiftDetector, countBarReps } from './features/velocity/services/s
 import { watchFrames, fileGrid } from './features/velocity/services/live/frameClock.js';
 import { FLY_PROFILE, flyVbtSpeed } from './features/velocity/services/pecDeck.js';
 import { PUSHDOWN_PROFILE, pushdownStackSpeed } from './features/velocity/services/pushdown.js';
+import { TBAR_PROFILE, createTbarPath } from './features/velocity/services/tbar.js';
 import { buildLiveSetRecord, saveSetRecord } from './features/velocity/services/record.js';
 import { compareSet } from './features/velocity/services/compare.js';
 import { VBT_EXERCISES, vbtExercisesForCamera, vbtExercise } from './features/velocity/data/vbtExercises.js';
@@ -1240,7 +1242,7 @@ function renderPanel(verdict) {
     $('vp-loss').className = 'vp-loss ' + (timed.length < 2 ? '' : lossBand(loss));
     if (vbt != null) $('vp-loss').textContent = metres ? `Hand ≈${last.mv.toFixed(2)} m/s` : 'PDF-1214 · 30 kg';
     if (source === 'camera' && !demo && fstats.summary().fps < QC.goodFps) {
-      $('vp-loss').textContent = linkedBar && setLoadKg === 30 && heightCm === 167
+      $('vp-loss').textContent = (linkedBar || tbarPath) && setLoadKg === 30 && heightCm === 167
         ? `Stack speed needs ${QC.goodFps}+ fps` : 'Coarse timing · estimate only';
       $('vp-loss').className = 'vp-loss';
     }
@@ -1449,7 +1451,8 @@ function resetSet() {
   if (AUTO) candidates = Object.fromEntries(['squat', 'bench', 'deadlift'].map((k) => [k, createHeightTracker(k, { minVis: MIN_VIS })]));
   armT = NaN;
   linkedBar = EX.lift === 'triceps' && !$('pushdown-option').hidden && $('pushdown-bar').checked;
-  if (EX.lift) { liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT, linkedBar }); liftTr = liftSess.tracker; barSide = null; pointPath = newPointPath(); phaseTr = newPhaseTr(); }
+  tbarPath = !$('tbar-option').hidden && $('tbar-stack').checked && setLoadKg === 30 && heightCm === 167 ? createTbarPath() : null;
+  if (EX.lift) { liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT, linkedBar: linkedBar || !!tbarPath }); liftTr = liftSess.tracker; barSide = null; pointPath = newPointPath(); phaseTr = newPhaseTr(); }
   viewNote = ''; viewWarnDue = false;
   if (DIAG) DIAG.reset();
   counter = EX.lift ? liftSess : EX.pullup ? createReturnCounter(PULLUP_DEFAULTS) : EX.height ? createReturnCounter({ ...HEIGHT_DEFAULTS, invert: !!EX.concentricFirst }) : EX.row ? createRepCounter({ ...REACH_DEFAULTS, early: true }) : createRepCounter({ early: true });
@@ -1864,6 +1867,7 @@ function rowFrame(p, t, vw, vh, world) {
 // picture goes in: the session keeps to the lifter. Speed is the moving point's path in the lift's body
 // unit (× your height = m/s), on the rep's own side.
 let linkedBar = false;
+let tbarPath = null;
 let liftSess = EX.lift ? createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }) : null, liftTr = liftSess ? liftSess.tracker : null, lastHands = null, barSide = null;
 // The registry profile this set was opened with (camera plan), and its point's own path (stage 4).
 const POINT_PROFILE = PLAN_PROFILE ? profileFor(PLAN_PROFILE, { variant: PLAN_VARIANT, useDefault: true }) : null;
@@ -2080,6 +2084,11 @@ function liftFrame(poses, t, vw, vh, worlds) {
   if (chainDet && chainEnding) return;
   const out = liftSess.push(t, poses, worlds, vw, vh, lastHands);
   if (pointPath) pointPath.push(t, out.lm, out.world);
+  tbarPath?.push(t, out.lm, vw, vh);
+  if (tbarPath?.cropped && !viewNote) {
+    viewNote = 'Move the phone back until shoulders, hips and hands stay in frame. Cropping can hide reps.';
+    viewWarnDue = true;
+  }
   if (phaseTr && out.world) phaseTr.push(t, out.world, out.lm);
   if (DIAG) DIAG.record(t, out, { bodies: poses.length });
   liftTr = liftSess.tracker;
@@ -2235,8 +2244,10 @@ function onEvent(ev) {
     phase = 'live'; $('legend').hidden = !!EX.pullup;
     if (EX.pullup) { sfx('locked'); buzz(35); flash('good'); }
     else { beep(988, 0.12); buzz([40, 40, 40]); }
-    setStatus(`Rep 1 counted · standard set: ${EX.fmt(ev.standard.start)} → ${EX.fmt(ev.standard.finish)}`, 'good');
-    try { localStorage.setItem(LAST_KEY, JSON.stringify({ start: ev.standard.start, finish: ev.standard.finish, at: Date.now(), ...(EX.height ? { v: 2 } : {}) })); } catch {}
+    setStatus(tbarPath ? 'Rep 1 counted · T-bar standard set' : `Rep 1 counted · standard set: ${EX.fmt(ev.standard.start)} → ${EX.fmt(ev.standard.finish)}`, 'good');
+    if (!tbarPath) {
+      try { localStorage.setItem(LAST_KEY, JSON.stringify({ start: ev.standard.start, finish: ev.standard.finish, at: Date.now(), ...(EX.height ? { v: 2 } : {}) })); } catch {}
+    }
   }
   const r = ev.rep;
   if (!r) return;
@@ -2488,7 +2499,7 @@ function drawHeight(d, m, lm, sc, oy, cw, dpr) {
     ctx.strokeStyle = d.ok ? '#58DB3D' : '#E8A33A'; ctx.lineWidth = 4 * dpr; ctx.stroke();
     if (Number.isFinite(d.a)) {
       ctx.font = `700 ${14 * dpr}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#fff';
-      ctx.fillText(EX.fmt(d.a), P.x + 14 * dpr, P.y - 12 * dpr);
+      ctx.fillText(tbarPath ? 'T-bar' : EX.fmt(d.a), P.x + 14 * dpr, P.y - 12 * dpr);
     }
   }
 }
@@ -2629,6 +2640,10 @@ function currentLiveRecord() {
       record.pushdownProfile = PUSHDOWN_PROFILE;
       record.reps.forEach((row, i) => { row.pushdownStackMps = stackEstimate(counter.reps[i]); });
     }
+  }
+  if (tbarPath) {
+    record.tbarProfile = TBAR_PROFILE;
+    record.reps.forEach((row, i) => { row.tbarStackMps = stackEstimate(counter.reps[i]); });
   }
   record.loadConvention = $('load-convention').value || null;
   record.controlledTempo = $('controlled-tempo').checked;
@@ -2826,10 +2841,15 @@ function renderCall() {
   const record = currentLiveRecord();
   $('verdict').className = 'verdict';
   $('verdict').innerHTML = renderCoachMetrics(displayRecord(record));
+  if (tbarPath && viewNote) {
+    const warning = document.createElement('p');
+    warning.textContent = viewNote;
+    $('verdict').prepend(warning);
+  }
   $('kg-next').value = kg || '';
 }
 function renderRepList() {
-  const range = (r) => (EX.height || EX.pullup ? `${cap(EX.finish)} ${EX.fmt(r.top)} · ${EX.start} ${EX.fmt(r.bottom)}` : `${EX.fmt(r.bottom)} → ${EX.fmt(r.top)}`);
+  const range = (r) => tbarPath ? 'T-bar row' : (EX.height || EX.pullup ? `${cap(EX.finish)} ${EX.fmt(r.top)} · ${EX.start} ${EX.fmt(r.bottom)}` : `${EX.fmt(r.bottom)} → ${EX.fmt(r.top)}`);
   $('replist').innerHTML = counter.reps.map((r) => `<button class="rep" data-n="${r.n}">
       <b>${r.n}</b><small>${SPEED && r.result !== 'unclear' && Number.isFinite(speedOf(r)) ? `${speedText(r)} · ` : ''}${range(r)}${r.isStandard ? ' · standard' : EX.pullup ? (r.result === 'short' ? ` · ${shortReasons(r).toLowerCase()}` : '') : r.shortStart && r.shortFinish ? ` · missed ${EX.start} and ${EX.finish}` : r.shortFinish ? ` · missed the ${EX.finish}` : r.shortStart ? ` · missed the ${EX.start}` : ''}</small>
       <span class="tag ${r.result}">${r.result === 'counted' ? 'Counted' : r.result === 'short' ? 'Short' : 'Unclear'}</span></button>`).join('') || '<p class="hint">No reps detected.</p>';
@@ -2848,6 +2868,8 @@ function speedOf(r) {
 }
 const flyEnabled = () => !$('fly-option').hidden && $('fly-vbt').checked && setLoadKg === 30;
 function stackEstimate(r) {
+  if (tbarPath && r) return tbarPath.speed(r, { handMps: speedOf(r), loadKg: setLoadKg, heightCm,
+    fps: fstats.summary().fps, mode: liftTr?.mode });
   if (linkedBar && r) return pushdownStackSpeed(speedOf(r), { loadKg: setLoadKg, heightCm, fps: fstats.summary().fps,
     mode: liftTr?.mode, result: r.result, view: r.vel?.view, estimate: r.vel?.estimate });
   if (!r || !flyEnabled() || !Number.isFinite(speedOf(r))) return null;
@@ -3189,6 +3211,11 @@ if (EXK === 'triceps' && !demo && !CALIB && !SPEED_OFF &&
   $('pushdown-option').hidden = false;
 }
 if (EXK === 'tbar') $('kg-label').textContent = 'Plates loaded (kg)';
+if (EX.lift === 'row' && !demo && !CALIB && !SPEED_OFF && (!PLAN_VARIANT || PLAN_VARIANT === 'rigid') &&
+    (PLAN_PROFILE === 't-bar-row' || (!PLAN_PROFILE && (EXK === 'tbar' || /^t[ -]?bar row$/i.test(requestedName))))) {
+  $('tbar-option').hidden = false;
+  $('kg-label').textContent = 'Load (kg)';
+}
 if (EXK === 'press' || PLAN_PROFILE === 'pec-deck') $('kg-label').textContent = 'Weight on the stack (kg)';
 if (EXK === 'fly' && !demo && !CALIB && !SPEED_OFF && (!PLAN_VARIANT || PLAN_VARIANT === 'grips') &&
     (PLAN_PROFILE === 'pec-deck' || (!PLAN_PROFILE && (!requestedName || /^pec deck$/i.test(requestedName))))) {

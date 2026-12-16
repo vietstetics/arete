@@ -61,11 +61,11 @@ function run(lift, frames, { seed = 1, edit = null, extra = null } = {}) {
   return { s, events, ...s.summary() };
 }
 
-test('straight-bar pushdowns keep the lifter when another person enters the picture', () => {
-  const session = createLiftSession('triceps', { linkedBar: true });
+for (const lift of ['triceps', 'row']) test(`linked ${lift} keeps the lifter when another person enters the picture`, () => {
+  const session = createLiftSession(lift, { linkedBar: true });
   const random = rng(7);
-  for (const f of setFrames('triceps', 'B')) {
-    const { pose, world } = poseAt('triceps', f.vL, f.vR, random);
+  for (const f of setFrames(lift, 'B')) {
+    const { pose, world } = poseAt(lift, f.vL, f.vR, random);
     const other = pose.map(p => ({ ...p, x: p.x + 0.4 }));
     const out = f.i >= 3 ? session.push(f.t, [other, pose], [world, world], 1280, 720)
       : session.push(f.t, [pose], [world], 1280, 720);

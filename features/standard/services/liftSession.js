@@ -64,7 +64,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
   const sides = def.both === 'pair' ? [null] : ['L', 'R'];
   // One-arm lifts done alternately, filmed side-on: the far arm is often scored as hidden. Its reading
   // is still taken while the near arm rests (a copy of the near arm can't rest while it moves).
-  const make = (side, preset = null) => createLiftTracker(lift, { ...(side ? { side, otherRest: tied ? 0 : 25 } : {}), preset });
+  const make = (side, preset = null) => createLiftTracker(lift, { ...(side ? { side, otherRest: tied ? 0 : 25 } : {}), preset, supportedRow: linkedBar && lift === 'row' });
   let chans, merged, std, lastSide, locked, act, inputs, history, rebuilds, lastOkT = -Infinity;
   // Session decisions (shown, merged, refused), with times; rep ids never repeat within the session.
   let seq = 0, decisions = [], nowT = NaN;
@@ -171,14 +171,14 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     if (ev) onEvent(c, ev, events);
   }
 
-  // The lifter stays at the cable station. Once locked, don't let a passer-by
+  // The lifter stays at the machine. Once locked, don't let a passer-by
   // across the frame displace them when the pose detector changes its order.
   let station = null;
   const shoulders = p => ({ x: (p[11].x + p[12].x) / 2, y: (p[11].y + p[12].y) / 2 });
   function push(t, poses, worlds, vw, vh, hands = null) {
     const events = [];
     nowT = t;
-    if (linkedBar && lift === 'triceps' && locked) {
+    if (linkedBar && (lift === 'triceps' || lift === 'row') && locked) {
       const prev = chans.find(c => c.m?.ok && c.m.lm)?.m.lm;
       if (!station && prev) {
         const p = shoulders(prev);
