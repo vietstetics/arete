@@ -429,6 +429,11 @@ input,select,textarea{font-family:inherit}
     </div>
   </div>
 
+  <details class="card" id="daily-plan">
+    <summary style="cursor:pointer;font-weight:600" id="daily-plan-title">Meal planning</summary>
+    <div id="daily-plan-content" style="line-height:1.6;font-size:14px"></div>
+    <a href="onboarding.html?edit=1" style="display:inline-block;padding:12px 0;color:var(--gr);font-weight:600">Profile and meal setup →</a>
+  </details>
   <!-- Bodyweight: weigh-ins and the trend through them (features/nutrition/services/weightTrend.js) -->
   <div class="card bw" id="bw-card">
     <div class="bw-hd">
@@ -1542,9 +1547,37 @@ function fmtAmt(v, dec, unit){
   return s + ' ' + unit;
 }
 
+function renderDailyPlan(goals){
+  const plan = readJSON('jarvis_profile', {})?.mealPlan;
+  const body = document.getElementById('daily-plan-content');
+  const title = document.getElementById('daily-plan-title');
+  body.replaceChildren();
+  function line(text, bold=false){
+    const p = document.createElement('div');
+    p.textContent=text;
+    if(bold) { p.style.fontWeight='600'; p.style.marginTop='12px'; }
+    body.appendChild(p);
+  }
+  if(!plan?.goals || !Array.isArray(plan.meals)){
+    title.textContent='Meal planning';
+    line('Set your own targets in Goals or preview a maintenance plan.');
+    return;
+  }
+  title.textContent=plan.meals.length?'Your sample meal plan':'Your maintenance estimate';
+  const g=plan.goals;
+  line(`${g.kcal} kcal · ${g.protein} g protein · ${g.carbs} g carbs · ${g.fat} g fat`,true);
+  if(['kcal','protein','carbs','fat'].some(k=>goals[k]!==g[k])) line('Your diary goals differ from this estimate. The diary uses your saved goals.');
+  if(plan.meals.length) line('Cooked weights unless marked dry. Portions are approximate. Check ingredients for allergens. Log only the foods you eat.');
+  for(const meal of plan.meals){
+    if(!Array.isArray(meal?.portions)) continue;
+    line(meal.title+' · '+meal.kcal+' kcal',true);
+    line(meal.portions.join(' · '));
+  }
+}
 function render(){
   const entries = getLog(curDate);
   const goals   = goalsForDate(curDate);
+  renderDailyPlan(goals);
   const details = readJSON(K_DIARY_DETAILS, {})[curDate];
   document.getElementById('diary-note').value = details?.note || '';
   document.getElementById('diary-complete').checked = details?.complete === true;
