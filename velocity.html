@@ -44,15 +44,15 @@ button{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
 <body>
 <main class="main">
 <div class="pg">
-  <div class="ph-title">Velocity</div>
-  <div id="filters" class="filters"></div>
+  <header class="velocity-head"><h1 class="ph-title">Velocity</h1><a href="workouts.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4z" stroke-linejoin="round"/></svg>Track in Train</a></header>
   <div class="seg-wrap"><nav class="seg" aria-label="Velocity views" id="seg"></nav></div>
+  <div id="filters" class="filters"></div>
   <div id="section" aria-live="polite">Loading your sets…</div>
   <details class="panel help"><summary>How this works</summary>
-    <p>Mean concentric velocity (MCV) is the distance travelled during the lifting phase divided by its duration. The fastest rep has the highest mean speed. A hand or head measurement describes that point, even when lifting a bar.</p>
-    <p>Loss = 100 × (fastest so far − current) / fastest so far. End loss uses the final valid rep. Maximum loss is the highest live value. Neither measures muscle fatigue or reps in reserve directly. Rep 1 is a range reference, not proof of full range.</p>
-    <p>Benchmarks use the fastest of the first three accepted reps. Change = 100 × (current − prior median) / prior median. We need five matched earlier sessions. A usual range uses the variation in consecutive session differences. Different loads are shown separately.</p>
-    <p>Profile sets need a consistent setup, maximal intended speed, normal tempo and adequate rest. Estimates require separate validation. Record manual effort in Train. There is no need to lift to failure for this dashboard.</p>
+    <p><b>Rep speed</b> is the average speed during the lifting phase, in metres per second (m/s). It describes the point tracked by the camera. Hand speed can differ from bar or stack speed.</p>
+    <p><b>Speed loss</b> shows how much slower a rep was than your fastest rep so far. End loss uses the last valid rep. Maximum loss is the biggest drop during the set. Neither directly measures fatigue or reps left.</p>
+    <p><b>Progress</b> uses the fastest of your first three valid reps per set. Change compares it with the median of at least five earlier sessions at the same weight and setup. Your usual range reflects how much speed varies between sessions.</p>
+    <p><b>Profile</b> relates weight to speed. Use the same setup, rest between sets and aim to lift quickly. You can log effort in Train without lifting to failure. Rep 1 gives a range reference and may be a partial rep.</p>
     <p><a href="https://pubmed.ncbi.nlm.nih.gov/21311352/">Velocity loss research</a> · <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10901726/">Individual RIR models</a> · <a href="https://doi.org/10.1371/journal.pone.0232465">Measurement agreement</a></p>
   </details>
 </div>
