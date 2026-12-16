@@ -5,7 +5,7 @@
  *  - Never touches /api/ or cross-origin requests (Open Food Facts, fonts…)
  *  Bump VERSION to invalidate old caches on deploy.
  * ==========================================================================*/
-const VERSION = 'arete-v109';
+const VERSION = 'arete-v110';
 
 const CORE = [
   'index.html', 'workouts.html', 'nutrition.html', 'recovery.html', 'demo.html', 'js/demo.js',
@@ -13,6 +13,7 @@ const CORE = [
   'connections.html', 'connected-health.html', 'analytics.html', 'consistency.html',
   'finance.html', 'goals.html', 'settings.html', 'login.html', 'onboarding.html', 'programs.html', 'tasks.html',
   'features/nutrition/onboarding.js', 'features/nutrition/services/mealPlan.js',
+  'features/velocity/services/bodyCalibration.js', 'features/velocity/bodyScan.js',
   'css/theme.css', 'css/touch.css', 'css/training.css', 'css/motion.css', 'js/motion.js', 'brand-logo.png', 'brand-logo-light.png', 'brand-mark.png', 'icon-fat.png', 'favicon-32.png', 'brand-mark-base.png', 'brand-mark-line.png', 'js/splash.js',
   'js/auth.js', 'js/setSync.js', 'js/authguard.js', 'js/fitness.js', 'js/habits.js',
   'js/mobilenav.js', 'js/workoutcard.js', 'js/focuslock.js', 'js/feel.js', 'css/train.css', 'arete-logo.png', 'js/consistency.js', 'js/wearables.js', 'js/energy.js',
@@ -103,7 +104,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;      // OFF, fonts, etc.
-  if (url.pathname.startsWith('/api/')) return;         // never cache API calls
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__dev/')) return;
 
   const isHTML = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
   if (isHTML) {

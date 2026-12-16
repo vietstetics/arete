@@ -1,11 +1,14 @@
 import { makePlan, describeEquation } from './services/mealPlan.js';
+import { setupScan } from '../velocity/bodyScan.js';
 
 const $ = id => document.getElementById(id);
 const steps = [...document.querySelectorAll('.step')];
-const editing = new URLSearchParams(location.search).get('edit') === '1';
+const params = new URLSearchParams(location.search);
+const previewMode = params.has('preview');
+const editing = !previewMode && params.get('edit') === '1';
 const destination = editing ? 'nutrition.html' : 'index.html';
 const wantsPlan = () => $('form').elements.plan.value === 'yes';
-let step = 0, basics, inputs, plan;
+let step = 0, basics, inputs, plan, scanFor;
 
 function show(i) {
   step=i;
@@ -13,9 +16,11 @@ function show(i) {
   document.querySelectorAll('.bars i').forEach((b,k)=>b.className=k<i?'done':k===i?'now':'');
   $('count').textContent=['01   /   Profile','02   /   Nutrition','03   /   Personalise','04   /   Review'][i];
   $('back').hidden=i===0;
+  $('profile-only').hidden=!editing || i!==0;
   $('skip').textContent=editing?'Cancel':'Skip setup';
   $('err').textContent='';
   $('go').textContent=['Continue',wantsPlan()?'Continue':'Finish setup','Preview plan','Save my plan'][i];
+  if(previewMode && i===3)$('go').textContent='Preview saved data';
   window.scrollTo(0,0);
   const heading=steps[i].querySelector('h1');
   heading.tabIndex=-1;
@@ -30,9 +35,7 @@ function units() {
   $('metric').hidden=!metric;
   $('feet').hidden=$('inches').hidden=metric;
 }
-function profile() {
-  const age=$('age').valueAsNumber;
-  if(!Number.isInteger(age)||age<16||age>100) return error('Enter a whole age from 16 to 100.','age');
+function readHeight() {
   const heightUnit=$('unit').value;
   let cm=$('cm').valueAsNumber;
   if(heightUnit==='ftin'){
@@ -42,9 +45,19 @@ function profile() {
     cm=(ft*12+(inch||0))*2.54;
   }
   if(!(cm>=120&&cm<=230)) return error('The camera supports heights between 120 and 230 cm. Check the unit.',heightUnit==='cm'?'cm':'ft');
+  $('err').textContent='';
+  return Math.round(cm*10)/10;
+}
+function profile(only=false) {
+  const age=$('age').valueAsNumber;
+  if(!Number.isInteger(age)||age<16||age>100) return error('Enter a whole age from 16 to 100.','age');
+  const cm=readHeight();
+  if(!cm)return;
+  const heightUnit=$('unit').value;
   const bf=$('bf').valueAsNumber;
   if($('bf').validity.badInput || (Number.isFinite(bf)&&(bf<3||bf>60))) return error('Enter 3–60% or leave body fat blank.','bf');
   basics={age,ageAt:new Date().toISOString().slice(0,10),heightCm:Math.round(cm*10)/10,heightUnit,bodyFatPct:Number.isFinite(bf)?bf:null};
+  if(only)return save('profile');
   $('yes').hidden=age<19;
   if(age<19){
     $('form').elements.plan.value='no';
@@ -72,22 +85,35 @@ function preview() {
 function save(mode) {
   if(editing && mode==='skip') return location.replace(destination);
   try {
-    if(!editing && !Auth.needsOnboarding()) return location.replace(destination);
-    const prior=JSON.parse(localStorage.getItem('jarvis_profile')||'{}');
+    if(!previewMode && !editing && !Auth.needsOnboarding()) return location.replace(destination);
+    const prior=previewMode?{}:JSON.parse(localStorage.getItem('jarvis_profile')||'{}');
     const next={...prior,savedAt:new Date().toISOString()};
     const entries={};
     if(mode==='skip') next.skipped=true;
     else {
-      Object.assign(next,basics,{skipped:false,mealPlanning:mode});
+      Object.assign(next,basics,{skipped:false});
+      if(mode!=='profile')next.mealPlanning=mode;
+      const scan=scanFor(basics.heightCm);
+      if(scan)next.bodyCalibration=scan;
+      else delete next.bodyCalibration;
       entries.arete_lab_height_cm=String(basics.heightCm);
       if(mode==='auto'){
         Object.assign(next,inputs,{mealPlan:{...plan,method:'DRI-2023'}});
         delete next.activityFactor;
-        const current=JSON.parse(localStorage.getItem('jarvis_nutrition_goals')||'{}');
+        const current=previewMode?{}:JSON.parse(localStorage.getItem('jarvis_nutrition_goals')||'{}');
         entries.jarvis_nutrition_goals=JSON.stringify({...current,...plan.goals});
-      }else delete next.mealPlan;
+      }else if(mode==='manual') delete next.mealPlan;
     }
     entries.jarvis_profile=JSON.stringify(next);
+    if(previewMode){
+      $('form').hidden=$('count').hidden=document.querySelector('.bars').hidden=true;
+      $('back').hidden=$('skip').hidden=true;
+      $('dev-note').textContent='Preview complete. These are the values Arete would save.';
+      $('dev-results').textContent=JSON.stringify(Object.fromEntries(Object.entries(entries).map(([key,value])=>[key,JSON.parse(value)])),null,2);
+      $('dev-results').hidden=false;
+      window.scrollTo(0,0);
+      return;
+    }
     const previous=[];
     try {
       for(const [key,value] of Object.entries(entries)){
@@ -106,12 +132,36 @@ function save(mode) {
   }catch {error('Couldn’t save setup. Check available device storage and try again.');}
 }
 
-function start(){
-  if(!editing && !Auth.needsOnboarding()) return location.replace(destination);
+async function start(){
+  if(!previewMode && !editing && !Auth.needsOnboarding()) return location.replace(destination);
+  let stored;
+  if(previewMode){
+    try {
+      const response=await fetch('/__dev/ping',{cache:'no-store',headers:{'X-Dev-Key':localStorage.getItem('arete.devkey')||''},signal:AbortSignal.timeout(5000)});
+      const dev=await response.json();
+      if(!dev.dev || !dev.paired)throw new Error();
+    } catch {location.replace('index.html');return;}
+    $('dev-preview').hidden=false;
+    const mode=params.get('preview');
+    if(mode==='scan'||mode==='meals'){
+      $('age').value=30;
+      $('cm').value=170;
+      if(mode==='scan'){
+        stored={method:'sample',heightCm:170,values:{upperArm:31,forearm:25,shoulders:39,torso:49,thigh:42,shin:41}};
+        $('dev-note').textContent='Example measurements. Adjust or remove them, or scan again. Live camera access needs HTTPS or localhost.';
+      }else{
+        $('dev-note').textContent='Example profile · 30 years old, 170 cm. Change any answers to try another plan.';
+        $('weight').value=70;
+        $('sex').value='female';
+        $('activity').value='light';
+      }
+    }
+  }
   if(editing){
     const old=JSON.parse(localStorage.getItem('jarvis_profile')||'{}');
     $('age').value=old.age??'';
     $('cm').value=localStorage.getItem('arete_lab_height_cm')||old.heightCm||'';
+    stored=old.bodyCalibration;
     $('bf').value=old.bodyFatPct??'';
     $('weight').value=old.weightKg??'';
     $('sex').value=old.sex||'';
@@ -119,6 +169,8 @@ function start(){
     $('diet').value=old.diet||'mixed';
     steps[0].querySelector('h1').textContent='Your profile';
   }
+  scanFor=setupScan(readHeight,stored?.values && (stored.method==='front-t-v1' || previewMode) ? stored : null);
+  $('profile-only').onclick=()=>profile(true);
   $('unit').onchange=units;
   $('wu').onchange=()=>{ $('weight').value=''; };
   $('form').onchange=()=>{if(step===1) $('go').textContent=wantsPlan()?'Continue':'Finish setup';};
@@ -137,5 +189,10 @@ function start(){
   $('manual').onclick=$('decline').onclick=()=>save('manual');
   units();
   show(0);
+  if(previewMode && params.get('preview')==='meals'){
+    profile();
+    $('form').elements.plan.value='yes';
+    show(2);
+  }
 }
 start();

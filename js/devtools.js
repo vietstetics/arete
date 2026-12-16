@@ -104,11 +104,11 @@
     state.paired = paired;
     var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     btn = document.createElement('button'); btn.className = 'dv-btn'; btn.type = 'button';
-    btn.setAttribute('aria-label', 'Dev tools: test videos on the computer');
+    btn.setAttribute('aria-label', 'Dev tools');
     btn.innerHTML = ICON.tool + 'Dev<i></i>';
     btn.onclick = openSheet;
     wrap = document.createElement('div'); wrap.className = 'dv-wrap';
-    wrap.innerHTML = '<div class="dv-sheet" role="dialog" aria-label="Test videos"><div class="dv-head"><b>Test videos</b><button class="dv-x" type="button" aria-label="Close">×</button></div><div class="dv-body"></div></div>';
+    wrap.innerHTML = '<div class="dv-sheet" role="dialog" aria-label="Dev tools"><div class="dv-head"><b>Dev tools</b><button class="dv-x" type="button" aria-label="Close">×</button></div><div class="dv-body"></div></div>';
     wrap.onclick = function (e) { if (e.target === wrap) closeSheet(); };
     wrap.querySelector('.dv-x').onclick = closeSheet;
     body = wrap.querySelector('.dv-body');
@@ -231,6 +231,10 @@
     if (!f) {
       state.open = null;
       // The link that never changes (the computer's name, not its Wi-Fi address): bookmark it once.
+      html += '<div class="dv-sec">New user preview · nothing is saved</div><div class="dv-list">' +
+        [['start','Full onboarding'],['scan','Body scan and measurements'],['meals','Meal planner and daily targets']].map(function (item) {
+          return '<a class="dv-row" style="color:inherit;text-decoration:none" href="onboarding.html?preview=' + item[0] + '"><span class="n">' + item[1] + '</span>' + ICON.chev + '</a>';
+        }).join('') + '</div>';
       if (state.link) html += '<div class="dv-sec">Your dev link · bookmark it, it doesn’t change</div><div class="dv-add"><div style="font:13px ui-monospace,Menlo,monospace;word-break:break-all;color:#3A3A3C">' + esc(state.link) + '</div><button class="dv-b p" type="button" data-copylink>Copy link</button></div>';
       // Body map: draw around the muscles on the body diagram and name each area (body-map.html).
       html += speedCard();

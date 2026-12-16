@@ -88,12 +88,35 @@ summary,a{color:var(--lime);cursor:pointer}
 #err:empty{display:none}
 [hidden]{display:none!important}
 #skip{margin-left:auto}
+#dev-preview{margin:12px 0;padding:12px;border:1px solid var(--line2);border-radius:14px;font-size:13px}
+#dev-preview nav{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px}
+#dev-results{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 monospace}
+#body-scan{margin:auto;width:min(94vw,480px);max-height:94dvh;background:var(--ink);color:var(--paper);padding:18px;border:1px solid var(--line);border-radius:20px}
+#body-scan::backdrop{background:#000b}
+#scan-video{display:block;width:100%;height:min(44dvh,400px);object-fit:contain;transform:scaleX(-1);background:#000;border-radius:12px}
+#scan-status{margin:10px 0;min-height:3em}
+#scan-progress{width:100%;accent-color:var(--lime)}
+#scan-controls{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#scan-start{font-weight:600;color:var(--lime);padding:12px 0}
+#scan-results{font-size:14px;line-height:1.7}
+#scan-results button{margin-right:14px}
+@media(orientation:landscape) and (max-height:540px){
+  #body-scan{width:94vw}
+  #body-scan[open]{display:grid;grid-template-columns:55% 1fr;gap:10px}
+  #scan-video{height:78dvh}
+}
 </style>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 </head>
 <body>
 <main class="wrap">
   <div class="top"><button class="link" id="back" hidden>‹ Back</button><button class="link" id="skip">Skip setup</button></div>
+  <aside id="dev-preview" hidden>
+    <b>Dev preview · Nothing is saved</b>
+    <p id="dev-note"></p>
+    <nav><a href="?preview=start">Start over</a><a href="?preview=scan">Body scan</a><a href="?preview=meals">Meal plan</a><a href="index.html">Exit</a></nav>
+    <pre id="dev-results" hidden></pre>
+  </aside>
   <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div class="eye" id="count" aria-live="polite"></div>
   <form id="form" novalidate>
@@ -108,6 +131,8 @@ summary,a{color:var(--lime);cursor:pointer}
         <label class="field unit">Unit<select id="unit"><option>cm</option><option value="ftin">ft / in</option></select></label>
       </div>
       <p class="hint">Measure without shoes. You can adjust height in the camera.</p>
+      <button type="button" id="scan-start" aria-haspopup="dialog">Scan body proportions · Optional</button>
+      <div id="scan-results" aria-live="polite"></div>
       <label class="field">Body fat % (optional)<input id="bf" type="number" inputmode="decimal" step="any" placeholder="Leave blank if unknown"></label>
       <p class="hint">Saved to your Arete profile when you finish. Body fat isn’t used in the meal calculation.</p>
     </section>
@@ -144,9 +169,21 @@ summary,a{color:var(--lime);cursor:pointer}
     </section>
     <div class="fill"></div>
     <p role="alert" id="err"></p>
+    <button type="button" hidden class="alt" id="profile-only">Save profile only</button>
     <button class="go" id="go" type="submit">Continue</button>
   </form>
 </main>
+<dialog id="body-scan" aria-labelledby="scan-heading">
+  <video id="scan-video" muted playsinline autoplay></video>
+  <div>
+    <div id="scan-controls"><h2 id="scan-heading">Body scan</h2><button class="link" id="scan-close">Skip</button></div>
+    <p class="hint">Prop your phone upright or sideways at waist height. Face it with your arms out like a T. Keep your head, hands and feet visible.</p>
+    <p id="scan-status" role="status"></p>
+    <progress id="scan-progress" max="1" value="0" aria-label="Steady pose"></progress>
+    <p class="hint">Video stays on this device. Only estimated lengths save to your profile when you finish. Velocity still uses height.</p>
+    <button class="go" id="camera-on">Start camera</button>
+  </div>
+</dialog>
 <script type="module" src="features/nutrition/onboarding.js"></script>
 </body>
 </html>

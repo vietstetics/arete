@@ -26,7 +26,28 @@ async function open(url, storage = {}) {
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_FAILED/.test(m.text())) errors.push(m.text()); });
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await page.setRequestInterception(true);
-  page.on('request', (r) => (r.url().startsWith(base) ? r.continue() : r.abort()));
+  page.on('request', (r) => {
+    if(storage.previewTest && r.url().startsWith(base+'/__dev/')) return r.respond({
+      contentType:'application/json',
+      body:JSON.stringify({dev:true,paired:true,folders:[],jobs:[]}),
+    });
+    if(r.url().endsWith('/vision_bundle.mjs')) return r.respond({
+      contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},
+      body:`
+        export const FilesetResolver={forVisionTasks:async()=>({})};
+        export const PoseLandmarker={createFromOptions:async()=>({
+          close(){window.modelClosed=true},
+          detectForVideo(){
+            const p=[];
+            p[0]={x:.5,y:.14,visibility:1};
+            for(const s of [0,1])for(const [i,x,y] of [[11,.09,.23],[13,.24,.23],[15,.37,.23],[19,.44,.23],[23,.07,.5],[25,.06,.7],[27,.06,.9],[29,.06,.93]])
+              p[i+s]={x:.5+(1-2*s)*x,y,visibility:1};
+            return {landmarks:[p],segmentationMasks:[{width:100,height:100,getAsFloat32Array:()=>new Float32Array(10000).fill(1,500,9600)}],close(){}};
+          }
+        })};`
+    });
+    return r.url().startsWith(base) ? r.continue() : r.abort();
+  });
   await page.evaluateOnNewDocument((items) => {
     let auth; Object.defineProperty(window, 'Auth', { configurable: true, get: () => auth, set: (v) => { auth = v; if (v?.CFG) { v.CFG.url = ''; v.CFG.anonKey = ''; } } });
     if (sessionStorage.getItem('seeded')) return;
@@ -40,6 +61,37 @@ async function open(url, storage = {}) {
   return { page, errors };
 }
 try {
+  const saved={previewTest:'1',jarvis_profile:'{"age":42}',arete_lab_height_cm:'181',jarvis_nutrition_goals:'{"kcal":2400}'};
+  const preview=await open('onboarding.html?edit=1',saved);
+  const dev=preview.page;
+  await dev.waitForSelector('.dv-btn');
+  await dev.click('.dv-btn');
+  await dev.waitForSelector('.dv-row[href*="preview=start"]',{visible:true});
+  await Promise.all([dev.waitForNavigation(),dev.click('.dv-row[href*="preview=start"]')]);
+  await dev.waitForSelector('#dev-preview',{visible:true});
+  assert.equal(await dev.$eval('#age',el=>el.value),'');
+  await dev.click('#skip');
+  await dev.waitForSelector('#dev-results',{visible:true});
+  for(const mode of ['scan','meals']){
+    await Promise.all([dev.waitForNavigation(),dev.click('#dev-preview a[href="?preview='+mode+'"]')]);
+    await dev.waitForSelector('#dev-preview',{visible:true});
+    if(mode==='scan'){
+      await dev.waitForSelector('#scan-results summary');
+      await dev.click('#go');
+      await dev.click('[value=no]');
+    }else{
+      await dev.click('#eligible');
+      await dev.click('#go');
+      await dev.waitForSelector('#preview li');
+    }
+    await dev.click('#go');
+    await dev.waitForSelector('#dev-results',{visible:true});
+    assert.match(await dev.$eval('#dev-results',el=>el.textContent),mode==='scan'?/bodyCalibration/:/Breakfast/);
+    for(const [key,value] of Object.entries(saved)) assert.equal(await dev.evaluate(k=>localStorage.getItem(k),key),value);
+  }
+  assert.deepEqual(preview.errors,[]);
+  await dev.close();
+  console.log('Dev previews passed');
   for (const mode of ['auto','manual','teen','skip','decline']) {
     const {page,errors}=await open('onboarding.html',{arete_onboarding:'1',jarvis_nutrition_goals:'{"kcal":2000,"water":2.5}'});
     await page.waitForSelector('.step.on');
@@ -63,6 +115,31 @@ try {
       await click('#go');
       assert.ok(await page.$eval('#err',el=>el.textContent));
       await page.$eval('#inch',el=>el.value='6');
+      if(mode==='auto' || mode==='manual'){
+        await page.evaluate(()=>{
+          navigator.mediaDevices.getUserMedia=async()=>{
+            if(window.deny)throw new DOMException('Denied','NotAllowedError');
+            const canvas=document.createElement('canvas');
+            canvas.width=canvas.height=480;
+            const ctx=canvas.getContext('2d');
+            window.stream=canvas.captureStream(30);
+            const draw=()=>{ctx.fillRect(0,0,480,480);if(window.stream.active)requestAnimationFrame(draw);};
+            draw();
+            return window.stream;
+          };
+        });
+        await click('#scan-start');
+        assert.equal(await page.evaluate(()=>!!window.stream),false);
+        if(mode==='manual')await page.evaluate(()=>window.deny=true);
+        await click('#camera-on');
+        if(mode==='manual'){
+          await page.waitForFunction(()=>document.getElementById('scan-status').textContent.includes('permission'));
+          await click('#scan-close');
+        }else{
+          await page.waitForSelector('#scan-results summary',{timeout:7000});
+          assert.ok(await page.evaluate(()=>window.modelClosed && !window.stream.active));
+        }
+      }
       await click('#go');
       if(mode==='teen') assert.equal(await page.$eval('#yes',el=>el.hidden),true);
       if(mode==='manual'||mode==='teen'){
@@ -96,6 +173,8 @@ try {
     assert.equal(goals.water,2.5);
     if(mode!=='skip') assert.equal(height,'167.6');
     if(mode==='auto'){
+      assert.equal(profile.bodyCalibration.values.upperArm,27.9);
+      assert.equal(profile.bodyCalibration.heightCm,167.6);
       assert.equal(profile.weightKg,69.85);
       assert.equal(goals.kcal,Math.round(575.77-7.01*30+6.6*167.6+12.14*69.85));
       await page.goto(base+'/nutrition.html');
@@ -104,9 +183,23 @@ try {
       await page.goto(base+'/onboarding.html?edit=1');
       await page.waitForSelector('.step.on');
       assert.equal(await page.$eval('#cm',el=>el.value),'167.6');
+      await click('#scan-results button');
+      await page.$eval('#scan-results input',el=>el.value='31.5');
+      await click('#scan-results button');
+      await Promise.all([page.waitForNavigation(),click('#profile-only')]);
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.jarvis_profile).bodyCalibration.values.upperArm),31.5);
+      await page.goto(base+'/onboarding.html?edit=1');
+      await page.waitForSelector('#scan-results summary');
+      await click('#scan-results button:last-child');
+      await Promise.all([page.waitForNavigation(),click('#profile-only')]);
+      assert.ok(await page.evaluate(()=>{
+        const saved=JSON.parse(localStorage.jarvis_profile);
+        return !saved.bodyCalibration && saved.mealPlan.meals.length===4;
+      }));
       await page.goto(base+'/curl-lab.html?ex=curl');
       await page.waitForFunction(()=>document.querySelector('#height-in')?.value==='167.6');
     }else{
+      assert.equal(profile.bodyCalibration,undefined);
       assert.equal(goals.kcal,2000);
       assert.equal(profile.mealPlan,undefined);
       assert.equal(profile.sex,undefined);
