@@ -6,6 +6,7 @@ const steps = [...document.querySelectorAll('.step')];
 const params = new URLSearchParams(location.search);
 const previewMode = params.has('preview');
 const editing = !previewMode && params.get('edit') === '1';
+const scanOnly = editing && params.get('scan')==='1';
 const destination = editing ? 'nutrition.html' : 'index.html';
 const wantsPlan = () => $('form').elements.plan.value === 'yes';
 let step = 0, basics, inputs, plan, scanFor;
@@ -92,9 +93,10 @@ function save(mode) {
     if(mode==='skip') next.skipped=true;
     else {
       Object.assign(next,basics,{skipped:false});
-      if(mode!=='profile')next.mealPlanning=mode;
+      if(mode!=='profile' && mode!=='scan')next.mealPlanning=mode;
       const scan=scanFor(basics.heightCm);
       if(scan)next.bodyCalibration=scan;
+      else if(mode==='scan') return error('Complete a scan at the height shown before saving.');
       else delete next.bodyCalibration;
       entries.arete_lab_height_cm=String(basics.heightCm);
       if(mode==='auto'){
@@ -119,6 +121,7 @@ function save(mode) {
       for(const [key,value] of Object.entries(entries)){
         previous.push([key,localStorage.getItem(key)]);
         localStorage.setItem(key,value);
+        if(localStorage.getItem(key)!==value)throw new Error('Storage unavailable');
       }
     }catch(e){
       for(const [key,value] of previous.reverse()){
@@ -126,6 +129,12 @@ function save(mode) {
         else localStorage.setItem(key,value);
       }
       throw e;
+    }
+    if(mode==='scan'){
+      $('err').textContent='';
+      $('scan-confirm').textContent='Measurements and height saved to your profile on this device.';
+      $('skip').textContent='Done';
+      return;
     }
     Auth.clearOnboarding();
     location.replace(destination);
@@ -148,7 +157,7 @@ async function start(){
       $('cm').value=170;
       if(mode==='scan'){
         stored={method:'sample',heightCm:170,values:{upperArm:31,forearm:25,shoulders:39,torso:49,thigh:42,shin:41}};
-        $('dev-note').textContent='Example measurements. Adjust or remove them, or scan again. Live camera access needs HTTPS or localhost.';
+        $('dev-note').textContent='Example measurements. To store a real scan, open Dev → Body scan · Scan and save.';
       }else{
         $('dev-note').textContent='Example profile · 30 years old, 170 cm. Change any answers to try another plan.';
         $('weight').value=70;
@@ -176,6 +185,12 @@ async function start(){
   $('form').onchange=()=>{if(step===1) $('go').textContent=wantsPlan()?'Continue':'Finish setup';};
   $('form').onsubmit=e=>{
     e.preventDefault();
+    if(scanOnly){
+      const heightCm=readHeight();
+      if(!heightCm)return;
+      basics={heightCm,heightUnit:$('unit').value};
+      return save('scan');
+    }
     if(step===0) return profile();
     if(step===1){
       if(!$('form').elements.plan.value) return error('Choose whether you want a plan.');
@@ -189,6 +204,24 @@ async function start(){
   $('manual').onclick=$('decline').onclick=()=>save('manual');
   units();
   show(0);
+  if(scanOnly){
+    $('profile-only').hidden=true;
+    $('age').required=false;
+    for(const id of ['age','bf']) $(id).closest('label').hidden=true;
+    steps[0].querySelector('h1').textContent='Body scan';
+    steps[0].querySelector('.lede').textContent='Check your height, then scan. Save here to update your real profile without changing nutrition.';
+    steps[0].querySelector('.hint:last-child').hidden=true;
+    document.querySelector('.bars').hidden=true;
+    $('count').textContent='Your profile';
+    $('go').textContent='Save measurements';
+    const confirm=document.createElement('p');
+    confirm.id='scan-confirm';
+    confirm.setAttribute('role','status');
+    $('go').before(confirm);
+    $('form').addEventListener('input',()=>{confirm.textContent='';});
+    $('scan-start').addEventListener('click',()=>{confirm.textContent='';});
+    $('scan-results').addEventListener('click',()=>{confirm.textContent='';});
+  }
   if(previewMode && params.get('preview')==='meals'){
     profile();
     $('form').elements.plan.value='yes';

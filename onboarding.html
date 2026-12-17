@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0B110E">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#FFFFFF">
 <title>Arete — About you</title>
 <link rel="manifest" href="manifest.webmanifest">
 <script src="js/auth.js"></script>
@@ -16,9 +16,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --ink:#0B110E; --ink2:#131B16; --paper:#ECF3EE; --mut:#93A69B; --dim:#5D6F65;
-  --line:rgba(236,243,238,.13); --line2:rgba(236,243,238,.26);
-  --go:#1DA462; --lime:#C8F169; --err:#FF8A80;
+  --ink:#FFFFFF; --ink2:#F6F8F7; --paper:#111714; --mut:#53615A; --dim:#5B6961;
+  --line:#DCE5DF; --line2:#C9D8CE;
+  --go:#187B3A; --lime:#146F34; --err:#B42318;
   --display:'Barlow Condensed',Impact,'Arial Narrow',sans-serif;
   --body:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;
   --ease:cubic-bezier(.22,1,.36,1);
@@ -54,7 +54,7 @@ h1 em{font-style:normal;color:var(--lime)}
 
 form{flex:1;display:flex;flex-direction:column}
 .row{display:flex;gap:12px}
-.alt{color:var(--paper);font-weight:600;font-size:14px;text-decoration:underline;text-underline-offset:3px;padding:12px 0}
+.alt{color:var(--go);font-weight:600;font-size:14px;text-decoration:underline;text-underline-offset:3px;padding:12px 0}
 .fill{flex:1;min-height:24px}
 .go{width:100%;height:54px;border-radius:12px;background:var(--go);color:#fff;font-weight:700;font-size:16px;transition:filter .15s,transform .1s,opacity .15s}
 .go:hover{filter:brightness(1.08)}.go:active{transform:scale(.99)}
@@ -68,13 +68,13 @@ h1[tabindex="-1"]:focus{outline:none}
 .bars i{height:100%;flex:1;border:none;background:var(--line);border-radius:8px}
 .lede{margin:12px 0 20px;max-width:none}
 .field{display:block;font-weight:600;margin-top:14px}
-.field input,.field select{display:block;width:100%;min-width:0;margin-top:6px;font:500 16px var(--body);color:var(--paper);background:var(--ink2);border:1px solid var(--line2);padding:14px;border-radius:13px;color-scheme:dark}
+.field input,.field select{display:block;width:100%;min-width:0;margin-top:6px;font:500 16px var(--body);color:var(--paper);background:var(--ink2);border:1px solid var(--line2);padding:14px;border-radius:13px;color-scheme:light}
 .row>*{min-width:0;flex:1}
 .row .unit{flex:0 0 88px}
 .hint,details p{font-size:13px;color:var(--mut);margin-top:9px}
 .choice,.result{background:var(--ink2);border:1px solid var(--line);border-radius:18px;padding:17px;margin:12px 0}
 .choice{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
-.choice:has(:checked){border-color:var(--lime)}
+.choice:has(:checked){border-color:var(--go);background:#EFFAF2}
 .choice input{width:19px;height:19px;accent-color:var(--go);flex-shrink:0;margin-top:2px}
 .choice small{display:block;color:var(--mut);margin-top:4px}
 .result strong{display:block;font-size:30px;color:var(--lime);letter-spacing:-.04em}
@@ -83,7 +83,7 @@ h1[tabindex="-1"]:focus{outline:none}
 .result li span{font-weight:400;color:var(--mut);font-size:13px}
 details{margin:16px 0}
 summary,a{color:var(--lime);cursor:pointer}
-.go{background:var(--lime);color:var(--ink)}
+.go{background:var(--go);color:white}
 #err{color:var(--err);margin-bottom:14px}
 #err:empty{display:none}
 [hidden]{display:none!important}
@@ -94,15 +94,15 @@ summary,a{color:var(--lime);cursor:pointer}
 #body-scan{margin:auto;width:min(94vw,480px);max-height:94dvh;background:var(--ink);color:var(--paper);padding:18px;border:1px solid var(--line);border-radius:20px}
 #body-scan::backdrop{background:#000b}
 #scan-video{display:block;width:100%;height:min(44dvh,400px);object-fit:contain;transform:scaleX(-1);background:#000;border-radius:12px}
-#scan-status{margin:10px 0;min-height:3em}
+#scan-status{margin:12px 0;min-height:3em;font-weight:600;color:var(--go)} #camera-on{margin-top:14px} #scan-record{margin-right:12px}
 #scan-progress{width:100%;accent-color:var(--lime)}
 #scan-controls{display:flex;justify-content:space-between;align-items:center;gap:8px}
-#scan-start{font-weight:600;color:var(--lime);padding:12px 0}
+#scan-start{font-weight:600;color:var(--go);background:#ECF9F0;border-radius:14px;width:100%;margin-top:16px;padding:14px 8px} #scan-confirm{color:var(--go);margin:12px 0;font-weight:600}
 #scan-results{font-size:14px;line-height:1.7}
 #scan-results button{margin-right:14px}
 @media(orientation:landscape) and (max-height:540px){
   #body-scan{width:94vw}
-  #body-scan[open]{display:grid;grid-template-columns:55% 1fr;gap:10px}
+  #body-scan[open]:has(video:not([hidden])){display:grid;grid-template-columns:55% 1fr;gap:10px}
   #scan-video{height:78dvh}
 }
 </style>
@@ -174,14 +174,18 @@ summary,a{color:var(--lime);cursor:pointer}
   </form>
 </main>
 <dialog id="body-scan" aria-labelledby="scan-heading">
-  <video id="scan-video" muted playsinline autoplay></video>
+  <video id="scan-video" muted playsinline preload="auto"></video>
   <div>
     <div id="scan-controls"><h2 id="scan-heading">Body scan</h2><button class="link" id="scan-close">Skip</button></div>
     <p class="hint">Prop your phone upright or sideways at waist height. Face it with your arms out like a T. Keep your head, hands and feet visible.</p>
     <p id="scan-status" role="status"></p>
     <progress id="scan-progress" max="1" value="0" aria-label="Steady pose"></progress>
-    <p class="hint">Video stays on this device. Only estimated lengths save to your profile when you finish. Velocity still uses height.</p>
+    <p class="hint">Arete processes video on this device. Your phone may keep a recording in Photos. Only measurements and scan details go into your profile. Velocity still uses height.</p>
     <button class="go" id="camera-on">Start camera</button>
+    <button class="alt" id="scan-record">Record a short video</button>
+    <button class="alt" id="scan-import">Choose a video</button>
+    <input id="scan-capture" type="file" accept="video/*" capture="user" hidden>
+    <input id="scan-file" type="file" accept="video/*" hidden>
   </div>
 </dialog>
 <script type="module" src="features/nutrition/onboarding.js"></script>

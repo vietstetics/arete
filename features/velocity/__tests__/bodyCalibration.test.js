@@ -13,6 +13,14 @@ function pose(){
 }
 const mask={width:100,height:100,getAsFloat32Array:()=>new Float32Array(10000).fill(1,500,9600)};
 const read=p=>measureFrame([p],mask,1000,1000,180);
+test('rejects arms angled towards the camera and ignores isolated mask noise',()=>{
+  const world=pose().map(p=>({...p,z:0}));
+  const noisy={...mask,getAsFloat32Array:()=>mask.getAsFloat32Array().fill(1,0,100)};
+  assert.deepEqual(measureFrame([pose()],noisy,1000,1000,180,world).values,read(pose()).values);
+  world[15].z=0.18;
+  world[16].z=0.18;
+  assert.ok(measureFrame([pose()],mask,1000,1000,180,world).hint);
+});
 test('T-pose segments use the standing mask scale and average both sides',()=>{
   const {values}=read(pose());
   assert.equal(Math.round(values.upperArm),30);

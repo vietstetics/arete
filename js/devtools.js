@@ -231,6 +231,7 @@
     if (!f) {
       state.open = null;
       // The link that never changes (the computer's name, not its Wi-Fi address): bookmark it once.
+      html += '<div class="dv-sec">Your profile</div><div class="dv-list"><a class="dv-row" href="onboarding.html?edit=1&scan=1" style="color:inherit;text-decoration:none"><span class="n">Body scan · Scan and save</span>' + ICON.chev + '</a></div>';
       html += '<div class="dv-sec">New user preview · nothing is saved</div><div class="dv-list">' +
         [['start','Full onboarding'],['scan','Body scan and measurements'],['meals','Meal planner and daily targets']].map(function (item) {
           return '<a class="dv-row" style="color:inherit;text-decoration:none" href="onboarding.html?preview=' + item[0] + '"><span class="n">' + item[1] + '</span>' + ICON.chev + '</a>';

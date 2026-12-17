@@ -8,7 +8,7 @@ export const measures = {
 };
 const median = a => [...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
 
-export function measureFrame(people, mask, width, height, cm) {
+export function measureFrame(people, mask, width, height, cm, world) {
   if (people?.length>1) return {hint:'Only one person should be in view.'};
   const p=people?.[0];
   if (!p || !mask || !(width>0 && height>0 && cm>=120 && cm<=230)) return {hint:frameHint};
@@ -18,6 +18,14 @@ export function measureFrame(people, mask, width, height, cm) {
   const dy=(a,b)=>(p[a].y-p[b].y)*height;
   const dist=(a,b)=>Math.hypot(dx(a,b),dy(a,b));
   const tall=dy(29,0);
+  // Symmetric arms pointing towards the lens can look straight in 2D.
+  // Use model depth only to veto foreshortening, never for physical scale.
+  if(world){
+    for(const [a,b] of [[11,12],[11,13],[12,14],[13,15],[14,16]]){
+      const u=world[a],v=world[b];
+      if(!u || !v || !(Math.abs(u.z-v.z)<=0.45*Math.hypot(u.x-v.x,u.y-v.y)))return {hint:poseHint};
+    }
+  }
   if(tall<height*0.32) return {hint:'Move closer and keep your whole body in view.'};
   if(dx(11,12)<0.12*tall || dx(11,12)>0.34*tall || Math.abs(dy(11,12))>0.04*tall ||
     Math.abs(dx(11,23)+dx(12,24))>0.13*tall || Math.abs(dy(29,30))>0.05*tall) return {hint:poseHint};
@@ -30,12 +38,16 @@ export function measureFrame(people, mask, width, height, cm) {
   const w=mask.width,h=mask.height, data=mask.getAsFloat32Array();
   function edge(start,step,centres){
     const radius=Math.ceil(0.08*tall/width*w);
+    let consecutive=0;
     for(let y=start;y>=0 && y<h;y+=step){
+      let foreground=false;
       for(const c of centres){
         let count=0;
         for(let x=Math.max(0,Math.floor(c*w)-radius);x<Math.min(w,Math.ceil(c*w)+radius);x++)
-          if(data[y*w+x]>0.65 && ++count>=Math.max(2,0.01*w)) return y;
+          if(data[y*w+x]>0.65 && ++count>=Math.max(2,0.01*w)){foreground=true;break;}
       }
+      consecutive=foreground?consecutive+1:0;
+      if(consecutive===3)return y-2*step;
     }
     return NaN;
   }
@@ -56,6 +68,7 @@ export function measureFrame(people, mask, width, height, cm) {
 export function createHold(){
   let frames=[];
   return (sample,t)=>{
+    if(frames.length && t<=frames.at(-1).t)return {hint:'Hold still…',progress:0};
     if(!sample.values){frames=[];return {...sample,progress:0};}
     if(frames.length && (t-frames.at(-1).t>500 || Object.keys(measures).some(k=>
       Math.abs(sample.values[k]/frames[0].values[k]-1)>0.08))) frames=[];

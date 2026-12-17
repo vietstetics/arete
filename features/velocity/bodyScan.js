@@ -15,7 +15,16 @@ export function setupScan(getHeight, initial){
   const $=id=>document.getElementById(id);
   const modal=$('body-scan'),video=$('scan-video'),start=$('camera-on'),status=$('scan-status');
   const progress=$('scan-progress'),results=$('scan-results');
-  let run=0,frame,timer,model,scan=initial;
+  let run=0,frame,timer,model,scan=initial,clipURL;
+  const live=window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+  const record=$('scan-record'), choose=$('scan-import');
+  const instructions='Record 5–10 seconds. Stand still in a T for at least two seconds, then select Use Video.';
+  function controls(busy){
+    start.hidden=busy;
+    choose.hidden=busy;
+    record.hidden=busy || !live;
+    video.hidden=!busy && !live;
+  }
   function render(){
     $('go').disabled=$('profile-only').disabled=false;
     results.replaceChildren();
@@ -88,76 +97,126 @@ export function setupScan(getHeight, initial){
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     video.srcObject?.getTracks().forEach(track=>track.stop());
+    video.pause();
     video.srcObject=null;
+    if(clipURL){
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(clipURL);
+      clipURL=null;
+    }
     model?.close();
     model=null;
     progress.value=0;
-    start.hidden=false;
+    controls(false);
   }
   function close(){stop();modal.close();}
   function fail(message){
     stop();
     status.textContent=message;
-    start.textContent='Try again';
+    start.textContent=live?'Try camera again':'Record another video';
   }
   $('scan-close').onclick=close;
   modal.oncancel=stop;
   window.addEventListener('pagehide',close);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden && modal.open)close();});
+  // Native camera and file pickers background the page until they return a clip.
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden && modal.open && video.srcObject)close();
+  });
   $('scan-start').onclick=()=>{
     if(!getHeight()) return;
-    start.textContent='Start camera';
-    status.textContent='Hold steady for a second. Capture is automatic.';
+    controls(false);
+    start.textContent=live?'Start camera':'Open phone camera';
+    status.textContent=live?'Hold steady for a second. Capture is automatic.':instructions;
     modal.showModal();
   };
-  start.onclick=async()=>{
+  // On HTTP phone links the browser omits getUserMedia. A native capture
+  // input must be opened synchronously by a tap, before awaiting the model.
+  start.onclick=()=>live?begin():$('scan-capture').click();
+  record.onclick=()=>$('scan-capture').click();
+  choose.onclick=()=>$('scan-file').click();
+  for(const input of [$('scan-capture'),$('scan-file')]){
+    input.onchange=()=>{
+      const file=input.files?.[0];
+      input.value='';
+      if(file && modal.open)begin(file);
+    };
+  }
+  async function begin(file){
     const cm=getHeight();
-    if(!cm) return close();
+    if(!cm)return close();
     const id=++run;
-    start.hidden=true;
-    status.textContent='Opening camera…';
-    timer=setTimeout(()=>fail('Camera setup timed out. Check your connection or skip.'),30000);
+    controls(true);
+    video.style.transform=file?'none':'scaleX(-1)';
+    status.textContent=file?'Opening video…':'Opening camera…';
+    timer=setTimeout(()=>fail('Setup timed out. Check your connection or skip.'),45000);
+    let stage='camera';
     try{
-      const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}}});
-      if(id!==run){stream.getTracks().forEach(track=>track.stop());return;}
-      video.srcObject=stream;
-      await video.play();
+      video.muted=true;
+      video.playsInline=true;
+      if(file){
+        clipURL=URL.createObjectURL(file);
+        video.src=clipURL;
+        video.load();
+      }else{
+        const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720}}});
+        if(id!==run){stream.getTracks().forEach(track=>track.stop());return;}
+        video.srcObject=stream;
+        await video.play();
+      }
       if(id!==run)return;
+      stage='model';
       status.textContent='Loading the tracker…';
       const detector=await loadModel();
       if(id!==run){detector.close();return;}
       model=detector;
+      stage='play';
+      if(file){
+        video.playbackRate=0.5;
+        await video.play();
+        if(id!==run)return;
+      }
       clearTimeout(timer);
-      timer=setTimeout(()=>fail('No steady measurement yet. Try more light or skip.'),30000);
+      timer=setTimeout(()=>fail('No steady measurement. Check the lighting and keep your full body visible.'),file?60000:30000);
       const hold=createHold();
-      let last=-1;
+      let last=-1, hint='';
       function tick(t){
         if(id!==run)return;
-        if(video.readyState>=2 && video.currentTime!==last){
+        if(file && video.ended){fail(hint || 'Hold a T-pose for two seconds and record again.');return;}
+        if(video.readyState>=2 && video.currentTime>last){
           last=video.currentTime;
-          let result;
+          let result,reading;
           try{
             result=model.detectForVideo(video,t);
-            const sample=measureFrame(result.landmarks,result.segmentationMasks?.[0],video.videoWidth,video.videoHeight,cm);
-            const reading=hold(sample,t);
-            progress.value=reading.progress;
-            if(reading.values){
-              scan={method:'front-t-v1',heightCm:cm,values:reading.values,at:Date.now()};
-              render();
-              close();
-              return;
-            }
-            if(status.textContent!==reading.hint)status.textContent=reading.hint;
-          }catch{fail('Tracking interrupted. Try again or skip.');return;}
-          finally{result?.close();}
+            const sample=measureFrame(result.landmarks,result.segmentationMasks?.[0],video.videoWidth,video.videoHeight,cm,result.worldLandmarks?.[0]);
+            reading=hold(sample,last*1000);
+          }catch{
+            reading=null;
+          }finally{result?.close();}
+          if(!reading){fail('Tracking interrupted. Try again or choose another video.');return;}
+          progress.value=reading.progress;
+          if(reading.values){
+            scan={method:'front-t-v1',heightCm:cm,values:reading.values,at:Date.now(),source:file?'video':'live'};
+            render();
+            close();
+            results.scrollIntoView({block:'nearest'});
+            return;
+          }
+          if(file && reading.hint && !reading.progress)hint=reading.hint;
+          const message=file?'Analysing video… '+reading.hint:reading.hint;
+          if(status.textContent!==message)status.textContent=message;
         }
         frame=requestAnimationFrame(tick);
       }
       frame=requestAnimationFrame(tick);
     }catch(e){
-      if(id===run)fail(e.name==='NotAllowedError'?'Camera permission is off. Enable it or skip.':'Camera unavailable. Check your connection and camera access, or skip.');
+      if(id!==run)return;
+      if(stage==='model')fail('Couldn’t load the pose tracker. Check your internet connection and retry.');
+      else if(file)fail('This video could not play. Try recording a new clip.');
+      else if(e.name==='NotAllowedError')fail('Camera permission is off. Enable it or record a short video.');
+      else fail('Close other camera apps and retry, or choose a video.');
     }
-  };
+  }
   render();
   return cm=>scan?.heightCm===cm?scan:null;
 }

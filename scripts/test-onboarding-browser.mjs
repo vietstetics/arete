@@ -27,6 +27,8 @@ async function open(url, storage = {}) {
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await page.setRequestInterception(true);
   page.on('request', (r) => {
+    if(storage.realModel && (r.url().startsWith('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/') ||
+        r.url().startsWith('https://storage.googleapis.com/mediapipe-models/pose_landmarker/'))) return r.continue();
     if(storage.previewTest && r.url().startsWith(base+'/__dev/')) return r.respond({
       contentType:'application/json',
       body:JSON.stringify({dev:true,paired:true,folders:[],jobs:[]}),
@@ -61,6 +63,23 @@ async function open(url, storage = {}) {
   return { page, errors };
 }
 try {
+  if(process.argv.includes('--real-model')){
+    const {page,errors}=await open('onboarding.html?edit=1&scan=1',{realModel:'1',arete_lab_height_cm:'167'});
+    await page.click('#scan-start');
+    const picker=await page.$('#scan-file');
+    await picker.uploadFile(resolve(process.argv[process.argv.indexOf('--real-model')+1]));
+    await page.waitForFunction(()=>/Analysing video|could not play|interrupted|Couldn’t load|timed out/.test(document.getElementById('scan-status').textContent),{timeout:50000});
+    const status=await page.$eval('#scan-status',el=>el.textContent);
+    console.log(status);
+    assert.match(status,/Analysing video/);
+    await page.waitForFunction(()=>document.getElementById('scan-video').currentTime>2);
+    assert.equal(await page.$('#scan-results summary'),null);
+    await page.click('#scan-close');
+    assert.equal(await page.$eval('#scan-video',el=>el.getAttribute('src')),null);
+    assert.deepEqual(errors,[]);
+    console.log('Real model video inference and non-T-pose rejection passed');
+    await page.close();
+  }
   const saved={previewTest:'1',jarvis_profile:'{"age":42}',arete_lab_height_cm:'181',jarvis_nutrition_goals:'{"kcal":2400}'};
   const preview=await open('onboarding.html?edit=1',saved);
   const dev=preview.page;
@@ -92,6 +111,53 @@ try {
   assert.deepEqual(preview.errors,[]);
   await dev.close();
   console.log('Dev previews passed');
+  const real=await open('onboarding.html?edit=1&scan=1',saved);
+  const phone=real.page;
+  await phone.evaluateOnNewDocument(()=>Object.defineProperty(navigator,'mediaDevices',{value:undefined}));
+  await phone.reload();
+  await phone.waitForSelector('#scan-start',{visible:true});
+  await phone.click('#scan-start');
+  await phone.evaluate(()=>{
+    const input=document.getElementById('scan-capture');
+    input.onclick=e=>{e.preventDefault();window.captureRequested=input.getAttribute("capture");};
+  });
+  await phone.click('#camera-on');
+  assert.equal(await phone.evaluate(()=>window.captureRequested),'user');
+  await phone.evaluate(async()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=480;
+    const ctx=canvas.getContext('2d'),stream=canvas.captureStream(30);
+    const media=new MediaRecorder(stream,{mimeType:'video/webm'});
+    const chunks=[];
+    const done=new Promise(resolve=>media.onstop=resolve);
+    media.ondataavailable=e=>chunks.push(e.data);
+    media.start();
+    const draw=setInterval(()=>{ctx.fillStyle=Date.now()%2?'blue':'green';ctx.fillRect(0,0,480,480);},34);
+    await new Promise(r=>setTimeout(r,2000));
+    clearInterval(draw);
+    media.stop();
+    await done;
+    stream.getTracks().forEach(t=>t.stop());
+    const files=new DataTransfer();
+    files.items.add(new File(chunks,'pose.webm',{type:'video/webm'}));
+    const input=document.getElementById('scan-capture');
+    input.files=files.files;
+    input.dispatchEvent(new Event('change'));
+  });
+  await phone.waitForSelector('#scan-results summary',{timeout:9000});
+  await phone.click('#go');
+  await phone.waitForFunction(()=>document.querySelector('#scan-confirm')?.textContent.includes('saved'));
+  await phone.reload();
+  await phone.waitForSelector('#scan-results summary',{timeout:5000});
+  const persisted=await phone.evaluate(()=>JSON.parse(localStorage.jarvis_profile));
+  assert.equal(persisted.age,42);
+  assert.equal(persisted.bodyCalibration.source,'video');
+  assert.equal(persisted.bodyCalibration.heightCm,181);
+  assert.equal(persisted.bodyCalibration.values.upperArm,30.2);
+  assert.equal(await phone.evaluate(()=>localStorage.jarvis_nutrition_goals),saved.jarvis_nutrition_goals);
+  assert.deepEqual(real.errors,[]);
+  await phone.close();
+  console.log('Phone video, measurement save and reload passed');
   for (const mode of ['auto','manual','teen','skip','decline']) {
     const {page,errors}=await open('onboarding.html',{arete_onboarding:'1',jarvis_nutrition_goals:'{"kcal":2000,"water":2.5}'});
     await page.waitForSelector('.step.on');
