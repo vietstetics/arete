@@ -4,7 +4,7 @@ import { assessView, framingKey } from '../../standard/services/cameraView.js';
 import { viewScore, LIFTS } from '../../standard/services/liftTrackers.js';
 import { createFrameStats } from '../services/live/frameStats.js';
 import { buildLiveSetRecord } from '../services/record.js';
-import { repQuality } from '../services/measurementQuality.js';
+import { coarseTimingOnly, repQuality } from '../services/measurementQuality.js';
 import { pairSession, summarise } from '../../validation/dataset.js';
 
 test('a good median cannot conceal a lost or edge-on turnaround', () => {
@@ -15,6 +15,30 @@ test('a good median cannot conceal a lost or edge-on turnaround', () => {
   assert.equal(check([...good.slice(0,6), 0,0,0,0,0]).reason,'angle');
   assert.equal(check([...good.slice(0,6), NaN,NaN,NaN,NaN,NaN]).reason,'missing');
   assert.equal(viewScore(LIFTS.pullUp,{three:false, up:[1,0,0]}),0);
+});
+
+test('a clear short lift between frame timestamps gets full view coverage', () => {
+  const trace = Array.from({length:8}, (_,i) => ({t:i/20,view:1}));
+  const v = assessView(trace,0.051,0.299,Math.SQRT1_2);
+  assert.equal(v.ok,true);
+  assert.ok(v.coverage > 0.999);
+});
+
+test('a slow rep on a fast feed can display an estimate without waiving other checks', () => {
+  const stats = createFrameStats();
+  for (const t of [0,1,1.05,1.1,1.15,1.2,1.25,2]) stats.frame(t);
+  const fps = stats.fpsIn(1,1.25), gap = stats.maxGapIn(1,1.25);
+  assert.equal(fps,20);
+  assert.ok(gap < 0.051);
+  const allowed = (change, setFps=30) => {
+    const rep = { mps:0.5, fps, gap, ...change };
+    const q = repQuality(rep,{timing:{fps:setFps}});
+    return coarseTimingOnly(q,rep.fps,setFps);
+  };
+  assert.ok(allowed({}));
+  assert.ok(allowed({},20));
+  for (const bad of [{viewOk:false},{gap:0.3},{fps:10},{cameraView:0.4},{estimate:true}])
+    assert.equal(allowed(bad),false);
 });
 
 test('view buckets tolerate a jitter frame and distinguish different camera framing', () => {

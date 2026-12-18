@@ -30,9 +30,9 @@ export function createFrameStats({ keepSecs = 900 } = {}) {
     maxGapIn(t0, t1) {
       let last = null, gap = 0;
       for (const f of frames) {
-        if (f.t < t0) { last = f.t; continue; }
+        if (f.t <= t0) { last = f.t; continue; }
         if (last !== null) gap = Math.max(gap, f.t - last);
-        if (f.t > t1) break;
+        if (f.t >= t1) break;
         last = f.t;
       }
       return gap;

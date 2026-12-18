@@ -21,6 +21,13 @@ export const QC = {
 };
 const ORDER = { unsupported: 0, rejected: 1, elevated: 2 };
 
+// A local slowdown can occur even on a fast feed. Only the timing warning
+// permits a display-only body estimate. Never waive angle or tracking checks.
+export function coarseTimingOnly(quality, repFps, setFps) {
+  const coarse = fps => Number.isFinite(fps) && fps >= QC.minFps && fps < QC.goodFps;
+  return quality.class === 'elevated' && quality.reasons.length === 1 && (coarse(repFps) || coarse(setFps));
+}
+
 /**
  * What the whole set's setup allows, from ctx:
  *   speed: false when this setup can't give this exercise's speed (speedWhy says why)

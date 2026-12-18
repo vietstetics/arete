@@ -1,7 +1,10 @@
 // Conservative quality screens, not calibration or a reconstruction of camera pose.
 // Weight by elapsed time so a burst of frames cannot hide a poorly seen turnaround.
 export function assessView(trace, start, end, minimum, advice) {
-  const samples = trace.filter(q => q.t >= start && q.t <= end);
+  // The velocity threshold crossings are interpolated between frames. Include
+  // the bracketing frames and credit only time inside the measured interval.
+  const samples = trace.filter((q,i) => (q.t >= start || trace[i+1]?.t > start) &&
+    (q.t <= end || trace[i-1]?.t < end));
   const finite = samples.filter(q => Number.isFinite(q.view));
   const scores = finite.map(q => q.view).sort((a,b) => a-b);
   const score = scores.length ? scores[(scores.length-1) >> 1] : null;
@@ -10,8 +13,10 @@ export function assessView(trace, start, end, minimum, advice) {
     const a = samples[i-1], b = samples[i], dt = b.t - a.t;
     // No evidence about the view across a camera stall.
     if (dt <= 0 || dt > 0.25 || !Number.isFinite(a.view) || !Number.isFinite(b.view)) continue;
-    seen += dt;
-    if (Math.min(a.view,b.view) >= minimum) good += dt;
+    const overlap = Math.min(b.t,end) - Math.max(a.t,start);
+    if (overlap <= 0) continue;
+    seen += overlap;
+    if (Math.min(a.view,b.view) >= minimum) good += overlap;
   }
   const duration = end - start;
   const coverage = duration > 0 ? Math.min(1,seen / duration) : 0;
