@@ -206,6 +206,19 @@ function markdown(title, s, extra) {
     `| Proportional bias (slope of error vs speed) | ${f3(a.proportional?.slope)} |`,
     `| Rep precision / recall | ${pc(d.precision)} / ${pc(d.recall)} (${d.counted || 0} counted, ${d.references || 0} real) |`, `| False reps / missed reps | ${d.falseReps ?? '—'} / ${d.missedReps ?? '—'} |`, `| Measurement coverage | ${pc(d.coverage)} |`,
     `| ROM MAE (cm) | ${f1(s.romMaeCm)} (n ${s.romN}) |`, `| Concentric timing MAE (ms) | ${f1(s.timingMaeMs)} (n ${s.timingN}) |`, `| Peak velocity MAE (m/s) | ${f3(s.peakMae)} (n ${s.peakN}) |`, `| Velocity loss MAE (points) | ${f1(s.velocityLossMaePts)} (${s.velocityLossSets} sets) |`, ...(s.crossings || []).map(c => `| First crossing at ${c.threshold}% loss | ${c.exact}/${c.n} exact, ${c.early} early, ${c.late} late, ${c.missed} missed, ${c.falseAlerts} false |`), ''];
+  L.push('## Held-out validation by exercise and camera', '',
+    'Only validation sessions appear here. Direction and repeatability use adjacent reps in complete sets. A dash means insufficient data. These results do not certify calibration.', '',
+    '| Exercise | Angle / distance / height / lens / orientation | Sets | Pairs | MAE | Bias | Within ±0.05 | Precision | Recall | Coverage | Loss error (pp) | Direction correct | Mean difference at equal speed |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const row of s.validationRows || []) {
+    const { agreement: a, detection: d, direction: trend } = row;
+    const loss = row.targets.find(t => t.key === 'velocityLossMaePts');
+    L.push('| ' + [row.exercise, row.camera.map(x => x ?? '?').join(' / '), row.sessions, a.n,
+      f3(a.mae), f3(a.bias), pc(a.within05), pc(d.precision), pc(d.recall), pc(d.coverage),
+      f1(loss?.value), trend.changes ? trend.correct + '/' + trend.changes : '—', f3(trend.equalSpread)].join(' | ') + ' |');
+  }
+  if (!s.validationRows?.length) L.push('', 'No held-out sessions with reference readings.');
+  L.push('');
   if (s.targets) {
     L.push('## Provisional targets', '', `A verdict needs ${extra.minPairs || MIN_PAIRS_FOR_VERDICT}+ pairs; below that it says "not enough data". These are engineering targets, not validation thresholds.`, '', '| Target | Value | Initial | Advanced |', '|---|---|---|---|');
     for (const t of s.targets.initial) { const adv = s.targets.advanced.find((x) => x.key === t.key); const v = (r) => (r == null ? '—' : r.met == null ? 'not enough data' : r.met ? 'met' : 'not met'); L.push(`| ${t.label} | ${t.value == null ? '—' : t.value.toFixed(3)} | ${t.target} → ${v(t)} | ${adv ? `${adv.target} → ${v(adv)}` : '—'} |`); }

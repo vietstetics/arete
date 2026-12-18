@@ -16,7 +16,7 @@ const SPEED_REJECTED = new Set(['elevated', 'rejected', 'unsupported']);
  */
 export function setSpeed(record) {
   if (!record || record.units !== 'm/s' || !Array.isArray(record.reps)) return NaN;
-  const v = record.reps.filter((r) => r && r.result === 'counted' && r.velocity === 'ok' && !r.estimate && !SPEED_REJECTED.has(r.measurementQuality?.class)
+  const v = record.reps.filter((r) => r && r.result === 'counted' && r.velocity === 'ok' && !r.estimate && r.cameraView?.ok !== false && !SPEED_REJECTED.has(r.measurementQuality?.class)
     && Number.isFinite(r.mcv) && r.mcv > 0).slice(0, 3).map((r) => r.mcv);
   return v.length ? Math.max(...v) : NaN;
 }

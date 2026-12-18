@@ -22,6 +22,7 @@ import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
 import { LIFTS } from '../features/standard/services/liftTrackers.js';
 import { readSheet } from './vbt-hub/xlsx.mjs';
 import { flyVbtSpeed } from '../features/velocity/services/pecDeck.js';
+import { pushdownStackSpeed } from '../features/velocity/services/pushdown.js';
 import { createTbarPath } from '../features/velocity/services/tbar.js';
 
 const args = process.argv.slice(2);
@@ -45,7 +46,7 @@ for (const row of table.slice(1)) {
 }
 
 export function readClip(data, liftKey, hCm, linkedBar = false) {
-  const s = createLiftSession(liftKey, { tolPct: 0.2, linkedBar });
+  const s = createLiftSession(liftKey, { tolPct: 0.2, linkedBar, traceSecs: Infinity });
   const path = linkedBar && liftKey === 'row' ? createTbarPath() : null;
   const measured = new Map();
   for (const fr of data.frames) {
@@ -55,20 +56,20 @@ export function readClip(data, liftKey, hCm, linkedBar = false) {
     path?.push(fr.t, out.lm, data.vw, data.vh);
     // Match the camera page's timing. Future frames can change the velocity
     // window if we wait until after the set to measure the hand trace.
-    if (path) for (const { rep } of out.events) {
+    for (const { rep } of out.events) {
       if (rep) measured.set(rep, repConcentric(s.traceOf(rep), rep, s.reps));
     }
   }
   const unit = s.tracker.unit, k = Number.isFinite(hCm) && Number.isFinite(unit) ? (unit * hCm) / 100 : NaN;
   return s.reps.map((rep) => {
-    const cv = path ? measured.get(rep) : repConcentric(s.traceOf(rep), rep, s.reps);
-    const src = s.sourcesOf(rep), view = s.viewCheck(rep);
+    const cv = measured.get(rep);
+    const src = s.sourcesOf(rep, cv), view = s.viewCheck(rep, cv);
     const standIn = (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0);
     const stack = path?.speed({ ...rep, vel: { view: view.score, sources: src, estimate: standIn > 0.3 || !view.ok } },
       { handMps: cv?.mv * k, loadKg: 30, heightCm: hCm, fps: data.fps, mode: s.tracker.mode });
     return { n: rep.n, result: rep.result, startT: rep.startT, topT: rep.topT, isStandard: !!rep.isStandard,
       viewOk: view.ok, view: view.score, rate: cv?.mv, ms: cv ? cv.mv * k : null, dist: cv ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null,
-      standIn, stack, rangeM: !path && Number.isFinite(rep.top) && Number.isFinite(rep.bottom) ? Math.abs(rep.top - rep.bottom) * LIFTS[liftKey].per * k : null };
+      standIn, stack, mode: s.tracker.mode, rangeM: !path && Number.isFinite(rep.top) && Number.isFinite(rep.bottom) ? Math.abs(rep.top - rep.bottom) * LIFTS[liftKey].per * k : null };
   });
 }
 
@@ -118,9 +119,15 @@ const median = (xs) => { const s = xs.filter(Number.isFinite).sort((p, q) => p -
 const f2 = (x) => (Number.isFinite(x) ? x.toFixed(2) : '  - ');
 
 const out = [];
+// Missing or unalignable recordings still count against coverage. Never guess
+// which rep was lost, or shift all later speeds to manufacture pairs.
+function unpaired(code, readings, check) {
+  for (const r of readings) out.push({ code, vitRep: r.rep, vitruve: r.v, rom: r.rom,
+    areteRep: null, arete: null, check, flyVbtMps: null, tbarStackMps: null });
+}
 for (const [code, v] of vit) {
   const data = JSON.parse(await readFile(join(posesDir, `${code}.json`), 'utf8').catch(() => 'null'));
-  if (!data) { console.log(`${code}: no landmarks yet`); continue; }
+  if (!data) { console.log(`${code}: no landmarks yet`); unpaired(code, v, 'No landmarks'); continue; }
   const tbar = args.includes('--tbar-stack') && args.includes('--ordinal') && lift === 'row' &&
     /^TBR-1214-[1-5]$/.test(code) && v.every(r => r.variant === 'Chest-supported' && r.view === 'Side-on' && +r.loadKg === 30);
   const linkedBar = tbar || (args.includes('--straight-bar') && lift === 'triceps' && v.every(r => r.variant === 'Bar'));
@@ -129,11 +136,11 @@ for (const [code, v] of vit) {
   const same = JSON.stringify(reps) === JSON.stringify(again);
   let al;
   if (args.includes('--ordinal')) {
-    if (tbar && v.length !== reps.length) {
+    if (v.length !== reps.length) {
       console.warn(`${code}: excluded from paired statistics (${v.length} readings, ${reps.length} detections, ${reps.filter(r => r.result === 'counted').length} counted). Review framing and alignment.`);
+      unpaired(code, v, 'Review alignment');
       continue;
     }
-    if (v.length !== reps.length) throw new Error(`${code}: review alignment first (${v.length} readings, ${reps.length} detections)`);
     al = v.map((_, i) => ({ vi: i, ai: i }));
   } else {
     // Estimate a typical ratio, then refine it once using the paired reps.
@@ -159,35 +166,51 @@ for (const [code, v] of vit) {
     const flyVbtMps = lift === 'fly' && /^PDF-1214-[1345]$/.test(code) && vr?.variant === 'Fly' && vr.view === 'Front' && ar
       ? flyVbtSpeed(ar.rate, { loadKg: vr.loadKg, result: ar.result, view: ar.view, estimate: ar.standIn > 0.3 || !ar.viewOk }) : null;
     const check = vr && ar ? (ar.result === 'counted' ? 'Match' : `ARETE ${ar.result}`) : vr ? 'Missed by ARETE' : 'Extra in ARETE';
+    const pushdownStackMps = lift === 'triceps' && linkedBar && ar && vr && vr.view === 'Side-on'
+      ? pushdownStackSpeed(Math.round(ar.ms * 1000) / 1000, { loadKg: +vr.loadKg, heightCm, fps: data.fps,
+        mode: ar.mode, result: ar.result, view: ar.view, estimate: ar.standIn > 0.3 || !ar.viewOk }) : null;
     if (!brief) console.log(`  ${String(vr ? vr.rep : '').padStart(4)}  ${vr ? f2(vr.v).padStart(7) : '       '}  ${String(ar ? ar.n : '').padStart(6)}  ${(ar ? ar.result : '').padEnd(8)} ${ar ? ar.startT.toFixed(2).padStart(6) : '      '}  ${ar ? f2(ar.ms).padStart(9) : '         '}  ${vr && ar ? f2(ar.ms / vr.v).padStart(5) : '     '}  ${ar ? f2(ar.rangeM * 100).padStart(8) : '        '}  ${ar ? f2(ar.dur).padStart(5) : '     '}  ${check}`);
-    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, view: ar?.view ?? null, viewOk: ar?.viewOk ?? null, check, flyVbtMps, tbarStackMps: ar?.stack });
+    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, view: ar?.view ?? null, viewOk: ar?.viewOk ?? null, check, flyVbtMps, pushdownStackMps, tbarStackMps: ar?.stack });
   }
 }
 // Pooled over every rep both counted (ARETE counted, Vitruve logged), no correction applied.
 {
-  const m = out.filter((o) => o.check === 'Match' && o.viewOk && Number.isFinite(o.arete) && Number.isFinite(o.vitruve) && o.vitruve > 0);
+  const m = out.filter((o) => o.check === 'Match' && o.viewOk && o.standIn <= 0.3 && Number.isFinite(o.arete) && Number.isFinite(o.vitruve) && o.vitruve > 0);
   const excluded = out.filter((o) => o.check === 'Match' && o.viewOk === false).length;
   if (excluded) console.log(`${excluded} matched reps excluded from speed statistics for camera angle.`);
   if (m.length) {
+    console.log('Raw landmark comparison only. Different attachment points can move at different speeds. Do not use this as a validation score.');
     const d = m.map((o) => o.arete - o.vitruve), mean = d.reduce((a, b) => a + b, 0) / d.length;
     const sd = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, d.length - 1));
     const mae = d.reduce((a, b) => a + Math.abs(b), 0) / d.length, ratio = median(m.map((o) => o.arete / o.vitruve));
     const pct = median(m.map((o) => Math.abs(o.arete / o.vitruve - 1) * 100));
     const counts = (c) => out.filter((o) => o.check === c).length;
-    console.log(`\nAll sets: ${out.filter((o) => o.vitRep != null).length} Vitruve reps · ${counts('Match')} counted by both · ${counts('ARETE short') + counts('ARETE unclear')} ARETE short/unclear · ${counts('Missed by ARETE')} missed · ${counts('Extra in ARETE')} extra`);
+    console.log(`\nAll sets: ${out.filter((o) => o.vitRep != null).length} Vitruve reps · ${counts('Match')} counted by both · ${counts('ARETE short') + counts('ARETE unclear')} ARETE short/unclear · ${counts('Missed by ARETE')} missed · ${counts('Extra in ARETE')} extra · ${counts('Review alignment') + counts('No landmarks')} unpaired`);
     console.log(`Speed (${m.length} reps with both): bias ${mean >= 0 ? '+' : ''}${mean.toFixed(3)} m/s · SD ${sd.toFixed(3)} · limits of agreement ${(mean - 1.96 * sd).toFixed(2)} to +${(mean + 1.96 * sd).toFixed(2)} m/s · MAE ${mae.toFixed(3)} m/s · median ratio ${ratio.toFixed(3)} · median error ${pct.toFixed(1)}%`);
   }
 }
 const opJson = opt('json');
-if (args.includes('--ordinal') && (lift === 'fly' || args.includes('--tbar-stack'))) {
-  const series = lift === 'fly' ? 'PDF-1214' : 'TBR-1214';
-  const key = lift === 'fly' ? 'flyVbtMps' : 'tbarStackMps';
-  const valid = out.filter(r => Number.isFinite(r[key]) && r.vitruve > 0);
+const pushdown = lift === 'triceps' && args.includes('--straight-bar');
+if (args.includes('--ordinal') && (pushdown || lift === 'fly' || args.includes('--tbar-stack'))) {
+  const series = pushdown ? 'TPU-1214' : lift === 'fly' ? 'PDF-1214' : 'TBR-1214';
+  const key = pushdown ? 'pushdownStackMps' : lift === 'fly' ? 'flyVbtMps' : 'tbarStackMps';
+  const valid = out.filter(r => r.check === 'Match' && r.viewOk && r.standIn <= 0.3 && Number.isFinite(r[key]) && r.vitruve > 0);
+  console.log(`Development recordings only. Stack estimates available for ${valid.length}/${out.filter(r => r.vitruve > 0).length} reference reps.`);
+  if (valid.length) {
+    const errors = valid.map(r => r[key] - r.vitruve);
+    const average = xs => (xs.reduce((sum, x) => sum + x, 0) / xs.length).toFixed(4);
+    const changes = valid.flatMap((r,i) => {
+      const prev = valid[i-1];
+      return prev && prev.code === r.code && +r.vitRep === +prev.vitRep + 1 && prev.vitruve !== r.vitruve
+        ? [(r[key]-prev[key]) * (r.vitruve-prev.vitruve) > 0] : [];
+    });
+    console.log(`Stack MAE ${average(errors.map(Math.abs))} m/s · bias ${average(errors)} m/s · within ±0.05 ${errors.filter(x => Math.abs(x) <= 0.05 + 1e-12).length}/${valid.length} · correct direction on adjacent changes ${changes.filter(Boolean).length}/${changes.length}`);
+  }
   for (const fit of [true, false]) {
     const group = valid.filter(r => (r.code === series + '-1') === fit);
     if (!group.length) continue;
     const avg = fn => (group.reduce((sum, r) => sum + fn(r), 0) / group.length).toFixed(4);
-    console.log(`${series} ${fit ? 'fit' : 'held out'} n=${group.length} · MAE ${avg(r => Math.abs(r[key]-r.vitruve))} m/s · bias ${avg(r => r[key]-r.vitruve)} m/s · MAPE ${avg(r => 100*Math.abs(r[key]/r.vitruve-1))}%`);
+    console.log(`${series} ${fit ? 'first clip' : 'remaining clips'} n=${group.length} · MAE ${avg(r => Math.abs(r[key]-r.vitruve))} m/s · bias ${avg(r => r[key]-r.vitruve)} m/s · MAPE ${avg(r => 100*Math.abs(r[key]/r.vitruve-1))}%`);
   }
 }
 if (opJson) await writeFile(opJson, JSON.stringify({ exercise: exDir, lift, heightCm, rows: out }, null, 1));

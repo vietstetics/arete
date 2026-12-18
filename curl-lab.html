@@ -325,7 +325,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       </div>
       <label class="field">Equipment / setup ID<input id="equipment-in" type="text" maxlength="160" placeholder="Optional, e.g. home bench + straight bar"></label>
       <label id="fly-option" hidden><input type="checkbox" id="fly-vbt"> Estimate weight stack speed on the PDF-1214 pec deck (30 kg, front view, grips). Use with the same lifter and machine. History keeps hand speed.</label>
-      <label id="pushdown-option" hidden><input type="checkbox" id="pushdown-bar"> Straight-bar pushdown with both hands. Use only at the TPU-1214 station. At 30 kg and 167 cm, film side-on to estimate stack speed. History keeps hand speed.</label>
+      <label id="pushdown-option" hidden><input type="checkbox" id="pushdown-bar"> Straight-bar pushdown with both hands. TPU-1214 only, 30 kg and 167 cm, side-on. Stack estimates are experimental and can miss speed changes. History keeps hand speed.</label>
       <label id="tbar-option" hidden><input type="checkbox" id="tbar-stack"> Estimate stack speed on the TBR-1214 chest-supported machine only. Use the rigid handle, 30 kg and 167 cm. Film side-on with a fixed phone. Keep shoulders, hips and hands in frame. History keeps hand speed.</label>
       <label class="field">Load convention<select id="load-convention"><option value="">Unspecified</option><option>Total barbell</option><option>Per dumbbell</option><option>Stack label</option><option>Added weight</option><option>Assistance</option></select></label>
       <label class="field">Benchmark protocol<input id="benchmark-protocol" maxlength="100" placeholder="Same ROM, tempo, order and camera position"></label>
@@ -1193,9 +1193,16 @@ function measureRep(rep, t) {
     if (rep.vel) { rep.vel.sources = src; if (stand > 0.3) { rep.vel.estimate = true; rep.vel.standIn = Math.round(stand * 100) / 100; } }
     const vc = liftSess.viewCheck(rep);
 
-    if (rep.vel && vc.score != null) {
-      rep.vel.view = Math.round(vc.score * 100) / 100;
-      if (!vc.ok) { rep.vel.estimate = true; rep.vel.viewOk = false; if (!viewNote) { viewNote = `Speeds are estimates — the phone wasn’t ${vc.advice} for this lift. Film with the phone ${vc.advice}`; viewWarnDue = true; } }
+    if (rep.vel) {
+      rep.vel.view = vc.score;
+      if (!vc.ok) {
+        Object.assign(rep.vel, { estimate: true, viewOk: false, viewReason: vc.reason });
+        if (!viewNote) {
+          viewNote = vc.reason === 'missing' ? 'Speed unavailable. Keep your shoulders and hips visible throughout the lift.'
+            : `Speed unavailable at this angle. Film with the phone ${vc.advice}.`;
+          viewWarnDue = true;
+        }
+      }
     }
     return;
   }
@@ -1224,8 +1231,12 @@ function renderPanel(verdict) {
   const last = Number.isFinite(latest?.mv) ? latest : null;
   const vbt = stackEstimate(last?.r);
   const what = barSource === 'plate' ? 'Bar speed' : EX.lift ? ({ wrist: 'Hand speed', ankle: 'Foot speed' }[LIFTS[EX.lift].end] || 'Speed') : EX.press || EX.row ? 'Hand speed' : 'Tracked point speed';
-  ringPanel(last, best, timed.length, metres);
-  $('vp-k').textContent = latest ? `${vbt != null ? 'Stack speed' : what} · rep ${latest.r.n}` : what;
+  // The chart uses the tracked point. Never label its loss as stack loss,
+  // or imply a performance change across an interrupted or coarse set.
+  const compare = timed.length === list.length && !($('controlled-tempo').checked) &&
+    vbt == null && !(fstats.summary().fps < QC.goodFps);
+  ringPanel(compare ? last : null, best, timed.length, metres);
+  $('vp-k').textContent = latest ? `${vbt != null ? 'Stack estimate' : what} · rep ${latest.r.n}` : what;
   if (!last) {
     delete $('vp-v').dataset.v;
     $('vp-v').textContent = '–'; $('vp-u').textContent = '';
@@ -1237,9 +1248,9 @@ function renderPanel(verdict) {
     const loss = (best - last.mv) / best;
     rollNumber($('vp-v'), vbt ?? (metres ? last.mv : (last.mv / best) * 100), metres || vbt != null ? (v) => v.toFixed(2) : (v) => `${Math.round(v)}%`);
     $('vp-u').textContent = metres || vbt != null ? 'm/s · estimate' : 'of best';
-    const target = metres && timed.length === list.length && feedback.low ? (last.mv < feedback.low ? ' · Below target' : last.mv > feedback.high ? ' · Above target' : ' · In range') : '';
-    $('vp-loss').textContent = ($('controlled-tempo').checked || timed.length !== list.length ? 'Descriptive only' : (100 * loss).toFixed(1) + '% loss') + target;
-    $('vp-loss').className = 'vp-loss ' + (timed.length < 2 ? '' : lossBand(loss));
+    const target = metres && compare && feedback.low ? (last.mv < feedback.low ? ' · Below target' : last.mv > feedback.high ? ' · Above target' : ' · In range') : '';
+    $('vp-loss').textContent = (!compare ? 'Descriptive only' : (100 * loss).toFixed(1) + '% loss') + target;
+    $('vp-loss').className = 'vp-loss ' + (!compare || timed.length < 2 ? '' : lossBand(loss));
     if (vbt != null) $('vp-loss').textContent = metres ? `Hand ≈${last.mv.toFixed(2)} m/s` : 'PDF-1214 · 30 kg';
     if (source === 'camera' && !demo && fstats.summary().fps < QC.goodFps) {
       $('vp-loss').textContent = (linkedBar || tbarPath) && setLoadKg === 30 && heightCm === 167
@@ -1251,8 +1262,8 @@ function renderPanel(verdict) {
   $('vp-bars').innerHTML = list.map((x) => {
     if (!Number.isFinite(x.mv) || x.r.result === 'unclear') return `<i class="none"></i>`;
     const h = Math.max(4, (x.mv / top) * 100);
-    return `<i class="${lossBand((best - x.mv) / best)}${x.r.result === 'short' ? ' short' : ''}" style="height:${h.toFixed(1)}%"></i>`;
-  }).join('') + (VL_STOP && timed.length === list.length && Number.isFinite(best) ? `<div class="vp-line" style="bottom:${((best * (1 - VL_STOP / 100)) / top * 100).toFixed(1)}%"><span>−${VL_STOP}%</span></div>` : '');
+    return `<i class="${compare ? lossBand((best - x.mv) / best) : ''}${x.r.result === 'short' ? ' short' : ''}" style="height:${h.toFixed(1)}%"></i>`;
+  }).join('') + (VL_STOP && compare && Number.isFinite(best) ? `<div class="vp-line" style="bottom:${((best * (1 - VL_STOP / 100)) / top * 100).toFixed(1)}%"><span>−${VL_STOP}%</span></div>` : '');
   const vEl = $('vp-verdict');
   vEl.hidden = !verdict;
   if (verdict) { vEl.className = 'vp-verdict ' + verdict.kind; vEl.innerHTML = `${VERDICT[verdict.kind]}${verdict.brokeDown ? '<small>Range broke down</small>' : Number.isFinite(verdict.rir) ? `<small>${repsLeft(verdict.rir)}</small>` : ''}`; }
@@ -2042,6 +2053,7 @@ async function labFinish() {
     const v = r.vel || null, next = reps[i + 1];
     const cs = v ? v.start ?? v.tStart : null, ce = v ? v.end ?? v.tEnd : null;
     const quality = repQuality({ result: r.result, hasSpeed: !!v, mps: v && metres && ownSpeed(v) ? ownSpeed(v) * k : null, cameraView: v?.view,
+      fps: fstats.fpsIn(cs, ce), viewOk: v?.viewOk,
       gap: Number.isFinite(cs) && Number.isFinite(ce) && ce > cs ? fstats.maxGapIn(cs, ce) : null, estimate: !!v?.estimate, why: r.why }, qctx);
     const refused = quality.reasons.find((x) => x.level === 'rejected' || x.level === 'unsupported');
     const before = Number.isFinite(r.liftT) && r.liftT - r.startT > 0.1;   // lowered first (squat, bench)
@@ -2614,8 +2626,14 @@ function currentLiveRecord() {
   const accepted = !demo && fps >= 24 && !plateMoved && !plateInvalid && !plateBroke && !viewNote
     && counter.reps.length > 0 && counter.reps.every((r) => r.result === 'counted' && r.vel)
     && (barSource !== 'plate' || !!plateFinal?.quality?.ok && !!plateFinal?.quality?.clear);
+  const timedReps = counter.reps.map(r => {
+    const v = r.vel, start = v?.tStart ?? v?.start, end = v?.tEnd ?? v?.end;
+    const local = fstats.fpsIn(start, end);
+    if (local == null || (local >= QC.goodFps && fstats.maxGapIn(start,end) <= QC.warnRepGap)) return r;
+    return { ...r, vel: { ...v, timingProblem: true, estimate: true } };
+  });
   const record = buildLiveSetRecord({ ...(liveRecordId ? {id:liveRecordId}:{}), at:liveRecordAt,
-    reps:counter.reps, standard:counter.standard, lift:EXK, exercise:exerciseName, loadKg:setLoadKg,
+    reps:timedReps, standard:counter.standard, lift:EXK, exercise:exerciseName, loadKg:setLoadKg,
     typedRir:reportedRir, reportedEffort:{rir:reportedRir,rpe:reportedRpe,enteredAs:reportedRir!==null?'rir':reportedRpe!==null?'rpe':null,at:Date.now()},
     lens: source === 'camera' ? lensUsed : null,
     source:barSource==='plate'?'plate':'pose-baseline', scaled:Number.isFinite(mpu()), velocityScale:Number.isFinite(mpu())?mpu():1, fps,
@@ -2648,7 +2666,8 @@ function currentLiveRecord() {
   record.loadConvention = $('load-convention').value || null;
   record.controlledTempo = $('controlled-tempo').checked;
   record.protocol = $('benchmark-protocol').value.trim().toLowerCase() || null;
-  record.captureSetup = [record.source,record.lens || '1x',MODEL_NAME].join('/');
+  record.captureSetup = [record.source,record.lens || '1x',MODEL_NAME,
+    EX.lift && liftSess ? liftSess.framingKey() || 'unknown-frame' : null].filter(Boolean).join('/');
   record.feedbackTargets = feedback;
   record.massContext = 'External load only; body mass is excluded from power estimates';
   if (vlCtl) record.vlThreshold = vlCtl.summary();
@@ -2676,6 +2695,7 @@ function currentLiveRecord() {
   for (const row of record.reps || []) {
     const gap = Number.isFinite(row.tStart) && Number.isFinite(row.tEnd) && row.tEnd > row.tStart ? fstats.maxGapIn(row.tStart, row.tEnd) : null;
     row.measurementQuality = repQuality({ result: row.result, hasSpeed: row.velocity === 'ok', mps: scaledSpeed ? row.mcv : null,
+      fps: fstats.fpsIn(row.tStart, row.tEnd), viewOk: row.cameraView?.ok,
       cameraView: row.cameraView?.score, gap, estimate: !!row.estimate, why: row.why }, qctx);
   }
   record.measurementQuality = setQuality((record.reps || []).map((r) => ({ result: r.result, quality: r.measurementQuality })), qctx);
@@ -2857,10 +2877,11 @@ function renderRepList() {
 function speedOf(r) {
   const k = mpu(), v = r.vel, own = ownSpeed(v);
   if (!own || r.result !== 'counted' || v.estimate || v.viewOk === false) return NaN;
-  if (!Number.isFinite(k) && !flyEnabled()) return own;
   const start = v.tStart ?? v.start, end = v.tEnd ?? v.end;
-  const mps = Number.isFinite(k) ? Math.round(own*k*1000)/1000 : flyVbtSpeed(own, { loadKg: setLoadKg, result: r.result, view: v.view });
-  const q = repQuality({result:r.result, mps, cameraView:v.view, gap:end > start ? fstats.maxGapIn(start,end) : null},
+  const fps = fstats.fpsIn(start, end);
+  const relative = !Number.isFinite(k) && !flyEnabled();
+  const mps = relative ? null : Number.isFinite(k) ? Math.round(own*k*1000)/1000 : flyVbtSpeed(own, { loadKg: setLoadKg, result: r.result, view: v.view });
+  const q = repQuality({result:r.result, mps, hasSpeed:relative || Number.isFinite(mps), fps, cameraView:v.view, gap:end > start ? fstats.maxGapIn(start,end) : null},
     {speed:!SPEED_OFF, scaled:true, timing:fstats.summary(), plateBroke, phoneMoved:plateMoved});
   const coarseBody = source === 'camera' && barSource !== 'plate' && q.class === 'elevated' && !demo &&
     q.reasons.length === 1 && fstats.summary().fps < QC.goodFps;

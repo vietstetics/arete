@@ -25,7 +25,7 @@ function reports(options, at) {
 function finishRecord(rows, options, metadata) {
   const at = finite(options.at) ? options.at : Date.now();
   const reportedEffort = reports(options, at);
-  const valid = rows.filter((r) => r.result === 'counted' && r.velocity === 'ok');
+  const valid = rows.filter((r) => r.result === 'counted' && r.velocity === 'ok' && !r.excludedFromSummary && r.cameraView?.ok !== false);
   const metric = (r) => metadata.scaled ? r.mcv : r.rel;
   const measured = valid.filter((r) => positive(metric(r)));
   const reference = measured.find((r) => r.isStandard);
@@ -33,7 +33,7 @@ function finishRecord(rows, options, metadata) {
   const lossPct = latest && measured.length >= 2 ? 100 * (1 - metric(latest) / best) : null;
   const quality = safe(metadata.quality) || {};
   quality.accepted = quality.accepted === true && !!reference && finite(metadata.fps) && metadata.fps >= 24
-    && rows.length > 0 && rows.every((r) => r.result === 'counted' && r.velocity === 'ok');
+    && rows.length > 0 && rows.length === valid.length;
   const peaks = valid.map((r) => r.peak).filter(positive);
   const result = {
     v: RECORD_VERSION, at, lift: options.lift ?? null, exercise: options.exercise ?? null,
@@ -130,13 +130,16 @@ export function buildLiveSetRecord(options = {}) {
   // empty without its speed (the reference never moves to a later rep: a loss from rep 2 isn't a loss from rep 1).
   const measured = (r) => r?.result === 'counted' && positive(own(r.vel));
   const original = reps.find((r) => r.isStandard);
-  const reference = measured(original) ? original : null;
+  // An assumed but constant scale still permits ratios. A lost view, a
+  // substituted joint or a stall affects individual reps and invalidates them.
+  const trusted = r => measured(r) && !r.vel.standIn && r.vel.viewOk !== false && !r.vel.timingProblem;
+  const reference = trusted(original) ? original : null;
   const first = reference ? own(reference.vel) : null;
   const rows = reps.map((r, i) => {
     const v = measured(r) ? r.vel : null;
     const value = v ? own(v) : null;
-    const rel = v && reference ? value / first : null;
-    const standardRel = v && positive(reference?.vel.mv) && positive(v.mv) ? v.mv / reference.vel.mv : null;
+    const rel = trusted(r) && reference ? value / first : null;
+    const standardRel = trusted(r) && positive(reference?.vel.mv) && positive(v.mv) ? v.mv / reference.vel.mv : null;
     return {
       side: r.side ?? null, eccentricSec: r3(r.eccentricSec), pauseSec: r3(r.pauseSec), n: r.n ?? i + 1, result: r.result, velocity: v ? 'ok' : r.result === 'counted' ? 'unclear' : 'none', isStandard: !!r.isStandard,
       // Body traces use start/end, plate traces tStart/tEnd. A counter's startT may include a long hold.
@@ -152,12 +155,14 @@ export function buildLiveSetRecord(options = {}) {
       avgPower: v && scaled ? r3(v.avgPower) : null, peakPower: v && scaled ? r3(v.peakPower) : null, peakForce: v && scaled ? r3(v.peakForce) : null,
       why: r.why || r.velocityWhy || (!v && r.result === 'counted' ? 'No complete concentric measurement' : ''),
       estimate: safe(v?.estimate), badges: safe(v?.badges),
+      ...(v && !trusted(r) ? { excludedFromSummary: true } : {}),
       // Shares of the rep's lift read from each point (primary, wrist, elbow, missing): a stand-in for the hidden
       // hand makes the speed an estimate (body-tracked lifts).
       sources: v && v.sources && typeof v.sources === 'object' ? { ...v.sources } : null,
       // How squarely the phone saw the lift's movement (liftSession.viewCheck: 1 = face-on, below 0.71 = too
       // far round, the speed then an estimate). Body-tracked lifts only.
-      cameraView: v && finite(v.view) ? { score: r3(v.view), ok: v.viewOk !== false } : null,
+      cameraView: v && (finite(v.view) || v.viewOk === false) ? { score: r3(v.view), ok: v.viewOk !== false,
+        ...(v.viewReason ? { reason: v.viewReason } : {}) } : null,
     };
   });
   const at = finite(options.at) ? options.at : Date.now();

@@ -39,6 +39,8 @@ function repOf(rep, i, set, correction) {
   if (qualityClass === 'elevated') why.push('Elevated uncertainty');
   if (!speedOk) why.push('no valid speed');
   if (physical && rep?.estimate) why.push('speed marked as an estimate');
+  if (rep?.excludedFromSummary) why.push('unreliable measurement');
+  if (rep?.cameraView?.ok === false) why.push('camera view unsuitable or incomplete');
   if (qualityClass === 'rejected' || qualityClass === 'unsupported') why.push(`speed ${qualityClass}`);
   const mcv = physical && positive(rep?.mcv) ? rep.mcv : null, rel = positive(rep?.rel) ? rep.rel : null;
   if (speedOk && full && (physical ? mcv == null : rel == null)) why.push('no speed value');

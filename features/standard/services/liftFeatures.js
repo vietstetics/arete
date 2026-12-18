@@ -191,6 +191,11 @@ export function liftFeatures(pose, world = null, { vw = 1, vh = 1, minVis = 0.3,
   out.rise2d = out.risePx / torso2d;
   out.torso2d = torso2d;
   out.across2d = torso2d > 0 ? sw2d / torso2d : NaN;
+  out.framing = {
+    x: (pose[11].x + pose[12].x + pose[23].x + pose[24].x) / 4,
+    y: (pose[11].y + pose[12].y + pose[23].y + pose[24].y) / 4,
+    size: torso2d / vh, aspect: vw / vh, width: out.across2d, tilt: out.tilt,
+  };
   // Projected shoulder/torso area, normalised for image size. At a high or low
   // angle the shoulder line can run along the torso even in a pure side view.
   const a = sub(Q(11), Q(12)), b = sub(mid(Q(11), Q(12)), mid(Q(23), Q(24)));

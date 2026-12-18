@@ -15,7 +15,7 @@ import { createLiftSession } from '../standard/services/liftSession.js';
 import { concentricVelocity, repConcentric } from '../standard/services/velocity.js';
 import { toPose, toWorld } from '../standard/services/liftFeatures.js';
 
-export const REPLAY_VERSION = 'replay-1';
+export const REPLAY_VERSION = 'replay-2';
 export const METHODS = {
   'arete-path': { quantity: 'landmark-velocity', label: 'ARETE live method (along the body path)' },
   'world-vertical': { quantity: 'vertical-resistance-velocity', label: 'Wrist vertical speed (pose 3D)' },
@@ -49,7 +49,8 @@ function fromCv(cv, k = 1) {
  * Returns { reps, unit, mode, frames, seen } — reps in time order with per-method speeds.
  */
 export function replayLandmarks(data, { lift, heightCm = null, start = 0, end = Infinity, tolPct = LIFT_TOL_PCT } = {}) {
-  const s = createLiftSession(lift, { tolPct });
+  const s = createLiftSession(lift, { tolPct, traceSecs: Infinity });
+  const measured = new Map();
   const world = []; // the followed body's wrists in 3D, per frame: { t, l: [x,y,z], r: [x,y,z] }
   let seen = 0, n = 0;
   for (const fr of data.frames || []) {
@@ -58,6 +59,10 @@ export function replayLandmarks(data, { lift, heightCm = null, start = 0, end = 
     const poses = (fr.poses || []).map((p) => toPose(p.lm)), worlds = (fr.poses || []).map((p) => toWorld(p.w));
     const hands = (fr.hands || []).map((h) => h.lm.map((q) => ({ x: q[0], y: q[1] })));
     const out = s.push(fr.t, poses, worlds, data.vw, data.vh, hands);
+    // A live decision cannot use frames from a later rep.
+    for (const { rep } of out.events) {
+      if (rep) measured.set(rep, repConcentric(s.traceOf(rep), rep, s.reps));
+    }
     if (out.ok) seen++;
     const i = lifterIndex(poses, out.lm);
     const w = i >= 0 ? (fr.poses[i].w || []) : [];
@@ -69,7 +74,7 @@ export function replayLandmarks(data, { lift, heightCm = null, start = 0, end = 
     const t0 = rep.startT - 0.15, t1 = rep.topT + 0.15;
     const methods = {};
     // ARETE's own reading, exactly as the camera page takes it (its window can reach past t1 on a fast rep).
-    const own = fromCv(repConcentric(s.traceOf(rep), rep, s.reps), fin(k) ? k : 1);
+    const own = fromCv(measured.get(rep), fin(k) ? k : 1);
     if (own) methods['arete-path'] = { ...own, units: fin(k) ? 'm/s' : 'relative', quantity: METHODS['arete-path'].quantity };
     const win = world.filter((q) => q.t >= t0 && q.t <= t1);
     if (win.length >= 5) {
@@ -95,7 +100,9 @@ export function replayLandmarks(data, { lift, heightCm = null, start = 0, end = 
       const axis = measure(pos.map((q) => ({ t: q.t, y: (q.p[0] - mu[0]) * v[0] + (q.p[1] - mu[1]) * v[1] + (q.p[2] - mu[2]) * v[2] })), t0, t1);
       if (axis) methods['world-axis'] = { ...axis, units: 'm/s', quantity: METHODS['world-axis'].quantity };
     }
-    const vc = s.viewCheck ? s.viewCheck(rep) : null;
+    const vc = s.viewCheck(rep, own);
+    const src = s.sourcesOf(rep, own);
+    if (!vc.ok || (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0) > 0.3) delete methods['arete-path'];
     const timing = methods['arete-path'] || methods['world-vertical'] || null;
     return {
       side: rep.both ? 'both' : rep.side === 'L' || rep.side === 'left' ? 'left' : rep.side === 'R' || rep.side === 'right' ? 'right' : rep.side == null ? null : 'both',

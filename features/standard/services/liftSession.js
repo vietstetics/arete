@@ -33,6 +33,7 @@
 // concentric gives one shown rep, and a side's rep already shown is never shown again.
 
 import { LIFTS, createLiftTracker, VIEW_MIN, VIEW_ADVICE } from './liftTrackers.js';
+import { assessView, framingKey } from './cameraView.js';
 import { createRepCounter } from './repEngine.js';
 
 const RANK = { counted: 2, short: 1, unclear: 0 };
@@ -165,7 +166,8 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
 
   // One frame's reading of one side into its rep counter.
   function feed(c, t, m, events) {
-    c.trace.push({ t, y: m.ok ? m.path : NaN, view: m.ok ? m.view ?? NaN : NaN, src: m.ok ? m.src || 'primary' : null });
+    c.trace.push({ t, y: m.ok ? m.path : NaN, view: m.ok ? m.view ?? NaN : NaN,
+      framing: m.ok ? m.f?.framing : null, src: m.ok ? m.src || 'primary' : null });
     while (c.trace.length > 2 && t - c.trace[0].t > traceSecs) c.trace.shift();
     const ev = c.rc.push(t, m.ok ? m.value : NaN, m.ok);
     if (ev) onEvent(c, ev, events);
@@ -371,20 +373,22 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
      * by tens of per cent there), null score: the shoulders and hips weren't seen to tell. advice: where the
      * phone should stand, in words.
      */
-    viewCheck(rep) {
+    viewCheck(rep, velocity = rep?.vel) {
       const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0];
-      const t0 = rep ? rep.liftT ?? rep.startT : -Infinity, t1 = rep ? rep.topT : Infinity;
-      const vs = c.trace.filter((q) => q.t >= t0 && q.t <= t1 && Number.isFinite(q.view)).map((q) => q.view).sort((a, b) => a - b);
-      const score = vs.length ? vs[(vs.length - 1) >> 1] : null;
-      return { score, ok: score == null ? true : score >= VIEW_MIN, advice: VIEW_ADVICE[def.plane] };
+      return assessView(c.trace, velocity?.start ?? rep?.liftT ?? rep?.startT ?? c.trace[0]?.t,
+        velocity?.end ?? rep?.topT ?? c.trace.at(-1)?.t, VIEW_MIN, VIEW_ADVICE[def.plane]);
+    },
+    framingKey() {
+      const first = merged[0]?.startT, last = merged.at(-1)?.topT;
+      return framingKey(chans[0].trace.filter(q => q.t >= first && q.t <= last).map(q => q.framing));
     },
     /**
      * Where a rep's lift was read from: the share of its frames from the lift's own joints and from each secondary
      * ({ primary, wrist, elbow, hand, missing }, shares of the frames from leaving the start to the top).
      */
-    sourcesOf(rep) {
+    sourcesOf(rep, velocity = rep?.vel) {
       const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0];
-      const t0 = rep ? rep.liftT ?? rep.startT : -Infinity, t1 = rep ? rep.topT : Infinity;
+      const t0 = velocity?.start ?? rep?.liftT ?? rep?.startT ?? -Infinity, t1 = velocity?.end ?? rep?.topT ?? Infinity;
       const w = c.trace.filter((q) => q.t >= t0 && q.t <= t1), out = {};
       for (const q of w) { const k = q.src || 'missing'; out[k] = (out[k] || 0) + 1; }
       for (const k in out) out[k] = Math.round((1000 * out[k]) / w.length) / 1000;

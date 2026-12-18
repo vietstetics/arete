@@ -17,7 +17,7 @@ export const QC = {
   maxRefusedShare: 0.05, // share of frames refused as repeats or out of order
   minMps: 0.03,          // m/s: below this nothing was lifted (or the scale is wrong)
   maxMps: 3.5,           // m/s: above this no loaded lift moves (a glitch, or the scale is wrong)
-  minView: 0.71,         // camera view score (liftTrackers VIEW_MIN, cos 45°): below it the movement is foreshortened
+  minView: Math.SQRT1_2, // same boundary as liftTrackers VIEW_MIN
 };
 const ORDER = { unsupported: 0, rejected: 1, elevated: 2 };
 
@@ -59,6 +59,10 @@ export function repQuality(rep = {}, ctx = {}) {
   const found = setReasons(ctx);
   const add = (level, why) => found.push({ level, why });
   const has = rep.hasSpeed ?? Number.isFinite(rep.mps);
+  if (Number.isFinite(rep.fps) && rep.fps < QC.minFps) add('rejected', 'too few frames during this lift to time it');
+  else if (Number.isFinite(rep.fps) && rep.fps < QC.goodFps && !(ctx.timing?.fps < QC.goodFps))
+    add('elevated', 'coarse timing during this lift');
+  if (rep.viewOk === false) add('rejected', 'the camera did not show enough of the movement from a suitable angle');
   if (rep.result === 'unclear') add('rejected', `the rep wasn’t seen clearly${rep.why ? `: ${rep.why}` : ''}`);
   if (!has) {
     if (rep.result === 'short') add('rejected', 'a part rep: speed is kept for full reps only');

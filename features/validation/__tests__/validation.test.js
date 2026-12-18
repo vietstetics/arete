@@ -74,6 +74,10 @@ test('progress counts attempts, measured, rejected and referenced reps separatel
 test('only comparable quantities are paired', () => {
   const vit = (o) => ({ device: 'vitruve', ...o });
   assert.equal(comparable({ areteQuantity: 'vertical-resistance-velocity', areteP: 'bar', reference: vit({ attachment: 'bar', cableAligned: true }) }).ok, true);
+  const same = { areteQuantity: 'vertical-resistance-velocity', areteP: 'stack' };
+  for (const attachment of ['bar','handle',undefined,'stack']) {
+    assert.equal(comparable({ ...same, reference: { device:'kinovea', attachment } }).ok, attachment === 'stack');
+  }
   assert.equal(comparable({ areteQuantity: 'landmark-velocity', areteP: 'hand', reference: vit({ attachment: 'dumbbell', cableAligned: true }) }).ok, false, 'a wrist arc never compares with an encoder');
   assert.match(comparable({ areteQuantity: 'vertical-resistance-velocity', areteP: 'hand', reference: vit({ attachment: 'stack', cableAligned: true }) }).why, /stack/);
   assert.match(comparable({ areteQuantity: 'vertical-resistance-velocity', areteP: 'bar', reference: vit({ attachment: 'bar' }) }).why, /along the movement/);

@@ -35,6 +35,7 @@ export function agreement(pairs) {
   }
   return {
     n, bias, sd: s, mae: mean(absd), medianAE: median(absd), rmse: Math.sqrt(mean(d.map((x) => x * x))),
+    within05: absd.filter(x => x <= 0.05 + 1e-12).length / n,
     loa: fin(s) ? [bias - 1.96 * s, bias + 1.96 * s] : null,
     proportional: { slope, intercept },
     biasPct: refMean > 0 ? (100 * bias) / refMean : NaN, maePct: refMean > 0 ? (100 * mean(absd)) / refMean : NaN,
@@ -116,6 +117,7 @@ export function judgeTargets(summary, targets, minPairs = MIN_PAIRS_FOR_VERDICT)
   const enough = (a.n || 0) >= minPairs;
   const rows = [
     ['mae', 'Mean velocity MAE (m/s)', a.mae, (v, t) => v <= t, enough],
+    ['within05', 'Share within ±0.05 m/s', a.within05, (v, t) => v >= t, enough],
     ['rmse', 'Mean velocity RMSE (m/s)', a.rmse, (v, t) => v <= t, enough],
     ['absBias', 'Absolute mean bias (m/s)', fin(a.bias) ? Math.abs(a.bias) : NaN, (v, t) => v <= t, enough],
     ['romMaeCm', 'Range-of-motion MAE (cm)', summary.romMaeCm, (v, t) => v <= t, (summary.romN || 0) >= minPairs],

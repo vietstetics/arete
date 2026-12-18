@@ -38,6 +38,19 @@ export function createFrameStats({ keepSecs = 900 } = {}) {
       return gap;
     },
     get frames() { return frames.length; },
+    // Set-wide FPS can stay high even if inference stalls during a single lift.
+    fpsIn(t0, t1) {
+      if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return null;
+      let first, last, count = 0;
+      for (const { t } of frames) {
+        if (t < t0) continue;
+        if (t > t1) break;
+        first ??= t;
+        last = t;
+        count++;
+      }
+      return count >= 3 && last > first ? r((count - 1) / (last - first), 1) : 0;
+    },
     /** The last `secs` only, cheap enough for a live readout: frames per second, the pose model's time (median), the longest gap. */
     recent(secs = 2) {
       const n = frames.length;

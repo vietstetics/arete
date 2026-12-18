@@ -150,7 +150,7 @@ export function viewScore(def, f) {
   if (!f) return NaN;
   // Vertical trackers read image y. Yaw is free, but a steep or rolled view
   // foreshortens the rise. Torso direction is a proxy on these upright lifts.
-  if (def.plane === 'vertical') return f.three ? Math.abs(f.up[1]) : 1;
+  if (def.plane === 'vertical') return Math.abs(f.up?.[1] ?? NaN);
   // Under weak perspective the projected area is proportional to the frontal
   // normal's depth component. Undo the shortened torso in the denominator.
   // The frontal, left-right and up axes form an orthonormal frame.

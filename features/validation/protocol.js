@@ -267,7 +267,12 @@ export function newSessionId(at = new Date(), rand = () => Math.random()) {
 export function comparable({ areteQuantity, areteP, reference = {} }) {
   const refQ = reference.quantity || DEVICE_QUANTITY[reference.device] || null;
   if (!refQ) return { ok: false, why: 'the reference quantity is not recorded' };
-  if (refQ === areteQuantity) return { ok: true, why: '' };
+  if (refQ === areteQuantity) {
+    const at = ATTACHMENTS[reference.attachment];
+    if (!at || !areteP) return { ok: false, why: 'the measured point must be known for both systems' };
+    if (at !== areteP) return { ok: false, why: `the reference was on the ${reference.attachment}, ARETE follows the ${areteP}` };
+    return { ok: true, why: '' };
+  }
   if (refQ === 'cable-extension-velocity' && (areteQuantity === 'vertical-resistance-velocity' || areteQuantity === '3d-resistance-speed')) {
     const at = ATTACHMENTS[reference.attachment];
     if (!at) return { ok: false, why: 'where the reference was attached is not recorded' };

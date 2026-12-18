@@ -147,7 +147,7 @@ export function runSet(lift, cam, seed, { depth = 0, tilt: tiltA = 0, fps = 30, 
     if (cv) vel.push(cv.mv * unit * HEIGHT);
     const c2 = repConcentric(flat[rep.side ?? null] || flat.null, rep, s.reps);
     if (cv && c2) agree.push(c2.mv / cv.mv);
-    const vq = s.viewCheck(rep); if (vq.score != null) views.push(vq.score);
+    const vq = s.viewCheck(rep, cv); if (vq.score != null) views.push(vq.score);
     // The truth rep it belongs to: its top inside that rep's up..down window ±0.3 s (as stress-reps.mjs).
     const k = segs.findIndex((x, i) => i % 2 === 0 && rep.topT >= x.t0 - 0.3 && rep.topT <= segs[i + 1].t1 + 0.3);
     const inRep = seen.filter((x) => x.t >= rep.startT && x.t <= rep.topT);

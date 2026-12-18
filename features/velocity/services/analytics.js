@@ -69,7 +69,8 @@ export function displayRecord(record, review) {
   const a = analyze(review ? { ...record, annotations: review.annotations } : record);
   const reps = record.reps.map((r,i) => {
     const v = a.set.reps[i];
-    if (a.valid.includes(v) || (!a.physical && !v.correction && !r.falseRep && record.units === 'relative' && !r.estimate)) return r;
+    if (a.valid.includes(v) || (!a.physical && !v.correction && !r.falseRep && record.units === 'relative' &&
+      !r.estimate && r.cameraView?.ok !== false && r.measurementQuality?.class !== 'rejected')) return r;
     return { ...r, result: v.correction ? 'false' : r.result, velocity: 'unclear', why: v.why.join(' · ') || r.why };
   });
   return { ...record, reps, counted: a.set.completedReps,
