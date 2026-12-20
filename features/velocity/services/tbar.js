@@ -1,6 +1,6 @@
 import { QC } from './measurementQuality.js';
 
-export const TBAR_PROFILE = 'TBR-1214-chest-supported-side-30kg-v1';
+export const TBAR_PROFILE = 'TBR-1214-chest-supported-side-30kg-v2';
 
 // The chest pad fixes the torso. Use its projected length for scale, and the
 // wrist on the side that counted the rep. 3D arm reach loses the part of the
@@ -40,7 +40,7 @@ export function createTbarPath() {
       if (Math.abs(lean) < 0.12) return null;
       // Project onto the observed handle direction, mirrored for the other side.
       const path = samples.map(p => -(0.90 * Math.sign(lean) * p[side].x + 0.44 * p[side].y) / scale);
-      // Smooth in seconds and interpolate the middle 80% of travel to avoid
+      // Smooth in seconds and interpolate the middle 70% of travel to avoid
       // timing the pauses and small reversals at either end of the handle arc.
       const smooth = samples.map(({ t }) => {
         let sum = 0, weight = 0;
@@ -62,10 +62,10 @@ export function createTbarPath() {
         }
         return NaN;
       }
-      const duration = crossing(0.9) - crossing(0.1);
-      // TBR-1214-1 mean Vitruve stack speed / mean projected rate = 0.199 m
-      // per torso length. Includes this machine's linkage and timing window.
-      const speed = 0.20 * 0.8 * distance / duration;
+      const duration = crossing(0.85) - crossing(0.15);
+      // Zero-intercept fit against the stack on TBR-1214 sets 1 and 2.
+      // This station's coefficient includes the central travel timing window.
+      const speed = 0.19 * 0.7 * distance / duration;
       return duration >= 0.15 && speed >= QC.minMps && speed <= QC.maxMps ? Math.round(speed * 1000) / 1000 : null;
     },
   };

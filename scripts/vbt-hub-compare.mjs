@@ -17,13 +17,16 @@ import { readFile, readdir } from 'node:fs/promises';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createLiftSession } from '../features/standard/services/liftSession.js';
-import { repConcentric } from '../features/standard/services/velocity.js';
+import { repConcentric, REP_TAIL_MAX_SECS } from '../features/standard/services/velocity.js';
 import { toPose, toWorld } from '../features/standard/services/liftFeatures.js';
 import { LIFTS } from '../features/standard/services/liftTrackers.js';
 import { readSheet } from './vbt-hub/xlsx.mjs';
 import { flyVbtSpeed } from '../features/velocity/services/pecDeck.js';
 import { pushdownStackSpeed } from '../features/velocity/services/pushdown.js';
 import { createTbarPath } from '../features/velocity/services/tbar.js';
+import { createStackPath, STACK_PROFILES } from '../features/velocity/services/machineStack.js';
+import { createFrameStats } from '../features/velocity/services/live/frameStats.js';
+import { QC } from '../features/velocity/services/measurementQuality.js';
 
 const args = process.argv.slice(2);
 const opt = (k) => (args.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null;
@@ -45,29 +48,47 @@ for (const row of table.slice(1)) {
     variant: row[col('Variant')], view: row[col('Camera spot')], loadKg: row[col('Weight (kg)')] });
 }
 
-export function readClip(data, liftKey, hCm, linkedBar = false) {
+export function readClip(data, liftKey, hCm, linkedBar = false, machine = false) {
   const s = createLiftSession(liftKey, { tolPct: 0.2, linkedBar, traceSecs: Infinity });
   const path = linkedBar && liftKey === 'row' ? createTbarPath() : null;
+  const stackPath = machine ? createStackPath(liftKey) : null;
+  const timing = createFrameStats();
   const measured = new Map();
+  let pending;
+  function settle() {
+    if (pending && s.reps.includes(pending)) measured.set(pending, repConcentric(s.traceOf(pending), pending, s.reps));
+    pending = null;
+  }
   for (const fr of data.frames) {
+    timing.frame(fr.t);
     const poses = fr.poses.map((p) => toPose(p.lm)), worlds = fr.poses.map((p) => toWorld(p.w));
     const hands = fr.hands.map((h) => h.lm.map((q) => ({ x: q[0], y: q[1] })));
     const out = s.push(fr.t, poses, worlds, data.vw, data.vh, linkedBar && (!path || !s.needsHands) ? null : hands);
     path?.push(fr.t, out.lm, data.vw, data.vh);
+    stackPath?.push(fr.t, out.lm, data.vw, data.vh);
     // Match the camera page's timing. Future frames can change the velocity
     // window if we wait until after the set to measure the hand trace.
+    if (pending && fr.t >= pending.topT + REP_TAIL_MAX_SECS) settle();
     for (const { rep } of out.events) {
-      if (rep) measured.set(rep, repConcentric(s.traceOf(rep), rep, s.reps));
+      if (!rep) continue;
+      settle();
+      const cv = repConcentric(s.traceOf(rep), rep, s.reps);
+      measured.set(rep, cv);
+      if (!cv && fr.t < rep.topT + REP_TAIL_MAX_SECS) pending = rep;
     }
   }
+  settle();
   const unit = s.tracker.unit, k = Number.isFinite(hCm) && Number.isFinite(unit) ? (unit * hCm) / 100 : NaN;
   return s.reps.map((rep) => {
     const cv = measured.get(rep);
     const src = s.sourcesOf(rep, cv), view = s.viewCheck(rep, cv);
     const standIn = (src.wrist || 0) + (src.elbow || 0) + (src.missing || 0);
-    const stack = path?.speed({ ...rep, vel: { view: view.score, sources: src, estimate: standIn > 0.3 || !view.ok } },
+    const uncertain = !cv || timing.fpsIn(cv.start,cv.end) < QC.goodFps || timing.maxGapIn(cv.start,cv.end) > QC.warnRepGap;
+    const stack = path?.speed({ ...rep, vel: { view: view.score, sources: src, estimate: uncertain || standIn > 0.3 || !view.ok } },
       { handMps: cv?.mv * k, loadKg: 30, heightCm: hCm, fps: data.fps, mode: s.tracker.mode });
-    return { n: rep.n, result: rep.result, startT: rep.startT, topT: rep.topT, isStandard: !!rep.isStandard,
+    const machineStackMps = stackPath?.speed({ ...rep, vel: { dur:cv?.dur, view: view.score, estimate: uncertain || standIn > 0.3 || !view.ok } },
+      { bodyMps: cv?.mv*k, heightCm: hCm, loadKg: 30, fps: data.fps });
+    return { n: rep.n, result: rep.result, startT: rep.startT, topT: rep.topT, isStandard: !!rep.isStandard, machineStackMps,
       viewOk: view.ok, view: view.score, rate: cv?.mv, ms: cv ? cv.mv * k : null, dist: cv ? cv.mv * cv.dur * k : null, dur: cv ? cv.dur : null,
       standIn, stack, mode: s.tracker.mode, rangeM: !path && Number.isFinite(rep.top) && Number.isFinite(rep.bottom) ? Math.abs(rep.top - rep.bottom) * LIFTS[liftKey].per * k : null };
   });
@@ -119,6 +140,7 @@ const median = (xs) => { const s = xs.filter(Number.isFinite).sort((p, q) => p -
 const f2 = (x) => (Number.isFinite(x) ? x.toFixed(2) : '  - ');
 
 const out = [];
+const sets = [];
 // Missing or unalignable recordings still count against coverage. Never guess
 // which rep was lost, or shift all later speeds to manufacture pairs.
 function unpaired(code, readings, check) {
@@ -130,12 +152,28 @@ for (const [code, v] of vit) {
   if (!data) { console.log(`${code}: no landmarks yet`); unpaired(code, v, 'No landmarks'); continue; }
   const tbar = args.includes('--tbar-stack') && args.includes('--ordinal') && lift === 'row' &&
     /^TBR-1214-[1-5]$/.test(code) && v.every(r => r.variant === 'Chest-supported' && r.view === 'Side-on' && +r.loadKg === 30);
-  const linkedBar = tbar || (args.includes('--straight-bar') && lift === 'triceps' && v.every(r => r.variant === 'Bar'));
-  const reps = readClip(data, lift, heightCm, linkedBar);
-  const again = readClip(data, lift, heightCm, linkedBar);
-  const same = JSON.stringify(reps) === JSON.stringify(again);
+  const machine = args.includes('--machine-stack') && args.includes('--ordinal') && /^[A-Z]{3}-\d{4}-\d+$/.test(code) && STACK_PROFILES[lift]?.id.startsWith(code.slice(0,8)) &&
+    v.every(r => +r.loadKg === 30 && r.variant === STACK_PROFILES[lift].variant);
+  const linkedBar = tbar || machine || (args.includes('--straight-bar') && lift === 'triceps' && v.every(r => r.variant === 'Bar'));
+  // Reviewed boundaries are supplied explicitly in video seconds. Always
+  // keep full-clip detections in the report, even when scoring a trimmed set.
+  const window = (opt('windows') || '').split(',').map(s=>s.split(':')).find(([id])=>id===code);
+  const full = readClip(data, lift, heightCm, linkedBar, machine);
+  let reps = full;
+  if (window) {
+    const [,start,end] = window;
+    if (!(+end > +start && +start >= 0)) throw Error('Expected CODE:start:end in seconds');
+    reps = full.filter(r=>r.topT>=+start && r.topT<=+end);
+  }
+  const again = readClip(data, lift, heightCm, linkedBar, machine);
+  const same = JSON.stringify(full) === JSON.stringify(again);
+  sets.push({ code, references:v.length, detections:reps.length, counted:reps.filter(r=>r.result==='counted').length, same,
+    ...(window ? { window, fullCounted:full.filter(r=>r.result==='counted').length } : {}) });
   let al;
   if (args.includes('--ordinal')) {
+    // Only after manual review: ignore a trailing short movement on release.
+    if (reps.length === v.length+1 && reps.at(-1).result === 'short' &&
+        (opt('reviewed-release') || '').split(',').includes(code)) reps.pop();
     if (v.length !== reps.length) {
       console.warn(`${code}: excluded from paired statistics (${v.length} readings, ${reps.length} detections, ${reps.filter(r => r.result === 'counted').length} counted). Review framing and alignment.`);
       unpaired(code, v, 'Review alignment');
@@ -170,7 +208,7 @@ for (const [code, v] of vit) {
       ? pushdownStackSpeed(Math.round(ar.ms * 1000) / 1000, { loadKg: +vr.loadKg, heightCm, fps: data.fps,
         mode: ar.mode, result: ar.result, view: ar.view, estimate: ar.standIn > 0.3 || !ar.viewOk }) : null;
     if (!brief) console.log(`  ${String(vr ? vr.rep : '').padStart(4)}  ${vr ? f2(vr.v).padStart(7) : '       '}  ${String(ar ? ar.n : '').padStart(6)}  ${(ar ? ar.result : '').padEnd(8)} ${ar ? ar.startT.toFixed(2).padStart(6) : '      '}  ${ar ? f2(ar.ms).padStart(9) : '         '}  ${vr && ar ? f2(ar.ms / vr.v).padStart(5) : '     '}  ${ar ? f2(ar.rangeM * 100).padStart(8) : '        '}  ${ar ? f2(ar.dur).padStart(5) : '     '}  ${check}`);
-    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, view: ar?.view ?? null, viewOk: ar?.viewOk ?? null, check, flyVbtMps, pushdownStackMps, tbarStackMps: ar?.stack });
+    out.push({ code, vitRep: vr?.rep ?? null, vitruve: vr?.v ?? null, rom: vr?.rom ?? null, areteRep: ar?.n ?? null, result: ar?.result ?? null, startT: ar?.startT ?? null, topT: ar?.topT ?? null, arete: ar?.ms ?? null, dist: ar?.dist ?? null, rangeM: ar?.rangeM ?? null, dur: ar?.dur ?? null, standIn: ar?.standIn ?? null, view: ar?.view ?? null, viewOk: ar?.viewOk ?? null, check, machineStackMps: ar?.machineStackMps, flyVbtMps, pushdownStackMps, tbarStackMps: ar?.stack });
   }
 }
 // Pooled over every rep both counted (ARETE counted, Vitruve logged), no correction applied.
@@ -213,4 +251,14 @@ if (args.includes('--ordinal') && (pushdown || lift === 'fly' || args.includes('
     console.log(`${series} ${fit ? 'first clip' : 'remaining clips'} n=${group.length} · MAE ${avg(r => Math.abs(r[key]-r.vitruve))} m/s · bias ${avg(r => r[key]-r.vitruve)} m/s · MAPE ${avg(r => 100*Math.abs(r[key]/r.vitruve-1))}%`);
   }
 }
-if (opJson) await writeFile(opJson, JSON.stringify({ exercise: exDir, lift, heightCm, rows: out }, null, 1));
+if (args.includes('--machine-stack') || args.includes('--tbar-stack')) {
+  for (const set of sets) {
+    const pairs = out.filter(r => r.code === set.code && r.check === 'Match' && r.vitruve > 0 && Number.isFinite(r.machineStackMps ?? r.tbarStackMps));
+    const errors = pairs.map(r => (r.machineStackMps ?? r.tbarStackMps) - r.vitruve);
+    const mean = xs => xs.length ? +(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(4) : null;
+    Object.assign(set, { paired: pairs.length, mae: mean(errors.map(Math.abs)), bias: mean(errors),
+      within05: errors.filter(e=>Math.abs(e)<=0.05+1e-12).length });
+    console.log(JSON.stringify(set));
+  }
+}
+if (opJson) await writeFile(opJson, JSON.stringify({ exercise: exDir, lift, heightCm, sets, rows: out }, null, 1));

@@ -196,14 +196,14 @@ const AXIS_SECS = 6; // seconds of wrist positions a press's line of travel is f
 const FB_WRIST_VIS = 0.2, FORE_TOL = 0.15, FORE_MIN_N = 15, FIT_SECS = 20, FIT_MIN_N = 15, ELBOW_FIT_RMS = 0.35, HANDOVER_SECS = 0.3, BLEND_SECS = 0.2;
 
 
-export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0.04, side: fixedSide = null, medianSecs = 0.15, otherRest = 0, preset = null, supportedRow = false } = {}) {
+export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0.04, side: fixedSide = null, medianSecs = 0.15, otherRest = 0, preset = null, supportedRow = false, linkedMachine = false } = {}) {
   const def = LIFTS[key];
   if (!def) throw new Error(`Unknown lift: ${key}`);
   // A running median of the last 0.15 s of readings first (a one-frame spike from a hidden or blurred
   // joint never gets through; 5 frames at 30 fps, 9 at 60: a time, so every phone smooths the same),
   // then the One Euro filter (smooth at rest, quick when moving).
   const smooth = oneEuro({ minCutoff, beta });
-  const rowFilter = supportedRow ? oneEuro({ minCutoff, beta }) : null;
+  const rowFilter = supportedRow || linkedMachine ? oneEuro({ minCutoff, beta }) : null;
   let rowOrigin = null;
   const rowWindow = [];
   let win = [];
@@ -449,10 +449,38 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       // Travel so far, counted up while lifting (the value falls as you lift).
       const tv = !r.ok ? NaN : def.travelAxis ? axisTravel(r.f, t) : def.travel ? def.travel(r.f, def.armRef ? armRef(r.f, t) : undefined) : NaN;
 
-      const path = !r.ok ? NaN : mode === 'palm' ? -r.value / 100 : def.travel || def.travelAxis ? (Number.isFinite(tv) ? travelFilter(tv, t) : NaN) : -r.value * def.per;
-      // Chest-supported rigid row: count the handle's reversals in the image.
-      // Shoulder rotation distorts 3D reach. Preserve the original speed trace.
-      if (rowFilter && mode === 'joints' && shown && fixedSide) {
+      let path = !r.ok ? NaN : mode === 'palm' ? -r.value / 100 : def.travel || def.travelAxis ? (Number.isFinite(tv) ? travelFilter(tv, t) : NaN) : -r.value * def.per;
+      // A shared roller or rigid handles move together. Keep the existing
+      // arm speed trace and count reversals on a fixed image scale.
+      if (linkedMachine && shown && r.f) {
+        if (switched) { rowOrigin = null; rowFilter.reset(); rowWindow.length = 0; }
+        const leg = key === 'legCurl';
+        const joints = (leg ? [27,28] : [15,16]).map(i=>shown[i]).filter(p=>p.visibility>=0.3 && p.x>0 && p.x<1 && p.y>0 && p.y<1);
+        if (!rowOrigin && r.f.torso2d > 0) rowOrigin = { size:r.f.torso2d, y:(shown[11].y+shown[12].y)/2 };
+        if (joints.length && rowOrigin) {
+          const pos = joints.reduce((s,p)=>s+p.y,0)/joints.length;
+          const delta = (pos-rowOrigin.y)*vh/rowOrigin.size;
+          let value = (key === 'pulldown' ? -1 : 1)*150*delta;
+          if (leg) {
+            const angles = [];
+            for (const i of [25,26]) {
+              const hip = shown[i-2], knee = shown[i], ankle = shown[i+2];
+              if (!joints.includes(ankle) || knee.visibility < 0.3) continue;
+              const dx = (ankle.x-knee.x)*vw*Math.sign(knee.x-hip.x);
+              const dy = (ankle.y-knee.y)*vh;
+              if (Math.hypot(dx,dy) < 0.3*rowOrigin.size) continue;
+              angles.push(Math.min(180,90+Math.atan2(dx,dy)*180/Math.PI));
+            }
+            value = angles.length ? Math.max(...angles) : NaN;
+          }
+          r.ok = Number.isFinite(value);
+          if (r.ok) r.value = rowFilter.filter(medianOf(rowWindow,value,t),t);
+          if (leg && r.ok) {
+            path = -r.value*def.per;
+            r.src = 'primary';
+          }
+        } else r.ok = false;
+      } else if (supportedRow && mode === 'joints' && shown && fixedSide) {
         const p = shown[fixedSide === 'R' ? 16 : 15];
         const dx = (shown[11].x + shown[12].x - shown[23].x - shown[24].x) * vw / 2;
         const dy = (shown[11].y + shown[12].y - shown[23].y - shown[24].y) * vh / 2;
