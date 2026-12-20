@@ -31,6 +31,14 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%}
 .stage video{object-fit:cover}
 .stage video.mirror{transform:scaleX(-1)}
+.stage.analysing > :not(.file-prog){opacity:0;pointer-events:none}
+.stage.analysing .file-prog{bottom:50%;transform:translateY(50%);background:#151d19}
+.stage.analysing .bar i{background:#57e59a}
+#file-replay{position:fixed;inset:0;z-index:65;background:#090d0b;color:white;display:flex;flex-direction:column}
+#file-replay video{flex:1;min-height:0;width:100%;object-fit:contain}
+#file-replay header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px}
+#replay-speed{flex:1;color:#76efad;font-weight:600;font-variant-numeric:tabular-nums}
+#replay-close{background:white;color:#101914;border-radius:20px;padding:10px 16px;font-weight:600}
 
 .top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;z-index:3;background:linear-gradient(rgba(14,17,12,.75),rgba(14,17,12,0))}
 .ibtn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.12)}
@@ -284,7 +292,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       <button class="ibtn" id="flip-btn" aria-label="Switch camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><polyline points="14 9 14.5 11 12.5 11.5"/><polyline points="10 17 9.5 15 11.5 14.5"/></svg></button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite">&nbsp;</div>
-    <div class="file-prog" id="file-prog" hidden role="progressbar" aria-label="Analysing the video" aria-valuemin="0" aria-valuemax="100"><b id="fp-t">Analysing the video</b><small>It steps through frame by frame, so it looks slowed down. Watch it at normal speed when it finishes.</small><div class="bar"><i></i></div></div>
+    <div class="file-prog" id="file-prog" hidden role="progressbar" aria-label="Analysing the video" aria-valuemin="0" aria-valuemax="100"><b id="fp-t">Analysing the video</b><small>Measuring each rep using the original video timing.</small><div class="bar"><i></i></div></div>
     <aside class="vp" id="vp" hidden aria-label="Bar speed per rep">
       <div class="vp-k" id="vp-k">Bar speed</div>
       <div class="vp-src" id="vp-src" hidden></div>
@@ -409,6 +417,10 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
   </section>
 </div>
 
+<div id="file-replay" hidden role="dialog" aria-label="Set replay">
+  <header><b id="replay-count"></b><span id="replay-speed"></span><button id="replay-close">Results</button></header>
+  <video id="replay-video" playsinline muted controls></video>
+</div>
 <div class="cv" id="cv-wrap" hidden role="dialog" aria-label="Set review">
   <div class="cv-top">
     <button class="cv-close" id="cv-close" aria-label="Close set review"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -1695,7 +1707,8 @@ async function stepFile(generation) {
   for (let k = 0; k < n; k++) {
     const t = tOf(k);
     await next;
-    if (generation !== startGeneration || phase === 'idle' || phase === 'done' || source !== 'file') { fileProgress(null); return; }
+    if (generation !== startGeneration) return;
+    if (phase === 'idle' || phase === 'done' || source !== 'file') { fileProgress(null); return; }
     // The model reads a copy of this frame, so the next seek runs while it works. Plate tracking reads the
     // video itself, so with the plate on the next seek waits until this frame is done.
     const copy = frameCopy(), overlap = !(PLATE_ON && plateSess);
@@ -1706,7 +1719,37 @@ async function stepFile(generation) {
     if (k % 15 === 0) fileProgress((k + 1) / n);
   }
   fileProgress(null);
-  if (generation === startGeneration && phase !== 'idle' && phase !== 'done') endSet();
+  if (generation === startGeneration && phase !== 'idle' && phase !== 'done') {
+    endSet();
+    if (!CALIB && !LAB && recURL && counter?.reps.length) replayUpload();
+  }
+}
+// Playback only reads final results. Seeking, pausing and replaying never feed the tracker.
+function replayUpload() {
+  const player = $('replay-video');
+  const reps = cvReps().filter(x => x.vt != null);
+  for (const x of reps) x.label = SPEED && x.r.result !== 'unclear' && Number.isFinite(x.v) ? speedText(x.r) : '';
+  function update() {
+    const shown = reps.filter(x => x.vt <= player.currentTime);
+    const count = shown.filter(x => x.r.result === 'counted').length;
+    $('replay-count').textContent = count === 1 ? '1 rep' : count + ' reps';
+    $('replay-speed').textContent = shown.at(-1)?.label || '';
+  }
+  $('replay-close').onclick = () => {
+    player.ontimeupdate = player.onseeked = player.onerror = null;
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    $('file-replay').hidden = true;
+  };
+  player.src = recURL;
+  player.defaultPlaybackRate = player.playbackRate = 1;
+  player.ontimeupdate = player.onseeked = update;
+  player.onerror = () => $('replay-close').click();
+  update();
+  $('file-replay').hidden = false;
+  // Native controls remain available if the phone blocks autoplay.
+  player.play().catch(() => {});
 }
 /** Progress through a file being read (0–1), or null to hide it. */
 let fileT0 = 0;
@@ -1714,6 +1757,7 @@ function fileProgress(p) {
   const el = $('file-prog');
   if (!el) return;
   el.hidden = p == null;
+  $('stage').classList.toggle('analysing', p != null);
   if (p == null) return;
   if (p === 0) fileT0 = performance.now();
   const pct = Math.round(p * 100), spent = (performance.now() - fileT0) / 1000;
@@ -2154,7 +2198,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   // position never joins the other's).
   pushBar(t, out.side === barSide ? out.path : NaN);
   barSide = out.side;
-  if (rebuilt) quiet = true;
+  if (rebuilt || source === 'file') quiet = true;
   try { for (const ev of out.events) if (ev.type !== 'restart') onEvent(ev); } finally { quiet = false; }
   if (rebuilt) {
     const n = counter ? counter.summary().counted : 0;
@@ -2342,7 +2386,7 @@ function endSet() {
   if (phase === 'done' || phase === 'idle') return;
   phase = 'done';
   stopRecording();
-  if (source === 'file') video.pause();
+  if (source === 'file') { video.pause(); fileProgress(null); }
   if (pendingVel) settleVel(Infinity);
   try { plateFinish(); } catch (err) { console.error('plate finish failed:', err); }
   stopStream();
