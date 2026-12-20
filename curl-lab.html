@@ -30,6 +30,8 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .stage{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--stage)}
 .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%}
 .stage video{object-fit:cover}
+#upload-preview{object-fit:contain;background:#101410}
+.stage:has(#upload-preview:not([hidden])) #canvas{visibility:hidden}
 .stage video.mirror{transform:scaleX(-1)}
 .stage.analysing > :not(.file-prog){opacity:0;pointer-events:none}
 .stage.analysing .file-prog{bottom:50%;transform:translateY(50%);background:#151d19}
@@ -275,6 +277,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
 <div class="app">
   <div class="stage" id="stage">
     <video id="video" playsinline muted></video>
+    <video id="upload-preview" playsinline muted hidden></video>
     <canvas id="canvas"></canvas>
     <div class="lens-zone" id="lens-zone" hidden aria-hidden="true"></div>
     <div class="top">
@@ -1627,6 +1630,15 @@ async function startCamera() {
 // (another clip, an earlier run) would change this one's first frames. Same video, same tracker, same model,
 // same device → the same frames, reps and speeds.
 const FILE_FPS = 30;
+function stopUploadPreview() {
+  const preview = $('upload-preview');
+  if (preview.hidden) return;
+  preview.pause();
+  preview.hidden = true;
+  preview.controls = false;
+  preview.removeAttribute('src');
+  preview.load();
+}
 async function startFile(file) {
   if (starting) return;
   starting = true;
@@ -1639,25 +1651,16 @@ async function startFile(file) {
     video.pause(); video.srcObject = null; video.onended = null; video.muted = true; video.playsInline = true; video.preload = 'auto';
     video.src = sourceURL; video.classList.remove('mirror');
     lensUsed = '1x'; showLens();
-    const stepped = !!(CALIB || LAB);
-    video.defaultPlaybackRate = video.playbackRate = 1;
-    if (stepped) {
-      await Promise.all([openVideo(), freshModels()]);
-    } else {
-      setStatus('Getting the tracker ready…');
-      // Show the clip immediately, then track from its first frame once the model is ready.
-      await Promise.all([playVideo(video), freshModels()]);
+    const preview = $('upload-preview');
+    if (!CALIB && !LAB) {
+      preview.src = sourceURL;
+      preview.hidden = false;
+      preview.playbackRate = 1;
+      preview.onended = () => fileProgress(lastFileProgress);
+      preview.play().catch(() => { preview.controls = true; });
     }
-    if (generation !== startGeneration) { video.pause(); return; }
-    if (!stepped) {
-      video.pause();
-      await seekFrame(0);
-      if (generation !== startGeneration) return;
-      begin();
-      video.onended = endSet;
-      await playVideo(video);
-      return;
-    }
+    await Promise.all([openVideo(), freshModels()]);
+    if (generation !== startGeneration) { stopUploadPreview(); return; }
     begin({ stepped: true });
     stepFile(generation).catch((e) => {
       console.error('file analysis stopped:', e);
@@ -1667,6 +1670,7 @@ async function startFile(file) {
       setStatus('Video analysis stopped early. Completed reps were kept. ' + (e.message || e), 'warn');
     });
   } catch (e) {
+    stopUploadPreview();
     video.pause();
     if (phase !== 'idle' && phase !== 'done') endSet();
     setStatus('Couldn’t analyse this video: ' + (e.message || e), 'warn');
@@ -1734,11 +1738,14 @@ async function stepFile(generation) {
 }
 /** Progress through a file being read (0–1), or null to hide it. */
 let fileT0 = 0;
+let lastFileProgress = null;
 function fileProgress(p) {
   const el = $('file-prog');
   if (!el) return;
-  el.hidden = p == null;
-  $('stage').classList.toggle('analysing', p != null);
+  lastFileProgress = p;
+  const preview = $('upload-preview'), previewing = !preview.hidden;
+  el.hidden = p == null || (previewing && !preview.ended);
+  $('stage').classList.toggle('analysing', p != null && !previewing);
   if (p == null) return;
   if (p === 0) fileT0 = performance.now();
   const pct = Math.round(p * 100), spent = (performance.now() - fileT0) / 1000;
@@ -2367,7 +2374,7 @@ function endSet() {
   if (phase === 'done' || phase === 'idle') return;
   phase = 'done';
   stopRecording();
-  if (source === 'file') { video.pause(); fileProgress(null); }
+  if (source === 'file') { stopUploadPreview(); video.pause(); fileProgress(null); }
   if (pendingVel) settleVel(Infinity);
   try { plateFinish(); } catch (err) { console.error('plate finish failed:', err); }
   stopStream();
@@ -2736,7 +2743,7 @@ function currentLiveRecord() {
   // Frame timing as the camera delivered it, and how far each rep's speed can be trusted (VBT 2.0 §24): reliable,
   // elevated uncertainty, rejected or unsupported, every reason kept. Separate from the rep count (result) and from
   // accuracy against a reference device (calibration.validated stays false until the Validation Lab says so).
-  const fileClock = CALIB || LAB ? 'video-seek-grid' : 'video-media-time';
+  const fileClock = 'video-seek-grid';
   record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? fileClock : 'camera-capture-time' };
   const scaledSpeed = record.units === 'm/s';
   const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: record.trackingProfile ? record.trackingProfile.matches !== false : true,
