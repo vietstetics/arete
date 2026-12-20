@@ -34,11 +34,6 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .stage.analysing > :not(.file-prog){opacity:0;pointer-events:none}
 .stage.analysing .file-prog{bottom:50%;transform:translateY(50%);background:#151d19}
 .stage.analysing .bar i{background:#57e59a}
-#file-replay{position:fixed;inset:0;z-index:65;background:#090d0b;color:white;display:flex;flex-direction:column}
-#file-replay video{flex:1;min-height:0;width:100%;object-fit:contain}
-#file-replay header{display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px}
-#replay-speed{flex:1;color:#76efad;font-weight:600;font-variant-numeric:tabular-nums}
-#replay-close{background:white;color:#101914;border-radius:20px;padding:10px 16px;font-weight:600}
 
 .top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;z-index:3;background:linear-gradient(rgba(14,17,12,.75),rgba(14,17,12,0))}
 .ibtn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.12)}
@@ -417,10 +412,6 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
   </section>
 </div>
 
-<div id="file-replay" hidden role="dialog" aria-label="Set replay">
-  <header><b id="replay-count"></b><span id="replay-speed"></span><button id="replay-close">Results</button></header>
-  <video id="replay-video" playsinline muted controls></video>
-</div>
 <div class="cv" id="cv-wrap" hidden role="dialog" aria-label="Set review">
   <div class="cv-top">
     <button class="cv-close" id="cv-close" aria-label="Close set review"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -1643,16 +1634,30 @@ async function startFile(file) {
   source = 'file';
   try {
     stopStream();
-    await freshModels();
-    if (generation !== startGeneration) return;
     if (sourceURL) URL.revokeObjectURL(sourceURL);
     sourceURL = URL.createObjectURL(file);
     video.pause(); video.srcObject = null; video.onended = null; video.muted = true; video.playsInline = true; video.preload = 'auto';
     video.src = sourceURL; video.classList.remove('mirror');
     lensUsed = '1x'; showLens();
-    setStatus('Opening the video…');
-    await openVideo();
-    if (generation !== startGeneration) return;
+    const stepped = !!(CALIB || LAB);
+    video.defaultPlaybackRate = video.playbackRate = 1;
+    if (stepped) {
+      await Promise.all([openVideo(), freshModels()]);
+    } else {
+      setStatus('Getting the tracker ready…');
+      // Show the clip immediately, then track from its first frame once the model is ready.
+      await Promise.all([playVideo(video), freshModels()]);
+    }
+    if (generation !== startGeneration) { video.pause(); return; }
+    if (!stepped) {
+      video.pause();
+      await seekFrame(0);
+      if (generation !== startGeneration) return;
+      begin();
+      video.onended = endSet;
+      await playVideo(video);
+      return;
+    }
     begin({ stepped: true });
     stepFile(generation).catch((e) => {
       console.error('file analysis stopped:', e);
@@ -1661,7 +1666,11 @@ async function startFile(file) {
       endSet();
       setStatus('Video analysis stopped early. Completed reps were kept. ' + (e.message || e), 'warn');
     });
-  } catch (e) { setStatus('Couldn’t analyse this video: ' + (e.message || e), 'warn'); }
+  } catch (e) {
+    video.pause();
+    if (phase !== 'idle' && phase !== 'done') endSet();
+    setStatus('Couldn’t analyse this video: ' + (e.message || e), 'warn');
+  }
   finally { starting = false; }
 }
 /**
@@ -1721,35 +1730,7 @@ async function stepFile(generation) {
   fileProgress(null);
   if (generation === startGeneration && phase !== 'idle' && phase !== 'done') {
     endSet();
-    if (!CALIB && !LAB && recURL && counter?.reps.length) replayUpload();
   }
-}
-// Playback only reads final results. Seeking, pausing and replaying never feed the tracker.
-function replayUpload() {
-  const player = $('replay-video');
-  const reps = cvReps().filter(x => x.vt != null);
-  for (const x of reps) x.label = SPEED && x.r.result !== 'unclear' && Number.isFinite(x.v) ? speedText(x.r) : '';
-  function update() {
-    const shown = reps.filter(x => x.vt <= player.currentTime);
-    const count = shown.filter(x => x.r.result === 'counted').length;
-    $('replay-count').textContent = count === 1 ? '1 rep' : count + ' reps';
-    $('replay-speed').textContent = shown.at(-1)?.label || '';
-  }
-  $('replay-close').onclick = () => {
-    player.ontimeupdate = player.onseeked = player.onerror = null;
-    player.pause();
-    player.removeAttribute('src');
-    player.load();
-    $('file-replay').hidden = true;
-  };
-  player.src = recURL;
-  player.defaultPlaybackRate = player.playbackRate = 1;
-  player.ontimeupdate = player.onseeked = update;
-  player.onerror = () => $('replay-close').click();
-  update();
-  $('file-replay').hidden = false;
-  // Native controls remain available if the phone blocks autoplay.
-  player.play().catch(() => {});
 }
 /** Progress through a file being read (0–1), or null to hide it. */
 let fileT0 = 0;
@@ -1786,12 +1767,12 @@ function begin({ stepped = false } = {}) {
   setStatus(EX.finding);
   stopFrames();
   setLastMs = -Infinity;
-  if (stepped || demo) return;
+  if (stepped || (demo && source !== 'file')) return;
   stopFrames = watchFrames(video, (t, captured) => {
     if (!landmarker || phase === 'idle' || phase === 'done') return;
     captureAt = captured;
     processFrame(t, frameCopy());
-  }, { refused: () => fstats.refuse() });
+  }, { file: source === 'file', refused: () => fstats.refuse() });
 }
 
 function stopStream() { stopFrames(); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
@@ -2755,7 +2736,8 @@ function currentLiveRecord() {
   // Frame timing as the camera delivered it, and how far each rep's speed can be trusted (VBT 2.0 §24): reliable,
   // elevated uncertainty, rejected or unsupported, every reason kept. Separate from the rep count (result) and from
   // accuracy against a reference device (calibration.validated stays false until the Validation Lab says so).
-  record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? 'video-seek-grid' : 'camera-capture-time' };
+  const fileClock = CALIB || LAB ? 'video-seek-grid' : 'video-media-time';
+  record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? fileClock : 'camera-capture-time' };
   const scaledSpeed = record.units === 'm/s';
   const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: record.trackingProfile ? record.trackingProfile.matches !== false : true,
     scaled: scaledSpeed, source: barSource === 'plate' ? 'plate' : 'body', calibration: record.calibration, timing: record.timing,
@@ -2994,7 +2976,7 @@ let clipKeptFor = null;   // the set whose video is already kept for the Vitruve
 function startRecording() {
   if (recURL && recBlob) URL.revokeObjectURL(recURL);
   rec = null; recURL = null; recBlob = null; recChunks = [];
-  if (demo) { recT0 = 0; return; }
+  if (demo && source !== 'file') { recT0 = 0; return; }
   if (source === 'file') { recT0 = 0; recURL = video.src; return; } // file frames are timed by video.currentTime
   if (!stream || !window.MediaRecorder) return;
   const type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
