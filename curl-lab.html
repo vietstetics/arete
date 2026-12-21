@@ -258,7 +258,7 @@ body.clean .vp-ring{position:absolute;inset:0;width:104px;height:104px;transform
 body.clean .vp .vp-n{flex-direction:column;align-items:center;gap:0;margin:0}
 body.clean .vp .vp-n b{font-size:28px}
 body.clean .vp .vp-n span{font-size:11px}
-body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing:-.01em;color:rgba(255,255,255,.62);font-variant-numeric:tabular-nums;white-space:nowrap}
+body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing:-.01em;color:white;font-variant-numeric:tabular-nums;max-width:124px;white-space:normal;text-align:center}
 @keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.12)}100%{transform:scale(1)}}
 .pop{animation:pop .35s cubic-bezier(.34,1.56,.64,1)}
 #n-count{display:inline-block;transform-origin:left bottom}
@@ -1252,6 +1252,8 @@ function renderPanel(verdict) {
   const compare = timed.length === list.length && !($('controlled-tempo').checked) &&
     !stationPath && !tbarPath && vbt == null && !timed.some(x => x.coarse) && !(fstats.summary().fps < QC.goodFps);
   ringPanel(compare ? last : null, best, timed.length, metres);
+  if (latest && !last) $('vp-sub').textContent = latest.why;
+  if (last && !compare) $('vp-sub').textContent = `Rep ${last.r.n} · ${vbt != null ? 'Stack estimate' : what}`;
   $('vp-k').textContent = latest ? `${vbt != null ? 'Stack estimate' : what} · rep ${latest.r.n}` : what;
   if (!last) {
     delete $('vp-v').dataset.v;
@@ -1531,15 +1533,17 @@ async function createModel(Task, files, opts) {
   return { model: await within(Task.createFromOptions(files, opts('CPU')), 45000, 'the tracker didn’t start on this phone — close other apps and try again'), delegate: 'CPU' };
 }
 let visionLib = null, landmarkerPoses = 0;
+function trackerAssets() {
+  if (!visionLib) visionLib = within((async () => { const lib = await import(`${MP}/vision_bundle.mjs`); return { lib, files: await lib.FilesetResolver.forVisionTasks(`${MP}/wasm`) }; })(), 60000, NO_NET).catch((e) => { visionLib = null; throw e; });
+  return Promise.all([visionLib, modelBuffer(MODEL)]);
+}
 async function loadTracker() {
   if (landmarker) return landmarker;
   setStatus('Loading the tracker…');
-  if (!visionLib) visionLib = within((async () => { const lib = await import(`${MP}/vision_bundle.mjs`); return { lib, files: await lib.FilesetResolver.forVisionTasks(`${MP}/wasm`) }; })(), 60000, NO_NET).catch((e) => { visionLib = null; throw e; });
-  const { lib: { PoseLandmarker }, files } = await visionLib;
-  const poseBytes = await modelBuffer(MODEL);
-  // With a second slot open, the detector searches for another lifter on
-  // every frame. A single-person camera can reuse the tracked pose instead.
-  const numPoses = source === 'camera' && !LAB ? 1 : 2;
+  const [{ lib: { PoseLandmarker }, files }, poseBytes] = await trackerAssets();
+  // Live playback has the same frame budget as the camera. Searching for a
+  // second athlete on every frame can cost more than a 30 fps frame interval.
+  const numPoses = LAB || (source === 'file' && CALIB) ? 2 : 1;
   const opts = (delegate) => ({ baseOptions: { modelAssetBuffer: poseBytes, delegate }, runningMode: 'VIDEO', numPoses, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
   ({ model: landmarker, delegate: modelDelegate } = await createModel(PoseLandmarker, files, opts));
   landmarkerPoses = numPoses;
@@ -1618,14 +1622,8 @@ async function startCamera() {
   }
 }
 
-// A video file is read frame by frame, never played. Played, the pose model read whichever frames it kept up
-// with: the first half second went while the model warmed up (rep 1 was often lost), and a busy phone dropped
-// different frames on every run, so the same video gave different reps and speeds. Instead the video stays
-// paused and is stepped through a fixed grid of times (FILE_FPS a second, half a step in: the middle of each
-// frame of a 30 or 60 fps video); each step waits until that frame is on screen, and every step is read.
-// The model is made afresh for each file: it follows the body from one frame to the next, so what it last saw
-// (another clip, an earlier run) would change this one's first frames. Same video, same tracker, same model,
-// same device → the same frames, reps and speeds.
+// Calibration and lab recordings use a fixed sampling grid. Workout uploads
+// run at normal speed with the video frame clock, starting with a fresh model.
 const FILE_FPS = 30;
 async function startFile(file) {
   if (starting) return;
@@ -1641,17 +1639,12 @@ async function startFile(file) {
     lensUsed = '1x'; showLens();
     const stepped = !!(CALIB || LAB);
     video.defaultPlaybackRate = video.playbackRate = 1;
-    if (stepped) {
-      await Promise.all([openVideo(), freshModels()]);
-    } else {
-      setStatus('Getting the tracker ready…');
-      // Show the clip immediately, then track from its first frame once the model is ready.
-      await Promise.all([playVideo(video), freshModels()]);
-    }
-    if (generation !== startGeneration) { video.pause(); return; }
+    // Prime the decoder while the tracker loads. Hold the first frame until
+    // tracking is ready so the athlete only sees one pass through the set.
+    await Promise.all([openVideo(), freshModels()]);
+    if (generation !== startGeneration) return;
     if (!stepped) {
-      video.pause();
-      await seekFrame(0);
+      if (video.currentTime > 0) await seekFrame(0);
       if (generation !== startGeneration) return;
       begin();
       video.onended = endSet;
@@ -2378,7 +2371,7 @@ function endSet() {
   if (LAB) labFinish().catch((e) => { console.error('lab save failed:', e); setStatus(`Couldn’t save this recording to the lab: ${e.message}`, 'warn'); });
   if (EX.pullup) sfx('end');
   $('legend').hidden = true; // the verdict takes that corner
-  renderSummary(); show('done'); setStatus(source === 'file' ? 'Done · tap Review set to watch it at normal speed' : 'Set complete', 'good');
+  renderSummary(); show('done'); setStatus('Set complete', 'good');
   if (CALIB) calibReturn();
 }
 // Calibration: keep this set (even with no counted reps), its video and its full trace, then go back to the
@@ -3165,8 +3158,13 @@ $('start-btn').onclick = () => {
   if (PLATE_ON && !demo && !motionAsk) motionAsk = requestMotionPermission();
   demo ? startDemo() : startCamera();
 };
-$('file-btn').onclick = () => { if (plateSizeMissing()) return; audioInit(); $('file').click(); };
-$('file').onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) startFile(f); };
+$('file-btn').onclick = () => {
+  if (plateSizeMissing()) return;
+  audioInit();
+  $('file').click();
+  trackerAssets().catch(() => {}); // Retry on selection if preloading fails.
+};
+$('file').onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) startFile(f); };
 if (CALIB) {
   const back = document.querySelector('a.ibtn[href="workouts.html"]');
   if (back) { back.href = 'calibrate.html'; back.setAttribute('aria-label', 'Back to calibration'); }
