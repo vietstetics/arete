@@ -1532,21 +1532,19 @@ async function createModel(Task, files, opts) {
   }
   return { model: await within(Task.createFromOptions(files, opts('CPU')), 45000, 'the tracker didn’t start on this phone — close other apps and try again'), delegate: 'CPU' };
 }
-let visionLib = null, landmarkerPoses = 0;
+let visionLib = null;
 function trackerAssets() {
   if (!visionLib) visionLib = within((async () => { const lib = await import(`${MP}/vision_bundle.mjs`); return { lib, files: await lib.FilesetResolver.forVisionTasks(`${MP}/wasm`) }; })(), 60000, NO_NET).catch((e) => { visionLib = null; throw e; });
   return Promise.all([visionLib, modelBuffer(MODEL)]);
 }
 async function loadTracker() {
-  if (landmarker) return landmarker;
   setStatus('Loading the tracker…');
   const [{ lib: { PoseLandmarker }, files }, poseBytes] = await trackerAssets();
   // Live playback has the same frame budget as the camera. Searching for a
   // second athlete on every frame can cost more than a 30 fps frame interval.
-  const numPoses = LAB || (source === 'file' && CALIB) ? 2 : 1;
+  const numPoses = LAB ? 2 : 1;
   const opts = (delegate) => ({ baseOptions: { modelAssetBuffer: poseBytes, delegate }, runningMode: 'VIDEO', numPoses, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
   ({ model: landmarker, delegate: modelDelegate } = await createModel(PoseLandmarker, files, opts));
-  landmarkerPoses = numPoses;
   // Pushes and pulls filmed from in front are read from the hands' size: the hand model too (only for
   // those lifts, and only until the camera angle says it isn't needed). Never blocks the set if it fails.
   if (EX.lift && (LIFTS[EX.lift].depth || LIFTS[EX.lift].handPath) && !handLandmarker) {
@@ -1578,13 +1576,15 @@ async function startCamera() {
   source = 'camera';
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable. Use HTTPS and a supported browser, or analyse a video.');
-    if (landmarker && landmarkerPoses !== (LAB ? 2 : 1)) await freshModels();
-    else await loadTracker();
+    await freshModels();
     if (generation !== startGeneration) return;
     // Squat and bench measure the bar from the plate: 60 fps where the phone can (bar speed is more
     // accurate — about 2.5% vs 4% mean error in the accuracy sweep); frames are timed as captured either way.
     // Validation Lab recordings: 1080p at 60 fps, so the saved video is good enough to replay the tracking.
     const base = LAB ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } } : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: PLATE_ON ? 60 : 30 } };
+    // Prefer a native camera format. Cropping a portrait feed to satisfy a
+    // landscape size request can remove the hips or wrists used for scale.
+    base.resizeMode = { ideal: 'none' };
     // 0.5×: the ultra-wide back camera if the phone lists it, otherwise zoom below 1 if the camera offers it.
     const back = facing === 'environment', wantWide = back && lens === '0.5x';
     let ultra = null;
@@ -1604,9 +1604,14 @@ async function startCamera() {
     video.srcObject = stream; video.classList.toggle('mirror', facing === 'user');
     await playVideo(video);
     if (generation !== startGeneration) { stopStream(); return; }
-    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
-    if (generation !== startGeneration) { stopStream(); if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } return; }
     begin();
+    // A slow screen-lock request must not consume the lifter's first rep.
+    if (navigator.wakeLock) {
+      navigator.wakeLock.request('screen').then(lock => {
+        if (generation === startGeneration && stream === acquired && phase !== 'done') wakeLock = lock;
+        else lock.release().catch(() => {});
+      }).catch(() => {});
+    }
     // Low Power Mode or a hot phone drops the camera to 30 fps: half the timing detail behind each speed.
     const fr = track.getSettings?.().frameRate;
     if (PLATE_ON && fr && fr < 50) setStatus(`Camera at ${Math.round(fr)} fps, not 60: turn off Low Power Mode or let the phone cool for the most exact speeds`, 'warn');
@@ -2281,8 +2286,10 @@ function onEvent(ev) {
   // (restandard); or its standard was just set, and reps before it that the camera partly lost turned
   // out to reach both of its ends (rejudged). Redraw them all.
   if (ev.type === 'restandard' || ev.type === 'rejudged') {
-    if (SPEED && EX.lift && ev.counted.length) {
-      for (const r of counter.reps) if (ev.counted.includes(r.n) && !r.vel) measureRep(r, curT, true);
+    if (SPEED && EX.lift) {
+      // A revised standard can change the selected side and its time window.
+      // Re-read the affected path even if the previous side had a speed.
+      for (const r of counter.reps) if (ev.counted.includes(r.n)) measureRep(r, curT, true);
       renderPanel();
     }
     $('chips').innerHTML = ''; counter.reps.forEach(addChip); updateCounts();
@@ -2730,7 +2737,7 @@ function currentLiveRecord() {
   // elevated uncertainty, rejected or unsupported, every reason kept. Separate from the rep count (result) and from
   // accuracy against a reference device (calibration.validated stays false until the Validation Lab says so).
   const fileClock = CALIB || LAB ? 'video-seek-grid' : 'video-media-time';
-  record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? fileClock : 'camera-capture-time' };
+  record.timing = { ...fstats.summary(), model: MODEL_NAME, delegate: modelDelegate, clock: source === 'file' ? fileClock : 'camera-media-time' };
   const scaledSpeed = record.units === 'm/s';
   const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: record.trackingProfile ? record.trackingProfile.matches !== false : true,
     scaled: scaledSpeed, source: barSource === 'plate' ? 'plate' : 'body', calibration: record.calibration, timing: record.timing,

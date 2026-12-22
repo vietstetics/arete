@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { createLiftSession, sameRep } from '../services/liftSession.js';
 import { createLiftTracker, LIFTS, unswap } from '../services/liftTrackers.js';
 import { demoLiftPose, DEMO_RANGE } from '../services/liftDemo.js';
-import { concentricVelocity } from '../services/velocity.js';
+import { concentricVelocity, repConcentric } from '../services/velocity.js';
+import { createFrameClock } from '../../velocity/services/live/frameClock.js';
 
 const FPS = 30;
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
@@ -60,6 +61,29 @@ function run(lift, frames, { seed = 1, edit = null, extra = null } = {}) {
   }
   return { s, events, ...s.summary() };
 }
+
+for (const lift of Object.keys(DEMO_RANGE)) test(`${lift}: camera and upload agree on identical frames`, () => {
+  const frames = setFrames(lift, 'B', { reps: 3 });
+  function track(file) {
+    const clock = createFrameClock();
+    const session = createLiftSession(lift);
+    for (const { t, vL } of frames) {
+      const { pose, world } = demoLiftPose(lift, vL, { vw: 1280, vh: 720, front: LIFTS[lift].plane === 'frontal' });
+      const captureTime = 5240 + 1000 * t + 9 * Math.sin(t * 12);
+      const time = clock.time(t, captureTime + 35, { file, captureTime });
+      session.push(time / 1000, [pose], [world], 1280, 720);
+    }
+    assert.equal(session.summary().counted, 3);
+    return session.reps.map(rep => {
+      const speed = repConcentric(session.traceOf(rep), rep, session.reps)?.mv;
+      assert.ok(speed > 0, `missing concentric velocity for rep ${rep.n}`);
+      return speed;
+    });
+  }
+  const live = track(false), uploaded = track(true);
+  assert.equal(live.length, uploaded.length);
+  live.forEach((speed, i) => assert.ok(Math.abs(speed - uploaded[i]) < 0.001, `${speed} vs ${uploaded[i]}`));
+});
 
 for (const lift of ['triceps', 'row']) test(`linked ${lift} keeps the lifter when another person enters the picture`, () => {
   const session = createLiftSession(lift, { linkedBar: true });
