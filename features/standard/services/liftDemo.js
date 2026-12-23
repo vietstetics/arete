@@ -128,6 +128,20 @@ export function demoLiftPose(lift, value, { vw = 1280, vh = 720, front = false }
     const stand = (THIGH + SHIN + 0.05 + TORSO / 2) / TORSO;
     lift2d = (-value / 100 - stand) * TORSO;
   }
+  // Keep the hands on the bar as the body rises. Solve the elbow position
+  // from the two fixed segment lengths and the remaining reach to the bar.
+  if (lift === 'pullUp') {
+    const barY = armsDown ? -TORSO + U + FA - (0.28 / k + 0.40 * (U + FA) - TORSO)
+      : -TORSO - U - FA - (0.28 / k - 1.28 * TORSO);
+    for (const [s,e,w] of [[11,13,15],[12,14,16]]) {
+      const reach = Math.min(U + FA, Math.max(U - FA, Math.abs(barY + lift2d - P[s][1])));
+      const along = (U * U - FA * FA + reach * reach) / (2 * reach);
+      const bend = Math.sqrt(Math.max(0, U * U - along * along));
+      P[e] = [P[s][0] - bend, P[s][1] + (armsDown ? along : -along), P[s][2]];
+      P[w] = [P[s][0], P[s][1] + (armsDown ? reach : -reach), P[s][2]];
+    }
+    hands(P);
+  }
   const pose = P.map((q, i) => {
     const up = lift === 'pullUp' ? lift2d : lift2d && i !== 31 && i !== 32 ? lift2d * (i === 29 || i === 30 ? 0.9 : 1) : 0;
     return { x: 0.5 + (q[0] * k * vh) / vw, y: 0.28 + (q[1] - up) * k, z: q[2], visibility: 0.98 };

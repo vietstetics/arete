@@ -226,9 +226,8 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .cv-sheet .row2{display:flex;gap:8px}
 .cv-sheet .row2 button{flex:1;min-height:40px;border-radius:8px;font-weight:600;font-size:13px}
 @media (min-width:700px){.cv{left:50%;right:auto;width:440px;transform:translateX(-50%);box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}}
-/* Clean (the default): the picture and two quiet numbers. Nothing drawn on the video; no meters, chips,
-   legends or flashes; the rep count and the last rep's speed on frosted glass, in system type. */
-body.clean #canvas,body.clean .legend,body.clean .flash,body.clean .reason,body.clean .stage:not(.pu) .bigc,body.clean .ttl em,
+/* Compact tracker controls and speed dial. */
+body.clean .legend,body.clean .flash,body.clean .reason,body.clean .stage:not(.pu) .bigc,body.clean .ttl em,
 body.clean #arm-btn,body.clean #min-btn,body.clean .vp-k,body.clean .vp-src,body.clean .vp-loss,body.clean .vp-now,
 body.clean .vp-live,body.clean .vp-bars,body.clean .vp-verdict,body.clean #live .meter,body.clean #live .meter-l,
 body.clean #live .chips,body.clean #live .sub,body.clean #relock-btn{display:none!important}
@@ -265,6 +264,8 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
 @media (prefers-reduced-motion:reduce){.vp-ring .arc{transition:none}.pop{animation:none}}
 /* ?diag (developers only): the rep lifecycle, live, over the camera */
 #diag-live{position:fixed;left:8px;bottom:8px;z-index:60;margin:0;max-width:min(600px,calc(100vw - 16px));max-height:48vh;overflow:auto;padding:8px 10px;border-radius:10px;background:rgba(17,20,14,.88);color:#E8ECE2;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;font-variant-numeric:tabular-nums}
+#pose-angle{position:absolute;left:12px;top:calc(68px + env(safe-area-inset-top,0px));padding:7px 11px;border-radius:12px;color:#fff;background:rgba(5,24,17,.82);border-left:3px solid #47ef95;font:600 14px/1.3 system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none}
+#pose-angle:empty{display:none}
 </style>
 <script src="js/feel.js" defer></script>
 <link rel="stylesheet" href="css/motion.css">
@@ -276,6 +277,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
   <div class="stage" id="stage">
     <video id="video" playsinline muted></video>
     <canvas id="canvas"></canvas>
+    <output id="pose-angle" aria-live="off" aria-label="Estimated angle"></output>
     <div class="lens-zone" id="lens-zone" hidden aria-hidden="true"></div>
     <div class="top">
       <a class="ibtn" href="workouts.html" aria-label="Back to Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
@@ -460,6 +462,7 @@ import { findUltraWide, lensConstraints, zoomOut, ultraWideAvailable, hfovFor, s
 import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { barMetrics, barStill, plateLiftFor } from './features/velocity/services/bar3d.js';
+import { poseAngle, drawPoseOverlay } from './features/standard/services/poseOverlay.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { createLiftDetector, countBarReps } from './features/velocity/services/sbd.js';
 import { watchFrames, fileGrid } from './features/velocity/services/live/frameClock.js';
@@ -1461,6 +1464,8 @@ function arm(msg) {
 
 // ── Phases ───────────────────────────────────────────────
 function show(view) {
+  $('pose-angle').textContent = '';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   ['pre', 'live', 'done'].forEach((v) => { $(v).hidden = v !== view; });
   $('sheet').classList.toggle('is-done', view === 'done' && SPEED);
   document.querySelector('.app').classList.toggle('fs', !!EX.pullup && view === 'live');
@@ -2187,7 +2192,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   // lasts is told, naming what can't be seen.
   if (!ok && phase === 'live' && out.lostFor >= LOST_WARN_SECS) setStatus(lostText(out), 'warn');
   updateMeter();
-  draw(out.lm ? { p: out.lm, ok, a } : null, vw, vh);
+  draw(out.lm ? { p: out.lm, world: out.world, side: out.side, ok, a } : null, vw, vh);
 }
 
 function heightFrame(p, t, vw, vh) {
@@ -2477,13 +2482,37 @@ function draw(d, vw, vh) {
 function drawScene(d, vw, vh) {
   const { cw, ch, dpr } = fit();
   ctx.clearRect(0, 0, cw, ch);
-  if (!d || !vw) return;
+  const label = $('pose-angle');
+  if (!d || !vw) { label.textContent = ''; return; }
+  // Synthetic overhead poses extend above the virtual camera. Fit them
+  // uniformly inside the demo stage without changing the measured pose.
+  if (demo && source === 'camera' && EX.lift) {
+    const scale = Math.min(0.64 * ch / vh, 0.86 * cw / vh);
+    const project = i => ({
+      x: cw / 2 + (d.p[i].x - 0.5) * vw * scale,
+      y: ch * 0.40 + d.p[i].y * vh * scale,
+    });
+    const pose = d.p.map((p, i) => {
+      const point = project(i);
+      return { ...p, x: point.x / cw, y: point.y / ch };
+    });
+    const angle = poseAngle(EX.lift, pose, d.world, d.side, cw, ch);
+    label.textContent = drawPoseOverlay(ctx, pose, project, angle, dpr);
+    return;
+  }
   // the video's on-screen mapping (fitScale), mirrored for the front camera
   const sc = fitScale(cw / vw, ch / vh), ox = (cw - vw * sc) / 2, oy = (ch - vh * sc) / 2;
   const mirror = source === 'camera' && facing === 'user' && !demo;
   const m = (pt) => ({ x: mirror ? cw - (pt.x * sc + ox) : pt.x * sc + ox, y: pt.y * sc + oy });
   const lm = (i) => m({ x: d.p[i].x * vw, y: d.p[i].y * vh });
 
+  if (document.body.classList.contains('clean')) {
+    const angle = poseAngle(EX.lift || EX.height, d.p, d.world, d.side, vw, vh);
+    const text = drawPoseOverlay(ctx, d.p, lm, angle, dpr);
+    if (label.textContent !== text) label.textContent = text;
+    if (EX.height && plateRes?.e) drawPlateOutline(m, dpr);
+    return;
+  }
   ctx.lineCap = 'round';
   if (EX.pullup) { drawPullup(d, lm, sc, oy, cw, dpr); return; }
   if (EX.row) { drawRow(d, lm, sc, oy, cw, dpr); return; }
@@ -2522,10 +2551,7 @@ function drawScene(d, vw, vh) {
   }
 }
 
-// Squat / bench: Start and Finish are fixed horizontal lines (tied to the
-// floor or the bench, not the moving body); the tracked point is the hips
-// or the hands.
-function drawHeight(d, m, lm, sc, oy, cw, dpr) {
+function drawPlateOutline(m, dpr) {
   if (plateRes && plateRes.e) {
     const e = plateRes.e, c = Math.cos(e.phi), sn = Math.sin(e.phi);
     ctx.strokeStyle = barSource === 'plate' || phase === 'finding' ? '#58DB3D' : 'rgba(255,255,255,.6)'; ctx.lineWidth = 3 * dpr;
@@ -2533,6 +2559,13 @@ function drawHeight(d, m, lm, sc, oy, cw, dpr) {
     for (let k = 0; k <= 48; k++) { const al = (k / 48) * Math.PI * 2, X = e.a * Math.cos(al), Y = e.b * Math.sin(al), P = m({ x: e.cx + X * c - Y * sn, y: e.cy + X * sn + Y * c }); k ? ctx.lineTo(P.x, P.y) : ctx.moveTo(P.x, P.y); }
     ctx.stroke();
   }
+}
+
+// Squat / bench: Start and Finish are fixed horizontal lines (tied to the
+// floor or the bench, not the moving body); the tracked point is the hips
+// or the hands.
+function drawHeight(d, m, lm, sc, oy, cw, dpr) {
+  drawPlateOutline(m, dpr);
   const st = counter && counter.standard;
   if (st && tracker.locked) {
     const line = (v, color, label) => {

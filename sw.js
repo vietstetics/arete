@@ -5,7 +5,7 @@
  *  - Never touches /api/ or cross-origin requests (Open Food Facts, fonts…)
  *  Bump VERSION to invalidate old caches on deploy.
  * ==========================================================================*/
-const VERSION = 'arete-v120';
+const VERSION = 'arete-v121';
 
 const CORE = [
   'index.html', 'workouts.html', 'nutrition.html', 'recovery.html', 'demo.html', 'js/demo.js',
@@ -48,7 +48,7 @@ const CORE = [
   'features/velocity/services/vision/patchTracker.js', 'features/velocity/services/machineSet.js',
   'features/velocity/data/vbtExercises.js', 'features/velocity/services/vbtProgress.js',
   'features/velocity/services/vbtJoin.js', 'features/velocity/services/bodyMotion.js', 'features/velocity/data/vbtMachines.js', 'features/velocity/services/clipVault.js', 'features/velocity/services/vbtSync.js', 'features/velocity/services/calibration.js', 'features/velocity/services/calibrationRaw.js',
-  'features/standard/services/repEngine.js', 'features/standard/services/velocity.js',
+  'features/standard/services/repEngine.js', 'features/standard/services/poseOverlay.js', 'features/standard/services/velocity.js',
   'features/standard/services/liftFeatures.js', 'features/standard/services/liftTrackers.js', 'features/standard/services/liftDemo.js',
   'features/standard/services/liftSession.js', 'features/standard/services/cameraView.js',
   'features/velocity/index.js', 'features/velocity/services/record.js',
