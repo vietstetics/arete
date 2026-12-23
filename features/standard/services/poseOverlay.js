@@ -50,6 +50,39 @@ export function poseAngle(lift, pose, world, side, width, height) {
   return best;
 }
 
+// The angle follows the joint in canvas coordinates, including the front-camera
+// reflection. A spread belongs between the two arms or thighs.
+function drawDegrees(ctx, angle, points, dpr, green) {
+  const [a,b,c,d] = angle.ids.map(i => points[i]);
+  const x = angle.limb ? b.x : (a.x+b.x+c.x+d.x)/4;
+  const y = angle.limb ? b.y : (a.y+b.y+c.y+d.y)/4;
+  const { width, height } = ctx.canvas;
+  if (x < 0 || x > width || y < 0 || y > height) return;
+  const text = Math.round(angle.degrees) + '°';
+  ctx.font = `700 ${16*dpr}px system-ui, sans-serif`;
+  const w = ctx.measureText(text).width + 18*dpr, h = 28*dpr;
+  const margin = 4*dpr;
+  // Keep the label on the outside of the limb and flip it at the frame edge.
+  const opposite = angle.ids[1] % 2 ? angle.ids[1]+1 : angle.ids[1]-1;
+  const right = x >= (points[opposite]?.x ?? width/2);
+  const gap = 14*dpr;
+  const onRight = x < w+gap+margin || (right && x+w+gap+margin <= width);
+  const left = angle.limb ? (onRight ? x+gap : x-gap-w) : x-w/2;
+  const px = Math.max(margin, Math.min(width-w-margin, left));
+  const py = Math.max(margin, Math.min(height-h-margin, y-h/2));
+  ctx.beginPath();
+  ctx.roundRect(px,py,w,h,9*dpr);
+  ctx.fillStyle = 'rgba(4,24,15,.93)';
+  ctx.fill();
+  ctx.strokeStyle = green;
+  ctx.lineWidth = 1.5*dpr;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text,px+w/2,py+h/2);
+}
+
 // Project through the same crop, letterbox and front-camera reflection as the video.
 export function drawPoseOverlay(ctx, pose, project, angle, dpr) {
   ctx.save();
@@ -57,7 +90,7 @@ export function drawPoseOverlay(ctx, pose, project, angle, dpr) {
   ctx.lineJoin = 'round';
   const points = pose.map((p,i) => visible(p) ? project(i) : null);
   const active = new Set(angle?.ids);
-  const green = '#47ef95';
+  const green = '#37f28a';
   function line(a,b,color,size) {
     ctx.beginPath();
     ctx.moveTo(a.x,a.y);
@@ -66,26 +99,36 @@ export function drawPoseOverlay(ctx, pose, project, angle, dpr) {
     ctx.lineWidth = size * dpr;
     ctx.stroke();
   }
+  // Paint the working segments last so the far side can't obscure them.
   const shown = new Set();
+  const working = angle?.ids || [];
   for (const [i,j] of bones) {
     const a = points[i], b = points[j];
     if (!a || !b) continue;
     shown.add(i);
     shown.add(j);
-    const working = active.has(i) && active.has(j);
-    line(a,b,'rgba(5,22,15,.54)',working ? 6 : 4);
-    line(a,b,working ? green : 'rgba(255,255,255,.88)',working ? 3.5 : 2);
+    line(a,b,'rgba(5,22,15,.48)',3);
+    line(a,b,'#fff',1.5);
   }
-  for (const i of shown) {
+  function dot(i,radius,color) {
     const p = points[i];
     ctx.beginPath();
-    ctx.arc(p.x,p.y,(active.has(i) ? 4 : 2.8)*dpr,0,2*Math.PI);
-    ctx.fillStyle = active.has(i) ? green : 'white';
+    ctx.arc(p.x,p.y,radius*dpr,0,2*Math.PI);
+    ctx.fillStyle = color;
     ctx.fill();
-    ctx.lineWidth = 1.4*dpr;
+    ctx.lineWidth = 1.2*dpr;
     ctx.strokeStyle = '#103523';
     ctx.stroke();
   }
+  for (const i of shown) if (!active.has(i)) dot(i,2.3,'white');
+  // For spread measurements, highlight only the two separate limb segments.
+  const step = angle?.limb ? 1 : 2;
+  for (let k = 0; k+1 < working.length; k += step) {
+    const a = points[working[k]], b = points[working[k+1]];
+    line(a,b,'rgba(5,36,20,.7)',8);
+    line(a,b,green,5.5);
+  }
+  for (const i of working) dot(i, angle.limb && i === working[1] ? 7 : 5, green);
   if (angle?.limb) {
     const [a,b,c] = angle.ids.map(i => points[i]);
     const radius = Math.min(24*dpr, 0.38*Math.hypot(a.x-b.x,a.y-b.y), 0.38*Math.hypot(c.x-b.x,c.y-b.y));
@@ -93,9 +136,10 @@ export function drawPoseOverlay(ctx, pose, project, angle, dpr) {
     ctx.beginPath();
     ctx.arc(b.x,b.y,radius,start,end,Math.sin(end-start)<0);
     ctx.strokeStyle = green;
-    ctx.lineWidth = 2*dpr;
+    ctx.lineWidth = 2.5*dpr;
     ctx.stroke();
   }
+  if (angle) drawDegrees(ctx, angle, points, dpr, green);
   ctx.restore();
   return angle ? (angle.limb ? angle.limb + ' ' : '') + angle.name + ' ~' + Math.round(angle.degrees) + '°' : '';
 }
