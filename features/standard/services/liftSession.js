@@ -58,16 +58,21 @@ export function sameRep(a, b, slack = 0) {
   return len > 0 && ov / len >= 0.4;
 }
 
-export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter = 2, traceSecs = 120, linkedBar = false } = {}) {
+export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter = 2, traceSecs = 120, linkedBar = false, rowArm = null } = {}) {
   const def = LIFTS[lift];
   if (!def) throw new Error(`Unknown lift: ${lift}`);
   const tied = def.both === true || (lift === 'triceps' && linkedBar);
-  const sides = def.both === 'pair' ? [null] : ['L', 'R'];
+  // A chest-supported single-arm row can have the free hand on a phone or
+  // handle. Its palm size and motion must not contribute to the working arm.
+  const singleRow = lift === 'row' && (rowArm === 'L' || rowArm === 'R');
+  const sides = singleRow ? [rowArm] : def.both === 'pair' ? [null] : ['L', 'R'];
   // One-arm lifts done alternately, filmed side-on: the far arm is often scored as hidden. Its reading
   // is still taken while the near arm rests (a copy of the near arm can't rest while it moves).
   const make = (side, preset = null) => createLiftTracker(lift, {
-    ...(side ? { side, otherRest: tied ? 0 : 25 } : {}), preset,
-    supportedRow: linkedBar && lift === 'row',
+    ...(side ? { side, otherRest: tied ? 0 : 25 } : {}),
+    preset: singleRow ? { ...preset, mode: 'joints' } : preset,
+    supportedRow: singleRow || (linkedBar && lift === 'row'),
+    singleRow,
     linkedMachine: linkedBar && ['legCurl','shoulderPress','pulldown'].includes(lift),
   });
   let chans, merged, std, lastSide, locked, act, inputs, history, rebuilds, lastOkT = -Infinity;
@@ -170,7 +175,9 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
 
   // One frame's reading of one side into its rep counter.
   function feed(c, t, m, events) {
+    const wrist = singleRow && m.lm?.[rowArm === 'L' ? 15 : 16];
     c.trace.push({ t, y: m.ok ? m.path : NaN, view: m.ok ? m.view ?? NaN : NaN,
+      cropped: !!wrist && (wrist.x < 0 || wrist.x > 1 || wrist.y < 0 || wrist.y > 1),
       framing: m.ok ? m.f?.framing : null, src: m.ok ? m.src || 'primary' : null });
     while (c.trace.length > 2 && t - c.trace[0].t > traceSecs) c.trace.shift();
     const ev = c.rc.push(t, m.ok ? m.value : NaN, m.ok);
@@ -184,7 +191,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
   function push(t, poses, worlds, vw, vh, hands = null) {
     const events = [];
     nowT = t;
-    if (linkedBar && locked) {
+    if ((linkedBar || singleRow) && locked) {
       const prev = chans.find(c => c.m?.ok && c.m.lm)?.m.lm;
       if (!station && prev) {
         const p = shoulders(prev);
@@ -379,6 +386,9 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
      */
     viewCheck(rep, velocity = rep?.vel) {
       const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0];
+      if (singleRow && rep && c.trace.some(q => q.cropped && q.t >= rep.startT && q.t <= rep.topT)) {
+        return { ok: false, score: null, reason: 'cropped', advice: 'far enough back to see the working wrist' };
+      }
       return assessView(c.trace, velocity?.start ?? rep?.liftT ?? rep?.startT ?? c.trace[0]?.t,
         velocity?.end ?? rep?.topT ?? c.trace.at(-1)?.t, VIEW_MIN, VIEW_ADVICE[def.plane]);
     },

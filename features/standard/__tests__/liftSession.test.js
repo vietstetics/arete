@@ -62,6 +62,41 @@ function run(lift, frames, { seed = 1, edit = null, extra = null } = {}) {
   return { s, events, ...s.summary() };
 }
 
+test('supported row flags a cropped working wrist even with high pose confidence', () => {
+  const s = createLiftSession('row', { rowArm: 'L' });
+  const { pose, world } = poseAt('row', 96, 96, rng(1));
+  pose[15].x = 1.05;
+  pose[15].visibility = 1;
+  s.push(0, [pose], [world], 1280, 720);
+  const view = s.viewCheck({ side: 'L', startT: 0, topT: 0.5 });
+  assert.equal(view.ok, false);
+  assert.equal(view.reason, 'cropped');
+});
+
+for (const side of ['L','R']) test(`supported row ${side}: ignore the free hand and the downward handle release`, () => {
+  const s = createLiftSession('row', { rowArm: side });
+  const random = rng(9);
+  const frames = setFrames('row', i => i === 0 ? (side === 'L' ? 'R' : 'L') : side,
+    { reps: 5, up: 0.45, down: 0.6 });
+  for (const f of frames) {
+    const { pose, world } = poseAt('row', f.vL, f.vR, random);
+    const sign = side === 'L' ? -1 : 1;
+    for (const i of [11,12]) {
+      pose[i].x = 0.5;
+      pose[i].y = 0.3;
+      pose[i+12].x = 0.5 - sign * 0.1;
+      pose[i+12].y = 0.65;
+      const k = (96 - (i === 11 ? f.vL : f.vR)) / 51;
+      pose[i+4].x = 0.5 + sign * (0.16 - 0.2 * k);
+      pose[i+4].y = 0.52 + (f.i === 4 ? 0.18 : -0.08) * k;
+    }
+    s.push(f.t, [pose], [world], 1280, 720);
+  }
+  assert.deepEqual(s.sides, [side]);
+  assert.equal(s.tracker.mode, 'joints');
+  assert.deepEqual(s.reps.map(r => r.side), [side, side, side]);
+});
+
 for (const lift of Object.keys(DEMO_RANGE)) test(`${lift}: camera and upload agree on identical frames`, () => {
   const frames = setFrames(lift, 'B', { reps: 3 });
   function track(file) {

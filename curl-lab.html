@@ -329,6 +329,14 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <label class="field"><span id="kg-label">Weight on the bar (kg)</span><input id="kg-in" type="number" inputmode="decimal" min="0" step="0.5" placeholder="Optional"></label>
       </div>
       <label class="field">Equipment / setup ID<input id="equipment-in" type="text" maxlength="160" placeholder="Optional, e.g. home bench + straight bar"></label>
+      <label class="field" id="row-arm-option" hidden>Row setup
+        <select id="row-arm">
+          <option value="">Automatic</option>
+          <option value="L">Chest-supported machine · left arm</option>
+          <option value="R">Chest-supported machine · right arm</option>
+        </select>
+        <small>For single-arm rows, film from the working side. Keep the wrist in frame throughout the pull. Speed is measured at the hand.</small>
+      </label>
       <label id="fly-option" hidden><input type="checkbox" id="fly-vbt"> Estimate weight stack speed on the PDF-1214 pec deck (30 kg, front view, grips). Use with the same lifter and machine. History keeps hand speed.</label>
       <label id="pushdown-option" hidden><input type="checkbox" id="pushdown-bar"> Straight-bar pushdown with both hands. TPU-1214 only, 30 kg and 167 cm, side-on. Stack estimates are experimental and can miss speed changes. History keeps hand speed.</label>
       <label id="tbar-option" hidden><input type="checkbox" id="tbar-stack"> Estimate stack speed on the TBR-1214 chest-supported machine only. Use the rigid handle, 30 kg and 167 cm. Film side-on with a fixed phone. Keep shoulders, hips and hands in frame. History keeps hand speed.</label>
@@ -1487,7 +1495,11 @@ function resetSet() {
   linkedBar = EX.lift === 'triceps' && !$('pushdown-option').hidden && $('pushdown-bar').checked;
   tbarPath = !$('tbar-option').hidden && $('tbar-stack').checked && setLoadKg === 30 && heightCm === 167 ? createTbarPath() : null;
   stationPath = !$('station-option').hidden && $('station-stack').checked && setLoadKg === 30 && heightCm === 167 ? createStackPath(EX.lift) : null;
-  if (EX.lift) { liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT, linkedBar: linkedBar || !!tbarPath || !!stationPath }); liftTr = liftSess.tracker; barSide = null; pointPath = newPointPath(); phaseTr = newPhaseTr(); }
+  rowArm = $('row-arm-option').hidden ? null : $('row-arm').value || null;
+  if (EX.lift) {
+    liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT, rowArm, linkedBar: linkedBar || !!tbarPath || !!stationPath });
+    liftTr = liftSess.tracker; barSide = null; pointPath = newPointPath(); phaseTr = newPhaseTr();
+  }
   viewNote = ''; viewWarnDue = false;
   if (DIAG) DIAG.reset();
   counter = EX.lift ? liftSess : EX.pullup ? createReturnCounter(PULLUP_DEFAULTS) : EX.height ? createReturnCounter({ ...HEIGHT_DEFAULTS, invert: !!EX.concentricFirst }) : EX.row ? createRepCounter({ ...REACH_DEFAULTS, early: true }) : createRepCounter({ early: true });
@@ -1920,6 +1932,7 @@ function rowFrame(p, t, vw, vh, world) {
 // picture goes in: the session keeps to the lifter. Speed is the moving point's path in the lift's body
 // unit (× your height = m/s), on the rep's own side.
 let linkedBar = false;
+let rowArm = null;
 let tbarPath = null;
 let stationPath = null;
 let liftSess = EX.lift ? createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }) : null, liftTr = liftSess ? liftSess.tracker : null, lastHands = null, barSide = null;
@@ -1967,7 +1980,7 @@ function diagProfile() {
   diagProf = { key: EXK, p };
   return p;
 }
-const diagName = () => requestedName || (DEFAULT_NAMES[EXK] || [EX.name || EXK])[0];
+const diagName = () => requestedName || (rowArm ? 'Machine Row' : (DEFAULT_NAMES[EXK] || [EX.name || EXK])[0]);
 function diagReject() {
   if (liftSess) {
     const x = liftSess.diagnostics().decisions.filter((q) => q.kind !== 'counted' && q.kind !== 'merged').pop(); // merged: both sides, one rep
@@ -2192,7 +2205,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   // lasts is told, naming what can't be seen.
   if (!ok && phase === 'live' && out.lostFor >= LOST_WARN_SECS) setStatus(lostText(out), 'warn');
   updateMeter();
-  draw(out.lm ? { p: out.lm, world: out.world, side: out.side, ok, a } : null, vw, vh);
+  draw(out.lm ? { p: out.lm, world: out.world, side: out.side || rowArm, ok, a } : null, vw, vh);
 }
 
 function heightFrame(p, t, vw, vh) {
@@ -2696,7 +2709,7 @@ function currentLiveRecord() {
   const typed = (id, lo, hi) => { const v = parseFloat($(id).value); return Number.isFinite(v) && v >= lo && v <= hi ? v : null; };
   const reportedRir = typed('rir-in', 0, 10), reportedRpe = typed('rpe-in', 1, 10);
   const [name, equipment] = DEFAULT_NAMES[EXK] || [EX.name || EXK, ''];
-  const exerciseName = params.get('exerciseName') || name;
+  const exerciseName = params.get('exerciseName') || (rowArm ? 'Machine Row' : name);
   let userId = params.get('userId') || null;
   try { userId ||= window.Auth?.localSession()?.email || null; } catch {}
   const dts = barTrace.slice(1).map((f,i) => f.t-barTrace[i].t).filter((d) => d>0).sort((a,b)=>a-b);
@@ -2748,7 +2761,9 @@ function currentLiveRecord() {
   record.loadConvention = $('load-convention').value || null;
   record.controlledTempo = $('controlled-tempo').checked;
   record.protocol = $('benchmark-protocol').value.trim().toLowerCase() || null;
+  if (rowArm) record.rowArm = rowArm;
   record.captureSetup = [record.source,record.lens || '1x',MODEL_NAME,record.machineStackProfile,record.tbarProfile,
+    rowArm && 'supported-row-' + rowArm,
     EX.lift && liftSess ? liftSess.framingKey() || 'unknown-frame' : null].filter(Boolean).join('/');
   record.feedbackTargets = feedback;
   record.massContext = 'External load only; body mass is excluded from power estimates';
@@ -2964,7 +2979,8 @@ function speedReading(r) {
   if (r.result !== 'counted') return missing('Full reps only');
   if (SPEED_OFF) return missing(SPEED_WHY || 'Rep counting only');
   if (!own) return missing(pendingVel?.rep === r ? 'Measuring…' : 'Couldn’t see the full lift');
-  if (v.viewOk === false) return missing(v.viewReason === 'missing' ? 'Keep shoulders and hips in view' : 'Adjust camera angle');
+  if (v.viewOk === false) return missing(v.viewReason === 'cropped' ? 'Keep the working wrist in view' :
+    v.viewReason === 'missing' ? 'Keep shoulders and hips in view' : 'Adjust camera angle');
   if (v.estimate) return missing(v.standIn ? 'Keep the moving joint visible' : 'Tracking uncertain');
   const start = v.tStart ?? v.start, end = v.tEnd ?? v.end;
   const fps = fstats.fpsIn(start, end);
@@ -3328,6 +3344,11 @@ if (EXK === 'triceps' && !demo && !CALIB && !SPEED_OFF &&
   $('pushdown-option').hidden = false;
 }
 if (EXK === 'tbar') $('kg-label').textContent = 'Plates loaded (kg)';
+if (EXK === 'row' && !demo && !CALIB_CLIP && !LAB &&
+    (!PLAN_PROFILE || PLAN_PROFILE === 'machine-row' || CALIB_EX === 'sagittal-row') &&
+    !/t[ -]?bar|cable|barbell/i.test(requestedName)) {
+  $('row-arm-option').hidden = false;
+}
 if (STACK_PROFILES[EX.lift] && !demo && !CALIB && !SPEED_OFF) {
   $('station-option').hidden = false;
   $('station-text').textContent = `Experimental stack estimate for ${STACK_PROFILES[EX.lift].label} only. Same lifter, 167 cm, 30 kg. History keeps body speed.`;

@@ -196,7 +196,7 @@ const AXIS_SECS = 6; // seconds of wrist positions a press's line of travel is f
 const FB_WRIST_VIS = 0.2, FORE_TOL = 0.15, FORE_MIN_N = 15, FIT_SECS = 20, FIT_MIN_N = 15, ELBOW_FIT_RMS = 0.35, HANDOVER_SECS = 0.3, BLEND_SECS = 0.2;
 
 
-export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0.04, side: fixedSide = null, medianSecs = 0.15, otherRest = 0, preset = null, supportedRow = false, linkedMachine = false } = {}) {
+export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0.04, side: fixedSide = null, medianSecs = 0.15, otherRest = 0, preset = null, supportedRow = false, singleRow = false, linkedMachine = false } = {}) {
   const def = LIFTS[key];
   if (!def) throw new Error(`Unknown lift: ${key}`);
   // A running median of the last 0.15 s of readings first (a one-frame spike from a hidden or blurred
@@ -489,12 +489,27 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
         if (rowOrigin == null && size > 0)
           rowOrigin = Math.abs(dx) > 0.12 * size && { size, sign: Math.sign(dx), x: (shown[11].x + shown[12].x) / 2, y: (shown[11].y + shown[12].y) / 2 };
         if (rowOrigin && p.visibility >= minVis) {
+          if (singleRow) {
+            // Releasing the handle sends the wrist back AND down toward
+            // the hip. Ignore that sweep until the hand reaches forward again.
+            const forward = rowOrigin.sign * (p.x - rowOrigin.x) * vw / rowOrigin.size;
+            const down = (p.y - rowOrigin.y) * vh / rowOrigin.size;
+            if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) path = NaN;
+            if (!rowOrigin.reach || forward >= rowOrigin.reach.forward ||
+                (!rowOrigin.released && t - rowOrigin.reach.t > 0.5) ||
+                (rowOrigin.released && forward >= rowOrigin.reach.forward - 0.15)) {
+              rowOrigin.reach = { forward, down, t };
+              rowOrigin.released = false;
+            }
+            const reach = rowOrigin.reach;
+            if (reach.forward - forward > 0.15 && down - reach.down > 0.15) rowOrigin.released = true;
+          }
           const projection = 0.9 * rowOrigin.sign * (p.x - rowOrigin.x) * vw + 0.44 * (p.y - rowOrigin.y) * vh;
           // Three samples at 30 Hz. One torso length of travel spans 50
           // counter units so the row hysteresis ignores small handle shakes.
           keep(rowWindow, t, 0.08);
-          r.value = rowFilter.filter(medianOf(rowWindow, 50 * projection / rowOrigin.size, t), t);
-          r.ok = true;
+          r.ok = !rowOrigin.released;
+          if (r.ok) r.value = rowFilter.filter(medianOf(rowWindow, 50 * projection / rowOrigin.size, t), t);
         } else if (rowOrigin) r.ok = false;
       }
       // switched: it had been following someone else (the lifter only showed who they are by lifting):
