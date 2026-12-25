@@ -62,6 +62,72 @@ function run(lift, frames, { seed = 1, edit = null, extra = null } = {}) {
   return { s, events, ...s.summary() };
 }
 
+test('pivoting hip thrust tracks hip height independently of the moving backrest', () => {
+  const random = rng(1);
+  for (const movingHips of [false, true]) {
+    const s = createLiftSession('hipThrust', { linkedBar: true });
+    for (const f of setFrames('hipThrust', 'B', { reps: 4 })) {
+      const { pose, world } = poseAt('hipThrust', f.vL, f.vR, random);
+      for (const i of [11,12]) {
+        pose[i].x = 0.7;
+        pose[i].y = 0.35 + f.vL / 500;
+        pose[i+12].x = 0.5;
+        pose[i+12].y = 0.4 + (movingHips ? f.vL / 250 : 0);
+      }
+      s.push(f.t, [pose], [world], 1280, 720);
+    }
+    assert.equal(s.reps.length, movingHips ? 4 : 0);
+    for (const rep of s.reps) {
+      assert.equal(rep.result, 'counted');
+      assert.ok(repConcentric(s.traceOf(rep), rep, s.reps)?.mv > 0);
+    }
+  }
+});
+
+test('machine hip thrust ignores an opening partial rise before the first descent', () => {
+  const s = createLiftSession('hipThrust', { linkedBar: true });
+  const random = rng(3);
+  for (let i=0; i<150; i++) {
+    const { pose, world } = poseAt('hipThrust', 58, 58, random);
+    const phase = Math.min(1,i/12) - Math.min(1,Math.max(0,(i-50)/20)) +
+      Math.min(1,Math.max(0,(i-80)/20)) - Math.min(1,Math.max(0,(i-110)/20));
+    for (const j of [11,12]) {
+      pose[j].x = 0.7;
+      pose[j].y = 0.4;
+      pose[j+12].x = 0.5;
+      pose[j+12].y = 0.6 - phase*0.2;
+    }
+    s.push(i/FPS, [pose], [world], 1280, 720);
+  }
+  assert.equal(s.reps.length, 1);
+  assert.ok(s.reps[0].liftT > 2);
+});
+
+test('machine hip thrust asks for review after a long pause and accepts confirmation', () => {
+  const random = rng(3);
+  const s = createLiftSession('hipThrust', { linkedBar: true });
+  let offset = 0;
+  for (const f of setFrames('hipThrust', 'B', { reps: 5, up: 0.45, down: 0.5, rest: 0.2 })) {
+    const { pose, world } = poseAt('hipThrust', f.vL, f.vR, random);
+    for (const i of [11,12]) {
+      pose[i].x = 0.7;
+      pose[i].y = 0.4;
+      pose[i+12].x = 0.5;
+      pose[i+12].y = 0.4 + f.vL / 250;
+    }
+    if (f.i === 4 && !offset) {
+      for (let j=0; j<4*FPS; j++) s.push(f.t+j/FPS, [pose], [world], 1280, 720);
+      offset = 4;
+    }
+    s.push(f.t+offset, [pose], [world], 1280, 720);
+  }
+  assert.equal(s.summary().counted, 4);
+  assert.equal(s.reps.at(-1).reviewRack, true);
+  s.override(5, 'counted');
+  assert.equal(s.summary().counted, 5);
+  assert.equal(s.reps.at(-1).reviewRack, false);
+});
+
 test('supported row flags a cropped working wrist even with high pose confidence', () => {
   const s = createLiftSession('row', { rowArm: 'L' });
   const { pose, world } = poseAt('row', 96, 96, rng(1));

@@ -455,12 +455,30 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       if (linkedMachine && shown && r.f) {
         if (switched) { rowOrigin = null; rowFilter.reset(); rowWindow.length = 0; }
         const leg = key === 'legCurl';
-        const joints = (leg ? [27,28] : [15,16]).map(i=>shown[i]).filter(p=>p.visibility>=0.3 && p.x>0 && p.x<1 && p.y>0 && p.y<1);
+        const hip = key === 'hipThrust';
+        const joints = (hip ? [23,24] : leg ? [27,28] : [15,16]).map(i=>shown[i]).filter(p=>p.visibility>=0.3 && p.x>0 && p.x<1 && p.y>0 && p.y<1);
         if (!rowOrigin && r.f.torso2d > 0) rowOrigin = { size:r.f.torso2d, y:(shown[11].y+shown[12].y)/2 };
-        if (joints.length && rowOrigin) {
+        if (joints.length && rowOrigin && (!hip || joints.length === 2)) {
           const pos = joints.reduce((s,p)=>s+p.y,0)/joints.length;
           const delta = (pos-rowOrigin.y)*vh/rowOrigin.size;
           let value = (key === 'pulldown' ? -1 : 1)*150*delta;
+          // On a pivoting bench, the shoulder-to-knee line rotates as the
+          // hips rise. Use the hip midpoint and a fixed torso scale instead.
+          if (hip) {
+            value = 100*delta;
+            // A clip can start mid-rise, or the pose can settle onto the
+            // bench over its first frames. Require a visible descent or
+            // a stationary starting position before arming the counter.
+            if (!rowOrigin.armed) {
+              rowOrigin.initial ??= value;
+              rowOrigin.high = Math.min(rowOrigin.high ?? value,value);
+              if (!rowOrigin.rest || Math.abs(value-rowOrigin.rest.value)>def.hysteresis/2)
+                rowOrigin.rest = {t,value};
+              const startedStill = rowOrigin.initial-rowOrigin.high < def.hysteresis && t-rowOrigin.rest.t >= 0.15;
+              rowOrigin.armed = value-rowOrigin.high >= def.hysteresis || startedStill;
+              if (!rowOrigin.armed) value = NaN;
+            }
+          }
           if (leg) {
             const angles = [];
             for (const i of [25,26]) {
@@ -475,7 +493,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
           }
           r.ok = Number.isFinite(value);
           if (r.ok) r.value = rowFilter.filter(medianOf(rowWindow,value,t),t);
-          if (leg && r.ok) {
+          if ((leg || hip) && r.ok) {
             path = -r.value*def.per;
             r.src = 'primary';
           }

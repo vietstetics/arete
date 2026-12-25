@@ -73,7 +73,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     preset: singleRow ? { ...preset, mode: 'joints' } : preset,
     supportedRow: singleRow || (linkedBar && lift === 'row'),
     singleRow,
-    linkedMachine: linkedBar && ['legCurl','shoulderPress','pulldown'].includes(lift),
+    linkedMachine: linkedBar && ['legCurl','shoulderPress','pulldown','hipThrust'].includes(lift),
   });
   let chans, merged, std, lastSide, locked, act, inputs, history, rebuilds, lastOkT = -Infinity;
   // Session decisions (shown, merged, refused), with times; rep ids never repeat within the session.
@@ -99,6 +99,34 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     for (const k of KEYS) view[k] = best.rep[k];
     view.side = best.side;
     view.both = new Set(view.parts.map((p) => p.side)).size > 1;
+    if (linkedBar && lift === 'hipThrust') {
+      // A later adjustment while holding the bench up can exceed the
+      // original lockout. End at the first sustained high plateau.
+      if (view.topT - view.liftT > 0.5) {
+        const trace = chans[0].trace.filter(p => p.t >= view.liftT && p.t <= view.topT);
+        const threshold = -(view.top + 0.2*(view.bottom-view.top))*def.per;
+        for (let i = 1; i+1 < trace.length; i++) {
+          const p = trace[i];
+          if (!(p.y > threshold && p.y >= trace[i-1].y && p.y >= trace[i+1].y)) continue;
+          const hold = trace.slice(i).filter(q => q.t-p.t <= 0.4);
+          if (hold.at(-1).t-p.t >= 0.33 && hold.every(q => q.y >= threshold && q.y <= p.y+0.04)) {
+            view.topT = p.t;
+            break;
+          }
+        }
+      }
+      // After a long rest a lift to release the catch can look like a rep.
+      // Let the lifter confirm it instead of silently adding it to the set.
+      const prior = merged.slice(0,view.n-1).filter(r => r.result === 'counted' || r.reviewRack).slice(-5);
+      if (!view.reviewed && prior.length >= 3 && view.result === 'counted') {
+        const periods = prior.slice(1).map((r,i) => r.liftT-prior[i].liftT).sort((a,b) => a-b);
+        const gap = view.liftT-prior.at(-1).topT;
+        if (gap > Math.max(2,2*periods[periods.length >> 1])) {
+          view.reviewRack = true;
+          view.result = 'unclear';
+        }
+      }
+    }
     return view;
   }
   const viewOf = (rep) => merged.find((v) => v.parts.some((p) => p.rep === rep));
@@ -418,6 +446,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       const v = merged.find((x) => x.n === n);
       if (!v) return null;
       for (const p of v.parts) p.rep.result = result;
+      if (v.reviewRack) { v.reviewed = true; v.reviewRack = false; }
       v.result = result;
       return v;
     },
