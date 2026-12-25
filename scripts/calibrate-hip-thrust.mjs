@@ -7,8 +7,17 @@
 // zero based. Radius is the visible plate radius in pixels. Reference is an
 // ordered array of Vitruve mean speeds. Exclude only manually verified non-reps
 // by one-based motion index. Review all timestamps against the original clip.
+// --cord uses the visible Vitruve bead. Each set also needs cord with video
+// (path relative to manifest), anchor [outlet x,y], offset [bead x,y relative
+// to hub at mid-lift], maskY (top of the LED), all in 1080 x 1920 coordinates.
+// Set FFMPEG_PATH if ffmpeg is not on PATH. --cross-check leaves each entire
+// recording out of its scale fit. This is development data, not a new session.
+// --predict-cord applies the frozen HTH-1224 fit without reference readings.
+// Use only on the same machine, plate and visible cord with a comparable view.
+// No split or reference fields are required for a new prediction manifest.
 import fs from 'node:fs';
 import path from 'node:path';
+import { readCord } from './hip-thrust-cord.mjs';
 
 const mean = a => a.reduce((s,x) => s+x,0)/a.length;
 function median(a) {
@@ -69,12 +78,12 @@ function track(buf, {low,high}) {
     if (!(best>=0.55) || !inside(xx,yy-1) || !inside(xx,yy+1)) throw Error('Lost peg at frame '+t);
     const l=score(xx,yy-1), r=score(xx,yy+1);
     const dy=Math.max(-0.5,Math.min(0.5,0.5*(r-l)/(2*best-r-l)||0));
-    trace.push({t:(t+0.5)/30,y:yy+dy});
+    trace.push({t:(t+0.5)/30,x:xx,y:yy+dy});
   }
   return trace;
 }
 
-function measure(trace,radius) {
+function measure(trace,radius,cord) {
   // Detect reversals from plate motion alone, without the expected rep count.
   const cycles = [];
   let bottom=0, top=null;
@@ -89,6 +98,7 @@ function measure(trace,radius) {
     }
   }
   if (top!==null) cycles.push([bottom,top]);
+  if (cord) return cycles.map(([bottom,top])=>cord(bottom,top));
   const z=trace.map((p,i) => {
     let sum=0, weight=0;
     for (let j=Math.max(0,i-6); j<=Math.min(i+6,trace.length-1); j++) {
@@ -119,34 +129,62 @@ function measure(trace,radius) {
 }
 
 const manifest=path.resolve(process.argv[2]);
+const predict=process.argv.includes('--predict-cord'), cross=process.argv.includes('--cross-check');
+const cordMode=predict || process.argv.includes('--cord');
+if (predict && cross) throw Error('Choose prediction or cross-check, not both');
+// Median reference/rate across all 100 HTH-1224 lifts. Only for future clips.
+// Evaluation below always refits without the evaluated set.
+const HTH_CORD_SCALE=0.18923313222032445;
 const sets=JSON.parse(fs.readFileSync(manifest,'utf8'));
 const files=new Set();
-if (!sets.some(s=>s.fit===true) || !sets.some(s=>s.fit===false)) throw Error('Provide both splits');
+const videos=new Set();
+if (!sets.length || (!predict && (!sets.some(s=>s.fit===true) || !sets.some(s=>s.fit===false)))) throw Error('Check clips and splits');
 for (const s of sets) {
   const file=fs.realpathSync(path.resolve(path.dirname(manifest),s.frames));
-  if (files.has(file) || typeof s.fit!=='boolean' || !/^[A-Za-z0-9_-]+$/.test(s.id) ||
-      !(Number.isFinite(s.radius) && s.radius>0) || !s.reference.length ||
-      !s.reference.every(x=>Number.isFinite(x) && x>0)) throw Error('Check clip metadata and references');
+  if (files.has(file) || !/^[A-Za-z0-9_-]+$/.test(s.id) ||
+      !(Number.isFinite(s.radius) && s.radius>0)) throw Error('Check clip metadata');
+  if (!predict && (typeof s.fit!=='boolean' || !s.reference?.length ||
+      !s.reference.every(x=>Number.isFinite(x) && x>0))) throw Error('Check splits and references');
   files.add(file);
-  const cycles=measure(track(fs.readFileSync(file),s),s.radius);
+  if (cordMode) {
+    const video=fs.realpathSync(path.resolve(path.dirname(manifest),s.cord.video));
+    if (videos.has(video)) throw Error('Duplicate cord recording');
+    videos.add(video);
+  }
+  const trace=track(fs.readFileSync(file),s);
+  const cord=cordMode ? await readCord(path.dirname(manifest),{...s.cord,radius:s.radius},trace) : null;
+  const cycles=measure(trace,s.radius,cord);
   const exclude=new Set(s.exclude || []);
   s.rows=cycles.filter((r,i)=>!exclude.has(i+1));
-  if (cycles.length-s.rows.length!==exclude.size || s.rows.length!==s.reference.length)
+  if (!s.rows.length || cycles.length-s.rows.length!==exclude.size || (!predict && s.rows.length!==s.reference.length))
     throw Error(s.id+' has '+cycles.length+' motions. Verify pairing before calibration.');
-  s.rows.forEach((r,i)=>{ r.v=s.reference[i]; });
+  if (!predict) s.rows.forEach((r,i)=>{ r.v=s.reference[i]; });
 }
-const scale=median(sets.filter(s=>s.fit).flatMap(s=>s.rows.map(r=>r.v/r.rate)));
-console.error('Effective scale for this timing window',scale);
-console.log('Set,Split,Rep,Start 5% s,End 95% s,Vitruve m/s,Experimental peg m/s,Error m/s,Within 0.05');
-for (const s of sets) {
-  for (const [i,r] of s.rows.entries()) {
-    r.estimate=scale*r.rate;
-    r.error=r.estimate-r.v;
-    console.log([s.id,s.fit?'fit':'evaluation',i+1,...[r.t0,r.t1,r.v,r.estimate,r.error].map(x=>x.toFixed(6)),
-      Math.abs(r.error)<=0.05].join(','));
+if (predict) {
+  console.log('Set,Motion,Onset s,Reversal s,Estimated cord m/s,Interpolated frames');
+  for (const s of sets) for (const [i,r] of s.rows.entries()) {
+    console.log([s.id,i+1,r.t0.toFixed(4),r.t1.toFixed(4),(HTH_CORD_SCALE*r.rate).toFixed(4),r.interpolated].join(','));
   }
-  const errors=s.rows.map(r=>r.error);
-  const loss=key=>100*(1-s.rows.at(-1)[key]/Math.max(...s.rows.map(r=>r[key])));
-  console.error(s.id,{mae:mean(errors.map(Math.abs)),bias:mean(errors),
-    within:errors.filter(e=>Math.abs(e)<=0.05).length/errors.length,lossErrorPP:Math.abs(loss('estimate')-loss('v'))});
+} else {
+  report(sets);
+}
+function report(sets) {
+  const scaleFor=group=>median(group.flatMap(s=>s.rows.map(r=>r.v/r.rate)));
+  const fitted=scaleFor(sets.filter(s=>s.fit));
+  console.error('Effective scale for this timing window',cross?scaleFor(sets):fitted);
+  console.log(cordMode ? 'Set,Split,Rep,Onset s,Reversal s,Vitruve m/s,Cord estimate m/s,Error m/s,Within 0.05,Interpolated frames' :
+    'Set,Split,Rep,Start 5% s,End 95% s,Vitruve m/s,Experimental peg m/s,Error m/s,Within 0.05');
+  for (const s of sets) {
+    const scale=cross ? scaleFor(sets.filter(other=>other!==s)) : fitted;
+    for (const [i,r] of s.rows.entries()) {
+      r.estimate=scale*r.rate;
+      r.error=r.estimate-r.v;
+      console.log([s.id,cross?'held out':s.fit?'fit':'evaluation',i+1,...[r.t0,r.t1,r.v,r.estimate,r.error].map(x=>x.toFixed(6)),
+        Math.abs(r.error)<=0.05,...(cordMode?[r.interpolated]:[])].join(','));
+    }
+    const errors=s.rows.map(r=>r.error);
+    const loss=key=>100*(1-s.rows.at(-1)[key]/Math.max(...s.rows.map(r=>r[key])));
+    console.error(s.id,{mae:mean(errors.map(Math.abs)),bias:mean(errors),
+      within:errors.filter(e=>Math.abs(e)<=0.05).length/errors.length,lossErrorPP:Math.abs(loss('estimate')-loss('v'))});
+  }
 }
