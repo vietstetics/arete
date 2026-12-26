@@ -252,8 +252,7 @@ html:not(.lab-ready) :is(#pre-h,#intro,.ttl,#status){visibility:hidden}
 body.clean .vp-ring{position:absolute;inset:0;width:104px;height:104px;transform:rotate(-90deg)}
 .vp-ring circle{fill:none;stroke-width:7;stroke-linecap:round}
 .vp-ring .trk{stroke:rgba(255,255,255,.14)}
-.vp-ring .arc{stroke:#30D158;stroke-dasharray:289.03;stroke-dashoffset:289.03;transition:stroke-dashoffset .65s cubic-bezier(.34,1.56,.64,1),stroke .4s ease}
-.vp-ring .arc.work{stroke:#FF9F0A}.vp-ring .arc.grind{stroke:#FF453A}
+.vp-ring .arc{stroke:#30D158;stroke-dasharray:289.03;stroke-dashoffset:289.03;transition:stroke-dashoffset .4s ease-out,stroke .4s ease}
 body.clean .vp .vp-n{flex-direction:column;align-items:center;gap:0;margin:0}
 body.clean .vp .vp-n b{font-size:28px}
 body.clean .vp .vp-n span{font-size:11px}
@@ -1280,9 +1279,13 @@ function renderPanel(verdict) {
   // or imply a performance change across an interrupted or coarse set.
   const compare = timed.length === list.length && !($('controlled-tempo').checked) &&
     !stationPath && !tbarPath && vbt == null && !timed.some(x => x.coarse) && !(fstats.summary().fps < QC.goodFps);
-  ringPanel(compare ? last : null, best, timed.length, metres);
+  // Keep the dial on the displayed measurement. Never compare stack and hand speeds.
+  const ringValues = vbt != null
+    ? timed.map(x => stackEstimate(x.r)).filter(Number.isFinite)
+    : timed.filter(x => stackEstimate(x.r) == null).map(x => x.mv);
+  ringPanel(last, vbt ?? last?.mv, ringValues, vbt != null);
   if (latest && !last) $('vp-sub').textContent = latest.why;
-  if (last && !compare) $('vp-sub').textContent = `Rep ${last.r.n} · ${vbt != null ? 'Stack estimate' : what}`;
+  if (last?.coarse) $('vp-sub').textContent = `Rep ${last.r.n} · Coarse timing`;
   $('vp-k').textContent = latest ? `${vbt != null ? 'Stack estimate' : what} · rep ${latest.r.n}` : what;
   if (!last) {
     delete $('vp-v').dataset.v;
@@ -1293,7 +1296,7 @@ function renderPanel(verdict) {
   else {
     const loss = (best - last.mv) / best;
     rollNumber($('vp-v'), vbt ?? (metres ? last.mv : (last.mv / best) * 100), metres || vbt != null ? (v) => v.toFixed(2) : (v) => `${Math.round(v)}%`);
-    $('vp-u').textContent = metres || vbt != null ? 'm/s · estimate' : 'of best';
+    $('vp-u').textContent = metres || vbt != null ? 'm/s' : 'of best';
     const target = metres && compare && feedback.low ? (last.mv < feedback.low ? ' · Below target' : last.mv > feedback.high ? ' · Above target' : ' · In range') : '';
     $('vp-loss').textContent = (!compare ? 'Descriptive only' : (100 * loss).toFixed(1) + '% loss') + target;
     $('vp-loss').className = 'vp-loss ' + (!compare || timed.length < 2 ? '' : lossBand(loss));
@@ -1318,16 +1321,24 @@ function renderPanel(verdict) {
 const VERDICT = { add: 'Add weight', keep: 'Keep weight, +1 rep', hold: 'Stay at this weight', none: 'Not enough reps' };
 const repsDown = (rir) => Math.max(1, Math.floor(rir));
 const repsLeft = (rir) => (rir >= 5 ? '5+ reps left' : rir < 0.5 ? 'At failure' : `~${repsDown(rir)} rep${repsDown(rir) === 1 ? '' : 's'} left`);
-// The ring round the speed: this rep against the fastest so far, coloured by how much slower it is
-// (the summary's bands: under 20% green, under 40% amber, then red). A rep without a speed empties it.
+// Smooth colour ramp through the summary's 20% and 40% loss thresholds.
 const RING_C = 2 * Math.PI * 46;
-function ringPanel(last, best, n, metres) {
+function ringPanel(last, speed, values, stack) {
   const arc = $('vp-arc'), sub = $('vp-sub');
-  if (!last || !(best > 0)) { arc.style.strokeDashoffset = RING_C; arc.setAttribute('class', 'arc'); sub.textContent = ''; return; }
-  const fast = Math.max(best, last.mv), loss = Math.max(0, (fast - last.mv) / fast);
-  arc.style.strokeDashoffset = RING_C * (1 - Math.min(1, last.mv / fast));
-  arc.setAttribute('class', 'arc ' + (n < 2 ? 'fresh' : lossBand(loss)));
-  sub.textContent = `Rep ${last.r.n} · ${n < 2 ? 'baseline' : loss <= 0.005 ? 'fastest' : `−${Math.round(loss * 100)}%`}`;
+  if (!last || !(speed > 0)) {
+    arc.style.strokeDashoffset = RING_C;
+    arc.style.stroke = '';
+    sub.textContent = '';
+    return;
+  }
+  const loss = 1 - speed / Math.max(speed, ...values);
+  const green = [48,209,88], orange = [255,159,10], red = [255,69,58];
+  const [from,to] = loss < 0.2 ? [green,orange] : [orange,red];
+  const blend = Math.min(1, loss < 0.2 ? loss / 0.2 : (loss - 0.2) / 0.2);
+  arc.style.stroke = 'rgb(' + from.map((c,i) => Math.round(c + (to[i]-c)*blend)).join(',') + ')';
+  arc.style.strokeDashoffset = RING_C * loss;
+  const percent = Math.round(loss * 100);
+  sub.textContent = `Rep ${last.r.n}${stack ? ' · Stack' : ''}${percent ? ' · −' + percent + '%' : ''}`;
 }
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Rolls a number on screen from what it shows now to `to` (ease-out, 0.4 s). */
