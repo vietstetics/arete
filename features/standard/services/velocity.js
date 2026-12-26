@@ -186,7 +186,16 @@ export function repConcentric(trace, rep, reps = [], opts) {
   const t1 = Math.min(rep.topT + REP_TAIL_MAX_SECS, next ? next.startT : Infinity);
   if (!(t1 > rep.topT + REP_TAIL_SECS)) return null;
   const wide = concentricVelocity(trace, t0, t1, opts);
-  return wide && wide.start < rep.topT && wide.end > rep.startT && wide.end <= rep.topT + REP_LAG_SECS ? wide : null;
+  const matches = v => v && v.start < rep.topT && v.end > rep.startT && v.end <= rep.topT + REP_LAG_SECS;
+  if (matches(wide)) return wide;
+  // The ROM counter can lock onto the bottom after the tracked point has
+  // begun moving. Recover the observed takeoff from the first rep's lead-in.
+  // Never substitute the ROM distance or a speed from a subsequent rep.
+  if (!rep.isStandard || rep.result !== 'counted' || (reps.length && reps[0] !== rep)) return null;
+  const early = concentricVelocity(trace, rep.startT - 0.45, t1, opts);
+  if (!matches(early) || early.start >= rep.startT || early.start < rep.startT - 0.3 ||
+      early.end < rep.topT - REP_LAG_SECS) return null;
+  return early;
 }
 
 /** Least-squares slope of ys against 0, 1, 2… */

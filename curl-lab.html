@@ -1190,6 +1190,17 @@ function pushBar(t, y) {
   if (barTrace.length > 20000) barTrace.splice(0, 2000);
   if (SPEED) drawLive(t);
   if (pendingVel && t >= pendingVel.until) settleVel(t);
+  else if (pendingVel?.body && pendingVel.rep.isStandard && t >= pendingVel.nextRead) {
+    // Rep one can set ROM before the speed trace has settled. Publish the
+    // first complete measurement without waiting for rep two or the timeout.
+    const pending = pendingVel;
+    pendingVel = null;
+    if (counter?.reps.includes(pending.rep)) {
+      measureRep(pending.rep, t, true);
+      if (pending.rep.vel) renderPanel();
+      else pendingVel = { ...pending, nextRead: t + 0.05 };
+    }
+  }
 }
 // Curl-type reps are measured when judged, and again once the top is final (a rep can be given
 // at the Finish line, before it has finished rising: the 'settled' event).
@@ -1201,7 +1212,7 @@ function measureRep(rep, t, retry = false) {
   // Revisit only missing measurements, within repConcentric's bounded window.
   function waitForTop() {
     const until = rep.topT + REP_TAIL_MAX_SECS;
-    if (!retry && !rep.vel && t < until) pendingVel = { rep, until, body: true };
+    if (!retry && !rep.vel && t < until) pendingVel = { rep, until, body: true, nextRead: t + 0.05 };
   }
   // Lifts: on the rep's own side (an arm's speed from that arm's path, never the other arm's).
   if (EX.lift && liftSess) {
@@ -1259,6 +1270,11 @@ function renderPanel(verdict) {
   const latest = list.at(-1);
   const last = Number.isFinite(latest?.mv) ? latest : null;
   const vbt = stackEstimate(last?.r);
+  if (list.length === 1 && latest.r.isStandard && latest.r.result === 'counted') {
+    const value = vbt ?? last?.mv;
+    const reading = !last ? latest.why : metres || vbt != null ? `${value.toFixed(2)} m/s` : '100% of best';
+    setStatus(`Rep 1 · ROM set · ${reading}`, last || pendingVel?.rep === latest.r ? 'good' : 'warn');
+  }
   const what = barSource === 'plate' ? 'Bar speed' : EX.lift ? ({ wrist: 'Hand speed', ankle: 'Foot speed', hips: 'Hip speed' }[LIFTS[EX.lift].end] || 'Speed') : EX.press || EX.row ? 'Hand speed' : 'Tracked point speed';
   // The chart uses the tracked point. Never label its loss as stack loss,
   // or imply a performance change across an interrupted or coarse set.

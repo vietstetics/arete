@@ -22,9 +22,11 @@ function display() {
   const reps=landmineReps(samples,radius);
   el('count').textContent=reps.length;
   el('speed').textContent=reps.length?reps.at(-1).mean.toFixed(2):'—';
-  el('list').replaceChildren(...reps.map(r=>{
+  el('list').replaceChildren(...reps.map((r,i)=>{
     const li=document.createElement('li');
-    li.textContent=r.mean.toFixed(2)+' m/s · '+(r.end-r.start).toFixed(2)+' s';
+    const rom=i===0 ? 'ROM set at '+Math.round(r.rise*100)+' cm'
+      : Math.round(100*r.rise/reps[0].rise)+'% ROM';
+    li.textContent=r.mean.toFixed(2)+' m/s · '+(r.end-r.start).toFixed(2)+' s · '+rom;
     return li;
   }));
 }

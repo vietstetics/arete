@@ -220,6 +220,17 @@ function pieces(list, { fps = 30, y = 0 } = {}) {
   return out;
 }
 
+test('rep one can set ROM late and still time its own observed takeoff', () => {
+  const samples = pieces([[1], [0.6, 0.5], [0.5], [0.4, 0], [0.8, 0.8]]);
+  const rep = { isStandard:true, result:'counted', startT:1.22, topT:1.6 };
+  const live = samples.filter(p=>p.t<=1.9);
+  assert.equal(repConcentric(live,{...rep,isStandard:false}),null);
+  const speed = repConcentric(live,rep,[rep]);
+  assert.ok(speed && speed.start<1.1 && speed.end<1.7 && speed.mv>0);
+  assert.deepEqual(repConcentric(samples,rep,[rep]),speed);
+  assert.equal(repConcentric(live.filter(p=>p.t>=1.2),rep,[rep]),null);
+});
+
 test('repConcentric: a rep the tight window measures keeps exactly that reading', () => {
   const { samples } = lift({ range: 0.5, secs: 0.6 });
   const rep = { startT: 0.5, topT: 1.1 };

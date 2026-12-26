@@ -37,6 +37,16 @@ try {
     await page.goto(`${base}/curl-lab.html?demo=1&debug=1&ex=${mode}`);
     assert.ok(page.url().includes('curl-lab.html'), page.url());
     await page.$eval('#kg-in', (el) => { el.value='80'; el.dispatchEvent(new Event('input')); });
+    if (mode === 'fly' || mode === 'curl') {
+      await page.evaluate(() => {
+        const byId = id => document.getElementById(id);
+        new MutationObserver(() => {
+          if (!byId('live').hidden && +byId('n-count').textContent === 1 &&
+              byId('status').textContent.includes('Rep 1 · ROM set') &&
+              parseFloat(byId('vp-v').textContent) > 0) window.firstRepShown = true;
+        }).observe(byId('stage'), { childList:true, subtree:true });
+      });
+    }
     await page.click('#start-btn');
     await page.waitForFunction(() => !document.getElementById('done').hidden, { timeout: 25000 })
       .catch(async (e) => { throw new Error(`${mode}: set never finished (${e.message}); page errors: ${errors.join('; ') || 'none'}; status: ${await page.$eval('#status', (el) => el.textContent).catch(() => '?')}`); });
@@ -45,6 +55,9 @@ try {
       summary: document.getElementById('verdict').textContent }));
     assert.equal(errors.length, 0, `${mode}: ${errors.join('; ')}`);
     assert.equal(result.counted, 5, `${mode}: ${JSON.stringify(result)}`);
+    if (mode === 'fly' || mode === 'curl') {
+      assert.equal(await page.evaluate(() => window.firstRepShown), true, `${mode}: missing live ROM and speed on rep 1`);
+    }
     {
       // Stage 6: frame timing and measurement quality saved with the set; each rep's speed judged with its reasons.
       const rec = await page.evaluate(() => window.__setRecord());
