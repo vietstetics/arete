@@ -61,7 +61,10 @@ function run(data) {
 const f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : '–');
 const out = [];
 for (const v of VIDEOS) {
-  const ga = gymaware(await readFile(join(zdir, 'extracted/LP_data/GymAware_rawdata', `${v}.csv`), 'utf8'));
+  // The stances in 002 and 003 conflict with the CSV descriptions.
+  const ga = ['001','050'].includes(v)
+    ? gymaware(await readFile(join(zdir, 'extracted/LP_data/GymAware_rawdata', `${v}.csv`), 'utf8'))
+    : { ex:'unpaired', load:'—', reps:[] };
   for (const r of RATES) {
     let data; try { data = JSON.parse(await readFile(join(zdir, 'poses', `${v}.${r}.json`), 'utf8')); } catch { continue; }
     const seen = data.frames.filter((f) => f.poses.length).length;

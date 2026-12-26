@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Landmine press · ARETE</title>
+<script src="js/auth.js"></script>
+<script src="js/authguard.js"></script>
+<style>
+*{box-sizing:border-box}body{background:#f5f8f7;color:#13251e;margin:0;font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{max-width:740px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 18px 40px}a{color:#087649;text-decoration:none;font-weight:600}
+h1{font-size:30px;letter-spacing:-1px;margin:20px 0 4px}p,small{color:#50645b}p{margin:6px 0 16px}small{font-size:13px}
+section{background:white;border-radius:22px;padding:16px;margin:14px 0}button,.upload,input{border-radius:13px;font:inherit;min-height:46px;padding:11px;border:0}
+button,.upload{font-weight:600;background:#087949;color:white;cursor:pointer;flex:1;text-align:center}
+.upload,#clear{background:#e6f6ed;color:#08623e}button:disabled{opacity:.45;cursor:default}input{width:100%;margin:6px 0 12px;background:#f3f6f5}
+.row{display:flex;gap:10px}#stage{position:relative}video{display:block;width:100%;border-radius:16px}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+#status{font-size:15px;margin:12px 0}strong{display:block;font-size:34px;font-variant-numeric:tabular-nums;line-height:1.25}
+#numbers>div{flex:1}#numbers>div+div{border-left:1px solid #e0e9e4;padding-left:20px}
+#list{padding-left:26px;font-variant-numeric:tabular-nums}li{padding:8px;border-top:1px solid #edf2ef}li::marker{color:#698178}
+[hidden]{display:none!important}
+</style>
+<main>
+  <a href="velocity.html">‹ Velocity</a>
+  <h1>Landmine press</h1>
+  <p>Film side-on with a fixed, level phone. Keep the hinge and the whole bar visible against a clear background. Start with the bar still at shoulder height.</p>
+  <section>
+    <label>Hinge to measurement point (cm)<input id="length" type="number" min="50" max="300" step="any" value="205"></label>
+    <small>For a 220 cm bar, 205 cm measures 15 cm from the free end. Check your actual distance.</small>
+    <div class="row" style="margin-top:14px"><button id="camera">Live camera</button><label class="upload">Upload video<input type="file" id="file" accept="video/*" hidden></label></div>
+  </section>
+  <section id="panel" hidden>
+    <div id="stage"><video muted playsinline preload="auto"></video><canvas></canvas></div>
+    <div id="status" role="status"></div>
+    <div class="row"><button id="clear">Mark again</button><button id="run" disabled>Start</button></div>
+  </section>
+  <section>
+    <div id="numbers" class="row"><div><small>Full reps</small><strong id="count">0</strong></div><div><small>Vertical m/s</small><strong id="speed">—</strong></div></div>
+    <ol id="list"></ol>
+    <small>Experimental · Mean upward speed at the selected point. Use fast presses and return to the starting position. Unclear or incomplete lifts may be skipped. Results stay on this screen.</small>
+  </section>
+</main>
+<script type="module" src="js/landmine.js"></script>
+</html>

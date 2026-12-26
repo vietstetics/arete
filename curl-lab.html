@@ -322,6 +322,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
     <div id="pre">
       <div class="h" id="pre-h">&nbsp;</div>
       <div class="vbt-res" id="vbt-restore" hidden role="status"></div>
+      <a id="landmine-link" href="landmine.html" hidden style="color:var(--lime);font-weight:600">Landmine press · Track the bar →</a>
       <p class="hint" id="intro">Your <b>first rep sets the standard</b>: where it starts (full stretch) and where it finishes. Every rep after must reach both to count. Slowing down is fine.</p>
       <p class="hint" id="last-std" hidden></p>
       <div class="fields" id="fields">
@@ -475,7 +476,7 @@ import { poseAngle, drawPoseOverlay } from './features/standard/services/poseOve
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { createLiftDetector, countBarReps } from './features/velocity/services/sbd.js';
 import { watchFrames, fileGrid } from './features/velocity/services/live/frameClock.js';
-import { FLY_PROFILE, flyVbtSpeed } from './features/velocity/services/pecDeck.js';
+import { FLY_PROFILE, flyVbtSpeed, createFlyPath } from './features/velocity/services/pecDeck.js';
 import { PUSHDOWN_PROFILE, pushdownStackSpeed } from './features/velocity/services/pushdown.js';
 import { TBAR_PROFILE, createTbarPath } from './features/velocity/services/tbar.js';
 import { STACK_PROFILES, createStackPath } from './features/velocity/services/machineStack.js';
@@ -1497,6 +1498,7 @@ function resetSet() {
   tbarPath = !$('tbar-option').hidden && $('tbar-stack').checked && setLoadKg === 30 && heightCm === 167 ? createTbarPath() : null;
   stationPath = !$('station-option').hidden && $('station-stack').checked && setLoadKg === 30 && heightCm === 167 ? createStackPath(EX.lift) : null;
   rowArm = $('row-arm-option').hidden ? null : $('row-arm').value || null;
+  flyPath = flyEnabled() ? createFlyPath() : null;
   hipMachine = !$('hip-machine-option').hidden && $('hip-machine').checked;
   if (EX.lift) {
     liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT, rowArm, linkedBar: linkedBar || !!tbarPath || !!stationPath || hipMachine });
@@ -1938,6 +1940,7 @@ let rowArm = null;
 let hipMachine = false;
 let tbarPath = null;
 let stationPath = null;
+let flyPath = null;
 let liftSess = EX.lift ? createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT }) : null, liftTr = liftSess ? liftSess.tracker : null, lastHands = null, barSide = null;
 // The registry profile this set was opened with (camera plan), and its point's own path (stage 4).
 const POINT_PROFILE = PLAN_PROFILE ? profileFor(PLAN_PROFILE, { variant: PLAN_VARIANT, useDefault: true }) : null;
@@ -2157,6 +2160,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   if (pointPath) pointPath.push(t, out.lm, out.world);
   tbarPath?.push(t, out.lm, vw, vh);
   stationPath?.push(t, out.lm, vw, vh);
+  flyPath?.push(t, out.lm, vw, vh);
   if (tbarPath?.cropped && !viewNote) {
     viewNote = 'Move the phone back until shoulders, hips and hands stay in frame. Cropping can hide reps.';
     viewWarnDue = true;
@@ -2991,7 +2995,8 @@ function speedReading(r) {
   const start = v.tStart ?? v.start, end = v.tEnd ?? v.end;
   const fps = fstats.fpsIn(start, end);
   const relative = !Number.isFinite(k) && !flyEnabled();
-  const mps = relative ? null : Number.isFinite(k) ? Math.round(own*k*1000)/1000 : flyVbtSpeed(own, { loadKg: setLoadKg, result: r.result, view: v.view });
+  const mps = relative ? null : Number.isFinite(k) ? Math.round(own*k*1000)/1000 : flyVbtSpeed(own, {
+    loadKg: setLoadKg, result: r.result, view: v.view, estimate: v.estimate, projectedRate: flyPath?.rate(r) });
   const q = repQuality({result:r.result, mps, hasSpeed:relative || Number.isFinite(mps), fps, cameraView:v.view, gap:end > start ? fstats.maxGapIn(start,end) : null},
     {speed:!SPEED_OFF, scaled:true, timing:fstats.summary(), plateBroke, phoneMoved:plateMoved});
   const coarseBody = barSource !== 'plate' && !demo && coarseTimingOnly(q, fps, fstats.summary().fps);
@@ -3007,7 +3012,8 @@ function stackEstimate(r) {
   if (linkedBar && r) return pushdownStackSpeed(speedOf(r), { loadKg: setLoadKg, heightCm, fps: fstats.summary().fps,
     mode: liftTr?.mode, result: r.result, view: r.vel?.view, estimate: r.vel?.estimate });
   if (!r || !flyEnabled() || !Number.isFinite(speedOf(r))) return null;
-  return flyVbtSpeed(ownSpeed(r.vel), { loadKg: setLoadKg, result: r.result, view: r.vel.view, estimate: r.vel.estimate });
+  return flyVbtSpeed(ownSpeed(r.vel), { loadKg: setLoadKg, result: r.result, view: r.vel.view,
+    estimate: r.vel.estimate, projectedRate: flyPath?.rate(r) });
 }
 function speedText(r) {
   const k = mpu();
@@ -3350,6 +3356,7 @@ if (EXK === 'triceps' && !demo && !CALIB && !SPEED_OFF &&
   $('pushdown-option').hidden = false;
 }
 if (EXK === 'tbar') $('kg-label').textContent = 'Plates loaded (kg)';
+if (EX.lift === 'shoulderPress' && !demo && !CALIB && !LAB) $('landmine-link').hidden = false;
 if (EX.lift === 'hipThrust' && !demo && !CALIB_CLIP && !LAB && !/smith|barbell/i.test(requestedName)) {
   $('hip-machine-option').hidden = false;
 }
