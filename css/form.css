@@ -1,0 +1,25 @@
+form-demo{display:block;margin:10px 0 14px;background:#161d1a;color:white;border-radius:18px;overflow:hidden}
+.fg-stage{position:relative;height:clamp(190px,28vh,285px)}
+.fg-stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.fg-stage [role=status]{position:absolute;top:42%;inset-inline:12px;text-align:center;color:#dce6df;font-size:13px}
+.fg-dialog{color:white;background:#101512;border:1px solid #354339;border-radius:24px;width:min(94vw,490px);max-height:92dvh;overflow:auto;margin:auto;padding:16px;box-sizing:border-box}
+.fg-dialog::backdrop{background:#020904a8;backdrop-filter:blur(5px)}
+.fg-dialog header{position:static;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:17px;background:none;padding:0}
+.fg-dialog .fg-stage{height:min(47dvh,440px)}
+.fg-controls{display:flex;align-items:center;justify-content:center;gap:6px;padding:6px}
+form-demo button,.fg-dialog button,.fg-preview{border:none;background:#ffffff12;color:#effff5;border-radius:40px;font:600 12px inherit;font-size:12px;padding:9px 13px;min-height:36px;cursor:pointer}
+.fg-controls button:hover,.fg-dialog header button:hover{background:#ffffff24}
+.fg-preview,.fg-controls button:first-child{color:#67ef9b;background:#38d87616}
+.fg-preview{padding:6px 10px;min-height:30px;white-space:nowrap}
+.fg-info,.fg-dialog p{font-size:12px;color:#b9cbbf;text-align:center;line-height:1.45;margin:6px 0 12px}
+.fg-dialog .fg-confirm{background:#54e891;color:#092513;font-weight:700;font-size:15px;width:100%;padding:14px}
+.fg-dialog [hidden],form-demo [hidden]{display:none!important}
+.exli-row .fg-preview{margin-left:auto}
+.exli-row .fg-quick{padding:10px;display:flex;color:var(--vi)}
+.fg-video{position:relative}
+.fg-video video,.fg-video canvas{width:100%;height:40dvh;object-fit:contain;display:block}
+.fg-video canvas{position:absolute;inset:0;pointer-events:none}
+.fg-dialog select{background:#23332a;color:white;padding:10px;width:100%;border-radius:12px}
+.fg-dialog output{display:block;text-align:center;font-size:16px;color:#67ef9b;padding:10px}
+.ex-hd .fg-preview,.exli-row .fg-preview,.cat-ex-row .fg-preview,.ex-name-td .fg-preview{background:#d6fae4;color:#096a37}
+.ex-name-td .fg-preview{white-space:normal;text-align:left}

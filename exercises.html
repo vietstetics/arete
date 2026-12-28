@@ -203,6 +203,7 @@ input,select,textarea{font-family:inherit}
 <link rel="stylesheet" href="css/motion.css">
 <script src="js/motion.js"></script>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="stylesheet" href="css/form.css">
 </head>
 <body>
 <div class="app">
@@ -375,6 +376,8 @@ input,select,textarea{font-family:inherit}
 </div>
 
 <script src="js/fitness.js"></script>
+<script src="features/form/catalog.js"></script>
+<script src="features/form/guide.js"></script>
 <script>
 const F = window.Fitness;
 
@@ -400,6 +403,7 @@ const EQ_MAP = {
 };
 function getEquipment(name) {
   for (const [eq, names] of Object.entries(EQ_MAP)) if (names.includes(name)) return eq;
+  for (const eq of ['Cable','Machine','Barbell','Dumbbell','Bodyweight']) if(name.includes(eq))return eq;
   return 'Other';
 }
 
@@ -456,6 +460,14 @@ function getAllExercises() {
     };
   });
 
+  for(const e of window.formCatalog||[]){
+    if(F.EXERCISE_MUSCLES[e.name])continue;
+    const [main,...other]=e.muscles.map(m=>m.name);
+    const category=/Biceps|Triceps|Forearms/.test(main)?'Arms':/Delts/.test(main)?'Shoulders':
+      /Lats|Traps|Back/.test(main)?'Back':/Core|Obliques/.test(main)?'Core':
+      main==='Chest'?'Chest':main==='Neck'?'Other':'Legs';
+    builtIns.push({name:e.name,id:e.id,primary:[main],secondary:other,category,equipment:getEquipment(e.name),isCustom:false});
+  }
   const custom = getCustom().map(e => ({ ...e, isCustom: true }));
 
   // Custom exercises come first
@@ -509,7 +521,7 @@ function applyFilter() {
     const sTags = e.secondary.slice(0,3).map(m => `<span class="mtag">${esc(m)}</span>`).join('');
     const sMore = e.secondary.length > 3 ? `<span class="mtag">+${e.secondary.length - 3}</span>` : '';
     return `<tr class="${e.isCustom ? 'custom-row' : ''}">
-      <td class="ex-name-td">${esc(e.name)}</td>
+      <td class="ex-name-td">${window.FormGuide?.find(e.name)?`<button class="fg-preview" data-name="${esc(e.name)}" onclick="FormGuide.preview(this.dataset.name)">${esc(e.name)} · 3D</button>`:esc(e.name)}</td>
       <td><span class="cat-badge" style="background:${cc.bg};color:${cc.color}">${esc(e.category || '—')}</span></td>
       <td style="font-size:12px;color:var(--t2)">${esc(e.equipment || '—')}</td>
       <td><div class="muscle-tags">${pTags || '<span style="color:var(--t3);font-size:11px">—</span>'}</div></td>
