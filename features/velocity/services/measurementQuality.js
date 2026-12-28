@@ -25,7 +25,8 @@ const ORDER = { unsupported: 0, rejected: 1, elevated: 2 };
 // permits a display-only body estimate. Never waive angle or tracking checks.
 export function coarseTimingOnly(quality, repFps, setFps) {
   const coarse = fps => Number.isFinite(fps) && fps >= QC.minFps && fps < QC.goodFps;
-  return quality.class === 'elevated' && quality.reasons.length === 1 && (coarse(repFps) || coarse(setFps));
+  return quality.class === 'elevated' && quality.reasons.length === 1 &&
+    quality.reasons[0].coarseTiming === true && (coarse(repFps) || coarse(setFps));
 }
 
 /**
@@ -49,7 +50,8 @@ export function setReasons(ctx = {}) {
   if (ctx.phoneMoved) add('rejected', 'the phone moved during the measurement');
   const fps = ctx.timing?.fps;
   if (Number.isFinite(fps) && fps > 0 && fps < QC.minFps) add('rejected', `${Math.round(fps)} frames a second: too few to time a rep (${QC.minFps}+ needed)`);
-  if (Number.isFinite(fps) && fps >= QC.minFps && fps < QC.goodFps) add('elevated', `${Math.round(fps)} frames a second: coarse timing (${QC.goodFps}+ is better)`);
+  if (Number.isFinite(fps) && fps >= QC.minFps && fps < QC.goodFps)
+    found.push({ level: 'elevated', why: `${Math.round(fps)} frames a second: coarse timing (${QC.goodFps}+ is better)`, coarseTiming: true });
   if (Number.isFinite(ctx.timing?.refusedShare) && ctx.timing.refusedShare > QC.maxRefusedShare) add('elevated', `${Math.round(100 * ctx.timing.refusedShare)}% of frames were repeats or out of order`);
   if (ctx.source === 'plate' && ctx.plate && ctx.plate.ok !== false && !ctx.plateBroke && (ctx.plate.clear === false || ctx.plate.slow)) add('elevated', ctx.plate.slow ? 'the phone analysed too few frames of the plate' : 'the plate’s edge was only partly clear');
   if (ctx.calibration?.status === 'assumed') add('elevated', ctx.calibration.note || 'the physical scale was assumed, not confirmed');
@@ -63,12 +65,16 @@ export function setReasons(ctx = {}) {
  * → { class, reasons: [{ level, why }] }: every problem found, the most serious first.
  */
 export function repQuality(rep = {}, ctx = {}) {
-  const found = setReasons(ctx);
+  // Refused callbacks never reached the tracker. With a measured lift
+  // window, judge the unique frames and gaps in it. A noisy startup or
+  // a later stall must not change a completed rep's display or saved grade.
+  const localTiming = Number.isFinite(rep.fps) && Number.isFinite(rep.gap);
+  const found = setReasons(localTiming ? { ...ctx, timing: null } : ctx);
   const add = (level, why) => found.push({ level, why });
   const has = rep.hasSpeed ?? Number.isFinite(rep.mps);
   if (Number.isFinite(rep.fps) && rep.fps < QC.minFps) add('rejected', 'too few frames during this lift to time it');
-  else if (Number.isFinite(rep.fps) && rep.fps < QC.goodFps && !(ctx.timing?.fps < QC.goodFps))
-    add('elevated', 'coarse timing during this lift');
+  else if (Number.isFinite(rep.fps) && rep.fps < QC.goodFps && (localTiming || !(ctx.timing?.fps < QC.goodFps)))
+    found.push({ level: 'elevated', why: 'coarse timing during this lift', coarseTiming: true });
   if (rep.viewOk === false) add('rejected', 'the camera did not show enough of the movement from a suitable angle');
   if (rep.result === 'unclear') add('rejected', `the rep wasn’t seen clearly${rep.why ? `: ${rep.why}` : ''}`);
   if (!has) {

@@ -7,6 +7,30 @@ import { buildLiveSetRecord } from '../services/record.js';
 import { coarseTimingOnly, repQuality } from '../services/measurementQuality.js';
 import { pairSession, summarise } from '../../validation/dataset.js';
 
+test('8% skipped timestamps at startup do not hide a clean first rep or change it later',()=>{
+  const stats=createFrameStats();
+  for(let i=0;i<46;i++) {
+    stats.frame(i/30);
+    if(i<4)stats.refuse();
+  }
+  assert.equal(stats.summary().refusedShare,.08);
+  const first={result:'counted',mps:.61,fps:stats.fpsIn(.5,1.5),gap:stats.maxGapIn(.5,1.5)};
+  const grade=rep=>repQuality(rep,{timing:stats.summary()});
+  assert.equal(grade(first).class,'reliable');
+  assert.equal(grade({...first,gap:.3}).class,'elevated');
+  assert.equal(grade({...first,fps:8}).class,'rejected');
+  assert.equal(grade({...first,gap:null}).class,'elevated');
+  stats.frame(12);
+  assert.equal(grade(first).class,'reliable');
+  assert.equal(grade({...first,gap:stats.maxGapIn(1.5,12)}).class,'rejected');
+});
+
+test('slow startup cannot excuse a camera angle warning on a fast lift',()=>{
+  const q=repQuality({fps:30,gap:.04,mps:.5,cameraView:.3},{timing:{fps:20,refusedShare:.08}});
+  assert.equal(q.class,'elevated');
+  assert.equal(coarseTimingOnly(q,30,20),false);
+});
+
 test('a good median cannot conceal a lost or edge-on turnaround', () => {
   const check = views => assessView(views.map((view,i) => ({ t:i/10, view })),0,1,Math.SQRT1_2);
   const good = Array(11).fill(1);
