@@ -86,7 +86,7 @@ try {
   await dev.waitForSelector('.dv-btn');
   await dev.click('.dv-btn');
   await dev.waitForSelector('.dv-row[href*="preview=start"]',{visible:true});
-  await Promise.all([dev.waitForNavigation(),dev.click('.dv-row[href*="preview=start"]')]);
+  await Promise.all([dev.waitForNavigation(),dev.evaluate(()=>document.querySelector('.dv-row[href*="preview=start"]').click())]);
   await dev.waitForSelector('#dev-preview',{visible:true});
   assert.equal(await dev.$eval('#age',el=>el.value),'');
   await dev.click('#skip');
@@ -254,6 +254,16 @@ try {
       await click('#scan-results button');
       await Promise.all([page.waitForNavigation(),click('#profile-only')]);
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.jarvis_profile).bodyCalibration.values.upperArm),31.5);
+      await page.goto(base+'/curl-lab.html?ex=curl&debug=1');
+      await page.waitForFunction(()=>document.querySelector('#scale-note')?.textContent.includes('saved measurements'));
+      const scale=await page.evaluate(()=>window.__velocityScale());
+      assert.equal(scale.profile.version,'body-scan-v1');
+      assert.ok(Math.abs(scale.metresPerUnit-(profile.bodyCalibration.values.forearm+.054*167.6)/100)<.00001);
+      await page.goto(base+'/onboarding.html?edit=1');
+      await page.waitForSelector('#scan-results summary');
+      await page.$eval('#cm',el=>el.value='170');
+      await Promise.all([page.waitForNavigation(),click('#profile-only')]);
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.jarvis_profile).bodyCalibration.heightCm),167.6);
       await page.goto(base+'/onboarding.html?edit=1');
       await page.waitForSelector('#scan-results summary');
       await click('#scan-results button:last-child');
@@ -263,7 +273,8 @@ try {
         return !saved.bodyCalibration && saved.mealPlan.meals.length===4;
       }));
       await page.goto(base+'/curl-lab.html?ex=curl');
-      await page.waitForFunction(()=>document.querySelector('#height-in')?.value==='167.6');
+      await page.waitForFunction(()=>document.querySelector('#height-in')?.value==='170');
+      assert.equal(await page.$eval('#scale-note',el=>el.hidden),true);
     }else{
       assert.equal(profile.bodyCalibration,undefined);
       assert.equal(goals.kcal,2000);

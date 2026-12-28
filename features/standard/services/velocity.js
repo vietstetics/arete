@@ -39,14 +39,15 @@ export const NEAR_FAILURE_DROP = { squat: 0.06, bench: 0.05 };
 const REL_FAILURE = 0.5, REL_DROP = 0.08;
 
 /** Anthropometric estimate of metres per native unit; NaN without a finite calibration. */
-export function metresPerUnit(lift, { heightM, scale, standShoulderPx, armPx } = {}) {
+export function metresPerUnit(lift, { heightM, scale, standShoulderPx, armPx, lengthM } = {}) {
   if (!Number.isFinite(heightM) || !(heightM > 0)) return NaN;
-  if (lift === 'curl') return BODY.curlRadius * heightM;
+  const lengthFor = fraction => Number.isFinite(lengthM) && lengthM > 0 ? lengthM : fraction * heightM;
+  if (lift === 'curl') return lengthFor(BODY.curlRadius);
   if (!Number.isFinite(scale) || !(scale > 0)) return NaN;
-  if (lift === 'deadlift') return BODY.leg * heightM; // the hands' height is already in leg lengths
+  if (lift === 'deadlift') return lengthFor(BODY.leg);
   const length = lift === 'squat' ? standShoulderPx : lift === 'bench' ? armPx : NaN;
   const fraction = lift === 'squat' ? BODY.shoulderAboveAnkle : BODY.arm;
-  const mpu = Number.isFinite(length) && length > 0 ? (scale * fraction * heightM) / length : NaN;
+  const mpu = Number.isFinite(length) && length > 0 ? (scale * lengthFor(fraction)) / length : NaN;
   return Number.isFinite(mpu) && mpu > 0 ? mpu : NaN;
 }
 

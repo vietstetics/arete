@@ -197,13 +197,25 @@ window.Auth = (() => {
     }
     return newer;
   }
-  function mergeKey(L, R, lt, rt) {
+  function mergeKey(L, R, lt, rt, key) {
     if (L === R) return L;
     if (L == null) return R;                          // deleted on one side, changed on the other: keep the change
     if (R == null) return L;
     let a, b; try { a = JSON.parse(L); b = JSON.parse(R); } catch { return lt >= rt ? L : R; }
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return lt >= rt ? L : R;
-    return JSON.stringify(mergeJSON(a, b, lt >= rt, 0));
+    const merged = mergeJSON(a, b, lt >= rt, 0);
+    if (key === PROFILE_KEY) {
+      // A nutrition edit must not replace a newer scan or undo an explicit
+      // removal on another device. Treat all six lengths as one measurement.
+      const stamp = p => p.bodyCalibrationUpdatedAt || p.bodyCalibration?.at || 0;
+      const selected = stamp(a) === stamp(b) ? (lt >= rt ? a : b) : stamp(a) > stamp(b) ? a : b;
+      if (stamp(selected)) {
+        if (selected.bodyCalibration) merged.bodyCalibration = selected.bodyCalibration;
+        else delete merged.bodyCalibration;
+        merged.bodyCalibrationUpdatedAt = stamp(selected);
+      }
+    }
+    return JSON.stringify(merged);
   }
   function announce(keys) {
     if (!keys || !keys.length || typeof window === 'undefined' || !window.dispatchEvent || typeof CustomEvent !== 'function') return;
@@ -226,7 +238,7 @@ window.Auth = (() => {
         let v, t;
         if (!lc) { v = R; t = rTimes[k] || 0; }
         else if (!rc) { v = L; t = mt[k] || now; }
-        else { const lt = mt[k] || now, rt = rTimes[k] || 0; v = mergeKey(L, R, lt, rt); t = Math.max(lt, rt); }
+        else { const lt = mt[k] || now, rt = rTimes[k] || 0; v = mergeKey(L, R, lt, rt, k); t = Math.max(lt, rt); }
         if (v !== R) send = true;
         if (v != null) { out[k] = v; if (t) times[k] = t; }
       }
@@ -322,6 +334,13 @@ window.Auth = (() => {
   }
   function schedulePush(ms = 2500) { clearTimeout(pushTimer); pushTimer = setTimeout(() => push(), ms); }
   function markPending() { try { origSet(PENDING_KEY, String(Date.now())); } catch {} }
+  async function syncProfile() {
+    if (!isConfigured()) return false;
+    noteWrite(PROFILE_KEY);
+    markPending();
+    clearTimeout(pushTimer);
+    return push();
+  }
   // Mirror data writes up to the cloud (debounced) once signed in; leaving or backgrounding the app
   // sends them at once, and coming back online retries.
   const origSet = localStorage.setItem.bind(localStorage), origRemove = localStorage.removeItem.bind(localStorage);
@@ -447,6 +466,6 @@ window.Auth = (() => {
     signUpEmail, signInEmail, resetPassword, resendConfirmation, updatePassword, providers, sendPhoneCode, verifyPhoneCode, signOut, signInOAuth,
     localSignUp, localSignIn, localSession, localSignOut, sessionAny, signOutAny,
     pull, push, watch, authHeaders, deleteAccount, isPulled: () => !!pulledFor, resetDevice, OWNER_KEY,
-    needsOnboarding, clearOnboarding,
+    needsOnboarding, clearOnboarding, syncProfile,
   };
 })();

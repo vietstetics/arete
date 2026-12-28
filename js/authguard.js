@@ -56,7 +56,10 @@
     if (owner && session.user && owner !== session.user.id) { window.Auth.resetDevice(); location.reload(); return false; }
     reveal();
     window.Auth.watch();
-    window.Auth.pull().then(function (ok) { if (ok && window.SetSync) window.SetSync.start(); }).catch(function () {});
+    window.__areteProfileReady = window.Auth.pull().then(function (ok) {
+      if (ok && window.SetSync) window.SetSync.start();
+      return ok;
+    }).catch(function () { return false; });
     return true;
   }).catch(function () { reveal(); return false; });
 

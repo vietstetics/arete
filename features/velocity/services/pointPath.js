@@ -84,13 +84,14 @@ export function createPointPath(profile, { traceSecs = 120 } = {}) {
       if (torsos.length > 600) torsos.splice(0, torsos.length - 600);
     },
     /** Scale from model metres to the lifter's: their torso (0.288 × height) over the model's median torso. */
-    scale(heightCm) {
+    scale(heightCm, torsoCm) {
       if (!(heightCm > 0) || torsos.length < 10) return null;
       const s = [...torsos].sort((a, b) => a - b), m = s[s.length >> 1];
-      return m > 0 ? (TORSO_SHARE * heightCm) / 100 / m : null;
+      const length = Number.isFinite(torsoCm) && torsoCm>0 ? torsoCm : TORSO_SHARE * heightCm;
+      return m > 0 ? length / 100 / m : null;
     },
-    rep(t0, t1, side = null, { heightCm = null } = {}) {
-      return pointSpeed(frames, t0, t1, mid ? 'M' : side === 'R' ? 'R' : side === 'L' ? 'L' : null, profile, this.scale(heightCm));
+    rep(t0, t1, side = null, { heightCm = null, torsoCm } = {}) {
+      return pointSpeed(frames, t0, t1, mid ? 'M' : side === 'R' ? 'R' : side === 'L' ? 'L' : null, profile, this.scale(heightCm,torsoCm));
     },
     frames,
   };

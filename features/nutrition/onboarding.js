@@ -7,7 +7,7 @@ const params = new URLSearchParams(location.search);
 const previewMode = params.has('preview');
 const editing = !previewMode && params.get('edit') === '1';
 const scanOnly = editing && params.get('scan')==='1';
-const destination = editing ? 'nutrition.html' : 'index.html';
+const destination = scanOnly && params.get('from')==='settings' ? 'settings.html' : editing ? 'nutrition.html' : 'index.html';
 const wantsPlan = () => $('form').elements.plan.value === 'yes';
 let step = 0, basics, inputs, plan, scanFor;
 
@@ -83,7 +83,7 @@ function preview() {
   show(3);
 }
 
-function save(mode) {
+async function save(mode) {
   if(editing && mode==='skip') return location.replace(destination);
   try {
     if(!previewMode && !editing && !Auth.needsOnboarding()) return location.replace(destination);
@@ -95,9 +95,13 @@ function save(mode) {
       Object.assign(next,basics,{skipped:false});
       if(mode!=='profile' && mode!=='scan')next.mealPlanning=mode;
       const scan=scanFor(basics.heightCm);
-      if(scan)next.bodyCalibration=scan;
-      else if(mode==='scan') return error('Complete a scan at the height shown before saving.');
-      else delete next.bodyCalibration;
+      if(scanFor.removed()){
+        delete next.bodyCalibration;
+        next.bodyCalibrationUpdatedAt=Date.now();
+      }else if(scan && (previewMode || scanFor.changed())){
+        next.bodyCalibration=scan;
+        next.bodyCalibrationUpdatedAt=Date.now();
+      }else if(!scan && (mode==='scan'||scanFor.changed())) return error('Complete a scan at the height shown before saving.');
       entries.arete_lab_height_cm=String(basics.heightCm);
       if(mode==='auto'){
         Object.assign(next,inputs,{mealPlan:{...plan,method:'DRI-2023'}});
@@ -130,9 +134,19 @@ function save(mode) {
       }
       throw e;
     }
+    const cloud=Auth.isConfigured();
+    if(cloud){
+      $('go').disabled=true;
+      const sync=Auth.syncProfile();
+      const synced=await Promise.race([sync,new Promise(resolve=>setTimeout(()=>resolve(false),4000))]);
+      $('go').disabled=false;
+      if(mode==='scan') $('scan-confirm').textContent=(scanFor.removed()?'Removal saved':'Measurements saved')+
+        (synced?' to your account.':' on this device. Account sync pending.');
+    }
     if(mode==='scan'){
       $('err').textContent='';
-      $('scan-confirm').textContent='Measurements and height saved to your profile on this device.';
+      if(!cloud)$('scan-confirm').textContent=scanFor.removed()?'Removal saved on this device.':'Measurements and height saved to your profile on this device.';
+      scanFor.saved();
       $('skip').textContent='Done';
       return;
     }
@@ -142,6 +156,10 @@ function save(mode) {
 }
 
 async function start(){
+  if(!previewMode && Auth.isConfigured()){
+    await window.__areteAuthReady;
+    await Promise.race([window.__areteProfileReady,new Promise(resolve=>setTimeout(resolve,4000))]);
+  }
   if(!previewMode && !editing && !Auth.needsOnboarding()) return location.replace(destination);
   let stored;
   if(previewMode){
@@ -169,7 +187,7 @@ async function start(){
   if(editing){
     const old=JSON.parse(localStorage.getItem('jarvis_profile')||'{}');
     $('age').value=old.age??'';
-    $('cm').value=localStorage.getItem('arete_lab_height_cm')||old.heightCm||'';
+    $('cm').value=old.heightCm||localStorage.getItem('arete_lab_height_cm')||'';
     stored=old.bodyCalibration;
     $('bf').value=old.bodyFatPct??'';
     $('weight').value=old.weightKg??'';

@@ -44,7 +44,7 @@ function world({ user = { id: 'A' }, cloud = {}, selectError = false, upsertErro
     }),
     rpc: async (name) => { if (name === 'delete_my_account') { state.deleted = true; return { error: null }; } return { error: { message: 'x' } }; },
   };
-  const window = { supabase: { createClient: () => client } };
+  const window = { addEventListener() {}, supabase: { createClient: () => client } };
   const ctx = vm.createContext({ window, localStorage, document: {}, location: { origin: 'https://x' }, TextEncoder, crypto: {}, setTimeout, clearTimeout, console });
   vm.runInContext(SRC, ctx);
   const Auth = window.Auth;
@@ -227,4 +227,28 @@ test('opening a page with nothing new writes nothing to the cloud', async () => 
   const before = phone.uploads.length;
   await phone.Auth.pull(); await phone.Auth.pull();
   assert.equal(phone.uploads.length, before);
+});
+
+test('profile scan sync restores on another device and a stale meal edit cannot undo replacement or removal',async()=>{
+  const cloud={A:{jarvis_profile:JSON.stringify({age:20})}};
+  const a=world({cloud}), b=world({cloud});
+  assert(await a.Auth.pull());
+  const write=(w,p)=>w.store.set('jarvis_profile',JSON.stringify(p));
+  const read=w=>JSON.parse(w.store.get('jarvis_profile'));
+  const scan={method:'front-t-v1',heightCm:170,at:1,values:{forearm:26}};
+  write(a,{age:20,bodyCalibration:scan,bodyCalibrationUpdatedAt:1});
+  assert(await a.Auth.syncProfile());
+  assert(await b.Auth.pull());
+  assert.deepEqual(read(b).bodyCalibration,scan);
+  write(a,{age:20,bodyCalibration:{...scan,at:2,values:{forearm:25}},bodyCalibrationUpdatedAt:2});
+  assert(await a.Auth.syncProfile());
+  write(b,{...read(b),age:21});
+  assert(await b.Auth.syncProfile());
+  assert.equal(read(b).bodyCalibration.values.forearm,25);
+  write(a,{age:21,bodyCalibrationUpdatedAt:3});
+  assert(await a.Auth.syncProfile());
+  write(b,{...read(b),age:22});
+  assert(await b.Auth.syncProfile());
+  assert.equal(read(b).bodyCalibration,undefined);
+  assert.equal(JSON.parse(cloud.A.jarvis_profile).bodyCalibration,undefined);
 });

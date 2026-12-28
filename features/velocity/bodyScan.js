@@ -1,4 +1,5 @@
 import {measureFrame,createHold,measures} from './services/bodyCalibration.js';
+import {usableScan} from './services/personalScale.js';
 
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const modelAssetPath='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
@@ -15,7 +16,7 @@ export function setupScan(getHeight, initial){
   const $=id=>document.getElementById(id);
   const modal=$('body-scan'),video=$('scan-video'),start=$('camera-on'),status=$('scan-status');
   const progress=$('scan-progress'),results=$('scan-results');
-  let run=0,frame,timer,model,scan=initial,clipURL;
+  let run=0,frame,timer,model,scan=initial,clipURL,removed=false;
   const live=window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
   const record=$('scan-record'), choose=$('scan-import');
   const instructions='Record 5–10 seconds. Stand still in a T for at least two seconds, then select Use Video.';
@@ -29,7 +30,10 @@ export function setupScan(getHeight, initial){
     $('go').disabled=$('profile-only').disabled=false;
     results.replaceChildren();
     $('scan-start').textContent=scan?'Scan again':'Scan body proportions · Optional';
-    if(!scan) return;
+    if(!scan) {
+      if(removed)results.textContent='Save to remove your measurements and return to height estimates.';
+      return;
+    }
     const details=document.createElement('details');
     details.open=true;
     const summary=document.createElement('summary');
@@ -77,17 +81,21 @@ export function setupScan(getHeight, initial){
         values[key]=Math.round(input.valueAsNumber*10)/10;
         if(values[key]!==scan.values[key])corrected.add(key);
       }
-      scan={...scan,values,corrected:[...corrected]};
+      if(scan.method!=='sample' && !usableScan({...scan,values},scan.heightCm)){
+        note.textContent='Those lengths do not match your height. Check the values in centimetres or scan again.';
+        return;
+      }
+      scan={...scan,values,corrected:[...corrected],at:Date.now()};
       render();
     };
     const note=document.createElement('p');
     note.className='hint';
-    note.textContent='Based on '+scan.heightCm+' cm. Limb lengths average both sides. These estimates don’t change your velocity readings.';
+    note.textContent='Based on '+scan.heightCm+' cm. Limb lengths average both sides. Supported lifts use these estimates at this height.';
     const remove=document.createElement('button');
     remove.type='button';
     remove.className='alt';
     remove.textContent='Remove measurements';
-    remove.onclick=()=>{scan=null;render();};
+    remove.onclick=()=>{removed=!!initial;scan=null;render();};
     if(scan.corrected?.length) note.textContent+=' Includes manual adjustments.';
     details.append(note,edit,remove);
     results.append(details);
@@ -196,6 +204,11 @@ export function setupScan(getHeight, initial){
           if(!reading){fail('Tracking interrupted. Try again or choose another video.');return;}
           progress.value=reading.progress;
           if(reading.values){
+            if(!usableScan({method:'front-t-v1',heightCm:cm,values:reading.values},cm)){
+              fail('Measurements look inconsistent. Check your height and try again facing the camera.');
+              return;
+            }
+            removed=false;
             scan={method:'front-t-v1',heightCm:cm,values:reading.values,at:Date.now(),source:file?'video':'live'};
             render();
             close();
@@ -218,5 +231,9 @@ export function setupScan(getHeight, initial){
     }
   }
   render();
-  return cm=>scan?.heightCm===cm?scan:null;
+  const current=cm=>scan?.heightCm===cm?scan:null;
+  current.removed=()=>removed;
+  current.changed=()=>scan!==initial;
+  current.saved=()=>{initial=scan;removed=false;};
+  return current;
 }

@@ -1,5 +1,5 @@
 // Image-plane joint distances, scaled by the standing silhouette in the same frame.
-// Keep these exploratory measurements separate from validated exercise scales.
+// Personal segment estimates are independent of plate and machine calibration.
 const frameHint = 'Step back until your head, hands and feet fit.';
 const poseHint = 'Face forward. Stand tall with both arms straight out at shoulder height.';
 export const measures = {
@@ -21,7 +21,7 @@ export function measureFrame(people, mask, width, height, cm, world) {
   // Symmetric arms pointing towards the lens can look straight in 2D.
   // Use model depth only to veto foreshortening, never for physical scale.
   if(world){
-    for(const [a,b] of [[11,12],[11,13],[12,14],[13,15],[14,16]]){
+    for(const [a,b] of [[11,12],[11,13],[12,14],[13,15],[14,16],[23,24],[11,23],[12,24],[23,25],[24,26],[25,27],[26,28]]){
       const u=world[a],v=world[b];
       if(!u || !v || !(Math.abs(u.z-v.z)<=0.45*Math.hypot(u.x-v.x,u.y-v.y)))return {hint:poseHint};
     }
