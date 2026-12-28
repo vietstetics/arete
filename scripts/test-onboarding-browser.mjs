@@ -48,6 +48,11 @@ async function open(url, storage = {}) {
             p[0]={x:.5,y:.14,visibility:1};
             for(const s of [0,1])for(const [i,x,y] of [[11,.09,.23],[13,.24,.23],[15,.37,.23],[19,.44,.23],[23,.07,.5],[25,.06,.7],[27,.06,.9],[29,.06,.93]])
               p[i+s]={x:.5+(1-2*s)*x,y,visibility:1};
+            if(window.sidePose){
+              p[0].x=.43;
+              for(const i of [11,12,23,24,25,26,27,28])p[i].x=.50;
+              p[15].y=p[16].y=.56;
+            }
             const mask=new Float32Array(10000);
             for(let y=5;y<=95;y++)mask.fill(1,y*100+4,y*100+96);
             return {landmarks:[p],segmentationMasks:[{width:100,height:100,getAsFloat32Array:()=>mask}],close(){}};
@@ -166,6 +171,34 @@ try {
   assert.deepEqual(real.errors,[]);
   await phone.close();
   console.log('Phone video, measurement save and reload passed');
+  const guided=await open('onboarding.html?edit=1&scan=1',saved);
+  const camera=guided.page;
+  await camera.evaluate(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=480;
+      const stream=canvas.captureStream(30);
+      const draw=()=>{canvas.getContext('2d').fillRect(0,0,480,480);if(stream.active)requestAnimationFrame(draw);};
+      draw();
+      return stream;
+    };
+  });
+  for(const cancel of [true,false]){
+    await camera.click('#scan-start');
+    await camera.click('#camera-on');
+    await camera.waitForFunction(()=>document.querySelector('#scan-status').textContent.includes('quarter turn'),{timeout:8000});
+    assert.equal(await camera.evaluate(()=>localStorage.jarvis_profile),saved.jarvis_profile);
+    if(cancel)await camera.click('#scan-close');
+    else await camera.evaluate(()=>window.sidePose=true);
+  }
+  await camera.waitForFunction(()=>document.querySelector('#scan-confirm').textContent.includes('saved'),{timeout:8000});
+  await camera.reload();
+  await camera.waitForSelector('#scan-results summary');
+  assert.equal(await camera.evaluate(()=>JSON.parse(localStorage.jarvis_profile).bodyCalibration.sideChecked),true);
+  assert.equal(await camera.evaluate(()=>localStorage.jarvis_nutrition_goals),saved.jarvis_nutrition_goals);
+  assert.deepEqual(guided.errors,[]);
+  await camera.close();
+  console.log('Live turn, cancellation, automatic save and reload passed');
   for (const mode of ['auto','manual','teen','skip','decline']) {
     const {page,errors}=await open('onboarding.html',{arete_onboarding:'1',jarvis_nutrition_goals:'{"kcal":2000,"water":2.5}'});
     await page.waitForSelector('.step.on');
@@ -210,6 +243,8 @@ try {
           await page.waitForFunction(()=>document.getElementById('scan-status').textContent.includes('permission'));
           await click('#scan-close');
         }else{
+          await page.waitForFunction(()=>document.querySelector('#scan-heading').textContent.includes('Side'),{timeout:7000});
+          await page.evaluate(()=>window.sidePose=true);
           await page.waitForSelector('#scan-results summary',{timeout:7000});
           assert.ok(await page.evaluate(()=>window.modelClosed && !window.stream.active));
         }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {frontCue,sideCheck,createSideHold,turnCue} from '../services/bodyCalibration.js';
 import {measureFrame,createHold,segmentLengths,headLength} from '../services/bodyCalibration.js';
 
 function pose(){
@@ -13,6 +14,31 @@ function pose(){
 }
 const mask={width:100,height:100,getAsFloat32Array:()=>new Float32Array(10000).fill(1,500,9600)};
 const read=p=>measureFrame([p],mask,1000,1000,180);
+test('live coach distinguishes framing, arm position, turning, and inaccurate side proportions',()=>{
+  const p=pose(),v=read(p).values,check=()=>sideCheck([p],1000,1000,v);
+  assert.equal(check().hint,turnCue);
+  p[15].y=.6;
+  assert.match(frontCue([p],'retry'),/Raise/);
+  for(const point of p)if(point)point.x-=.1;
+  assert.match(frontCue([p],'retry'),/left/);
+  for(const point of p)if(point)point.x=.5;
+  p[0].x=.43;
+  p[15].y=p[16].y=.54;
+  assert.equal(check().side,-1);
+  p[0].x=.57;
+  assert.equal(check().side,1);
+  p[25].y=.76;
+  assert.ok(check().hint);
+});
+test('side hold resets on turning back, motion or losing the person',()=>{
+  const hold=createSideHold(),sample={side:1,span:500,x:300};
+  for(let i=0;i<5;i++)assert.ok(hold(sample,i*180).progress<1);
+  assert.equal(hold({...sample,x:350},900).progress,0);
+  assert.equal(hold({...sample,side:-1},1080).progress,0);
+  assert.equal(hold({hint:turnCue},1260).progress,0);
+  for(let i=0;i<5;i++)assert.ok(hold(sample,1440+i*180).progress<1);
+  assert.equal(hold(sample,2340).progress,1);
+});
 test('old scans and clipped fingers preserve wrist and leg lengths without guessing L1 or L3',()=>{
   assert.equal(read(pose()).values.hand,undefined);
   const values={upperArm:30,forearm:26,torso:54,thigh:40,shin:40};

@@ -196,7 +196,7 @@ async function start(){
     $('diet').value=old.diet||'mixed';
     steps[0].querySelector('h1').textContent='Your profile';
   }
-  scanFor=setupScan(readHeight,stored?.values && (stored.method==='front-t-v1' || previewMode) ? stored : null);
+  scanFor=setupScan(readHeight,stored?.values && (stored.method==='front-t-v1' || previewMode) ? stored : null,scanOnly);
   $('profile-only').onclick=()=>profile(true);
   $('unit').onchange=units;
   $('wu').onchange=()=>{ $('weight').value=''; };

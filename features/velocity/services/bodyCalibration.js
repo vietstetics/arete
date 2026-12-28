@@ -126,3 +126,59 @@ export function createHold(){
     return {values,progress,headBox:sample.headBox};
   };
 }
+
+export function frontCue(people,hint){
+  const p=people?.[0];
+  if(!p)return 'Step into view so I can see your whole body.';
+  if(people.length>1)return hint;
+  const points=[0,11,12,15,16,19,20,29,30].map(i=>p[i]).filter(Boolean);
+  const min=Math.min(...points.map(v=>v.x)),max=Math.max(...points.map(v=>v.x));
+  // In a front-facing camera the athlete's right is raw image left.
+  if(min<.025 && max<.86)return 'Step a little to your left.';
+  if(max>.975 && min>.14)return 'Step a little to your right.';
+  if(min<.025 || max>.975 || points.some(v=>v.y<.025 || v.y>.975))return frameHint;
+  if(p[11]?.x-p[12]?.x<.05)return 'Turn to face the camera, shoulders square.';
+  if([0,1].some(s=>p[15+s]?.y-p[11+s]?.y>.09))return 'Raise both arms out to shoulder height.';
+  if([0,1].some(s=>p[11+s]?.y-p[15+s]?.y>.09))return 'Lower both arms to shoulder height.';
+  return hint;
+}
+
+export const turnCue='Lower your arms and turn a quarter turn to your right, until your side faces the camera.';
+// Cross-check proportions only. Never average foreshortened side pixels
+// into the front scan. Either side is usable if the near joints are clear.
+export function sideCheck(people,width,height,v){
+  if(people?.length!==1)return {hint:'Keep just yourself in view, head to feet.'};
+  const p=people[0];
+  const visible=i=>p[i]?.visibility>=.55 && p[i].x>.02 && p[i].x<.98 && p[i].y>.02 && p[i].y<.98;
+  const distance=(i,j)=>Math.hypot((p[i].x-p[j].x)*width,(p[i].y-p[j].y)*height);
+  const score=s=>Math.min(...[11,15,23,25,27].map(i=>p[i+s]?.visibility??0));
+  const side=[0,1].sort((a,b)=>score(b)-score(a)).find(s=>[11,23,25,27].every(i=>visible(i+s)));
+  if(side==null || !visible(0) || !p[12-side] || !p[24-side])return {hint:'Step back so your head and feet are in view.'};
+  const a=11+side,b=23+side,c=25+side,d=27+side;
+  const span=(p[d].y-p[a].y)*height;
+  if(span<height*.24)return {hint:'Stand tall and move a little closer.'};
+  if((p[12].x-p[11].x)*width>.105*span)return {hint:'Turn back a little until one shoulder faces the camera.'};
+  if(Math.abs(p[11].x-p[12].x)*width>.105*span || Math.abs(p[23].x-p[24].x)*width>.085*span)
+    return {hint:turnCue};
+  if(Math.abs(p[0].x-p[a].x)*width<.035*span)return {hint:'Look straight ahead, away from the camera.'};
+  if(!visible(15+side) || p[15+side].y<p[b].y-.06)return {hint:'Relax your arms down by your sides.'};
+  if(!(p[a].y<p[b].y && p[b].y<p[c].y && p[c].y<p[d].y) || distance(a,b)+distance(b,c)+distance(c,d)>1.05*span)
+    return {hint:'Stand upright with your knees straight.'};
+  const scale=(v.torso+v.thigh+v.shin)/span;
+  if([[a,b,v.torso],[b,c,v.thigh],[c,d,v.shin]].some(([i,j,cm])=>Math.abs(distance(i,j)*scale/cm-1)>.15))
+    return {hint:'Check your stance. Stand tall with both feet together.'};
+  return {side:Math.sign(p[0].x-p[a].x),span,x:p[b].x*width};
+}
+
+export function createSideHold(){
+  let first,last,count;
+  return (sample,t)=>{
+    if(!sample.side){first=null;return {...sample,progress:0};}
+    if(!first || sample.side!==first.side || t-last>500 || t<=last ||
+      Math.abs(sample.span/first.span-1)>.05 || Math.abs(sample.x-first.x)>.05*first.span){
+      first={...sample,t};count=0;
+    }
+    last=t;
+    return {hint:'Hold still, side on.',progress:Math.min(1,++count/6,(t-first.t)/850)};
+  };
+}
