@@ -387,6 +387,50 @@ export function plateTiltDeg(e, K, up, R = PLATE_RADIUS_M) {
  */
 export const MAX_BAR_SPEED = 3;
 
+// At oblique angles the rim can disappear against the rack. Follow the
+// texture inside the last ellipse for a few frames while the edge recovers.
+export function plateTextureStep(prev, img, e, guess) {
+  const { w, h } = img;
+  if (prev.w !== w || prev.h !== h || e.b < 8) return null;
+  const co = Math.cos(e.phi), si = Math.sin(e.phi);
+  const stride = Math.max(2, Math.round(e.a / 18));
+  const samples = [];
+  let sum = 0, sq = 0;
+  for (let j = -e.b; j <= e.b; j += stride) {
+    for (let i = -e.a; i <= e.a; i += stride) {
+      if ((i/e.a)**2 + (j/e.b)**2 > 0.8) continue;
+      const x = Math.round(e.cx + i*co - j*si), y = Math.round(e.cy + i*si + j*co);
+      if (x < 0 || x >= w || y < 0 || y >= h) return null;
+      const value = prev.data[y*w+x];
+      samples.push({ x, y, value });
+      sum += value;
+      sq += value*value;
+    }
+  }
+  const n = samples.length;
+  if (n < 40 || sq/n - (sum/n)**2 < 100) return null;
+  let best = Infinity, dx, dy;
+  const reach = Math.ceil(e.a * 0.25);
+  function search(x0, y0, radius, step) {
+    for (let y = y0-radius; y <= y0+radius; y += step) {
+      for (let x = x0-radius; x <= x0+radius; x += step) {
+        let error = 0;
+        for (const point of samples) {
+          const u = point.x+x, v = point.y+y;
+          if (u < 0 || u >= w || v < 0 || v >= h) { error = Infinity; break; }
+          error += Math.min(50, Math.abs(img.data[v*w+u]-point.value));
+        }
+        const score = error/n + 0.016*((x-guess.dx)**2 + (y-guess.dy)**2);
+        if (score < best) { best = score; dx = x; dy = y; }
+      }
+    }
+  }
+  search(Math.round(guess.dx), Math.round(guess.dy), reach, stride);
+  if (!Number.isFinite(best)) return null;
+  search(dx, dy, stride, 1);
+  return best < 12 ? { dx, dy } : null;
+}
+
 /**
  * Follows the plate's outer edge through a set, in the picture.
  *   const tr = createRimTracker({ K, up }); tr.init(img, ellipse, t); tr.track(img, t) → result
@@ -395,6 +439,7 @@ export const MAX_BAR_SPEED = 3;
  * Result: { ok, t, e: { cx, cy, a, b, phi } (px), rms, inliers, reason? }.
  */
 export function createRimTracker({ rays = 72, maxRms = 1.5, jumpTol = 0.3, sizeTol = 0.06, K = null, up = null, R = PLATE_RADIUS_M, maxScale = Infinity } = {}) {
+  let lastEdge = -Infinity, initial = null;
   const upv = () => up || [0, -1, 0], tiltLimit = () => (up ? MAX_TILT_DEG + 4 : MAX_TILT_NO_UP_DEG);
   let prev = null, e = null, lastT = 0, v2 = { x: 0, y: 0 }, ref = null;
   /** How far (px) the plate can have moved in dt seconds: the usual frame-to-frame slack plus the bar's top speed. */
@@ -418,6 +463,8 @@ export function createRimTracker({ rays = 72, maxRms = 1.5, jumpTol = 0.3, sizeT
     init(img, det, t) {
       const f = findRim(img, det, { rays, K, up, maxScale });
       if (!f.ok) return { ok: false, t, reason: 'plate edge not found' };
+      lastEdge = t;
+      initial = { a:f.a, b:f.b };
       ref = f.ref || null;
       e = { cx: f.cx, cy: f.cy, a: f.a, b: f.b, phi: f.phi }; prev = img; lastT = t; v2 = { x: 0, y: 0 };
       return { ok: true, t, e: { ...e }, rms: f.rms, inliers: f.inliers };
@@ -438,6 +485,8 @@ export function createRimTracker({ rays = 72, maxRms = 1.5, jumpTol = 0.3, sizeT
       const tol = (ux, uy) => RIM_COLOUR_STRICT + (RIM_COLOUR_TOL - RIM_COLOUR_STRICT) * Math.min(1, (mv * Math.abs(ux * mx + uy * my)) / 2);
       const problem = (f, near) => {
         if (!f || !f.ok) return 'rim not found';
+        if (initial.b < 0.45*initial.a &&
+            (Math.abs(f.a/initial.a-1) > 0.10 || Math.abs(f.b/initial.b-1) > 0.35)) return 'rim fit poor';
         if (f.rms > maxRms || f.inliers < 0.5 * rays) return 'rim fit poor';
         if ((near && Math.hypot(f.cx - pred.cx, f.cy - pred.cy) > jumpTol * e.a) || Math.abs(f.a - e.a) > sizeTol * e.a) return 'jump';
         if (K && tiltReliable(f) && plateTiltDeg(f, K, upv()) > tiltLimit()) return 'outline not plate-shaped';
@@ -455,8 +504,23 @@ export function createRimTracker({ rays = 72, maxRms = 1.5, jumpTol = 0.3, sizeT
       }
       // Lost it (a fast move after skipped frames, say): look for a plate of the same size in the crop,
       // nearest where it should be, and keep it only if its rim matches the plate's colour strictly.
+      let texture = false;
+      if (why && t-lastEdge <= 0.20 && dt <= 0.08) {
+        const delta = plateTextureStep(prev, img, e, guess);
+        if (delta && Math.hypot(delta.dx, delta.dy) <= reach(dt)) {
+          const moved = { ...e, cx:e.cx+delta.dx, cy:e.cy+delta.dy };
+          const g = fitRim(img, moved, { rays, wide:false, ref, tol });
+          if (!problem(g, true)) { f = g; why = ''; }
+          else {
+            f = { ...moved, ok:true, held:true, inliers:0 };
+            texture = true;
+            why = '';
+          }
+        }
+      }
       if (why) { const g = reacquire(img, pred, reach(dt)); if (g && !problem(g, false)) { f = g; why = ''; } }
       if (why) return { ok: false, t, reason: why, rms: f && f.rms, inliers: f && f.inliers };
+      if (!texture) lastEdge = t;
       v2 = { x: 0.5 * v2.x + (0.5 * (f.cx - e.cx)) / dt, y: 0.5 * v2.y + (0.5 * (f.cy - e.cy)) / dt };
       e = { cx: f.cx, cy: f.cy, a: f.a, b: f.b, phi: f.phi };
       prev = img; lastT = t;

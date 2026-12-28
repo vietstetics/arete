@@ -41,8 +41,12 @@ const head = table[0].map((h) => String(h || ''));
 const col = (name) => head.findIndex((h) => h.startsWith(name));
 const C = { code: col('Video code'), set: col('Set'), rep: col('Rep'), v: col('Vitruve speed'), rom: col('Vitruve ROM') };
 const vit = new Map();
+const hipVariant = { hipAdduction: 'adduction', hipAbduction: 'abduction' }[lift];
 for (const row of table.slice(1)) {
   const code = String(row[C.code] ?? '').trim(); if (!code) continue;
+  // Both directions share a workbook. Never compare the opposite action.
+  const variant = String(row[col('Variant')] ?? '').trim().toLowerCase();
+  if (hipVariant && /^(adduction|abduction)$/.test(variant) && variant !== hipVariant) continue;
   if (!vit.has(code)) vit.set(code, []);
   vit.get(code).push({ rep: row[C.rep], v: Number(row[C.v]), rom: Number(row[C.rom]),
     variant: row[col('Variant')], view: row[col('Camera spot')], loadKg: row[col('Weight (kg)')] });

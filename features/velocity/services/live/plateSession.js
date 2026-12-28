@@ -18,7 +18,7 @@
 // numbers saved are the careful ones.
 
 import { detectPlates } from '../vision/plate.js';
-import { createRimTracker, outermostRing, reconstruct3D, heightsFromTrack, PLATE_RADIUS_M } from '../vision/plate3d.js';
+import { createRimTracker, outermostRing, reconstruct3D, heightsFromTrack, PLATE_RADIUS_M, plateTextureStep } from '../vision/plate3d.js';
 import { circlePoses, coneFromConic, ellipseToConic } from '../vision/circle3d.js';
 import { dot, sub, unit } from '../vision/camera.js';
 import { barMetrics } from '../bar3d.js';
@@ -94,7 +94,9 @@ export function setQuality(track, rec) {
   const sensors = String(rec.upFrom || '').startsWith('sensors');
   quality.ok = !!first && lost < 0.3 && (offAxisDeg < 20 || ((!sensors || rec.tiltDeg < 5) && rec.spreadDeg < 5));
   quality.slow = !Number.isFinite(rate) || rate < 24;
-  quality.clear = rimFit >= MIN_RIM_FIT; // unknown (an old saved track) counts as not clear: estimates, never the other way
+  // A median can hide a short stretch with no edge inliers. Texture can
+  // bridge that gap for counting but cannot verify the plate's 3D pose.
+  quality.clear = rimFit >= MIN_RIM_FIT && !fits.includes(0);
   return quality;
 }
 
@@ -113,6 +115,9 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
   let up = null, roi = null, Kroi = null, tracker = null, pending = null, state = 'searching';
   let nLive = null, c0 = null;
   const track = []; // full-frame ellipses per frame
+  // A narrow plate can lose its rim against a rack. An independent image
+  // track can check the rep count, but cannot establish 3D bar speed.
+  let backup = null;
   const snapshot = () => track.map((f) => ({ ...f, ...(f.e ? { e: { ...f.e } } : {}) }));
   const validEllipse = (e) => e && ['cx', 'cy', 'a', 'b', 'phi'].every((k) => Number.isFinite(e[k])) && e.a > 0 && e.b > 0 && e.b <= e.a && e.cx >= 0 && e.cx < vw && e.cy >= 0 && e.cy < vh;
   const upv = () => up || [0, -1, 0];
@@ -139,7 +144,7 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
     /** The camera's up from the motion sensors (a null reading is ignored: an earlier one stands). */
     setUp(u) { if (!u || u.length !== 3 || !Array.from(u).every(Number.isFinite) || !(Math.hypot(...u) > 0)) return; up = unit(u); if (tracker) tracker.setUp(up); },
     /** Forget the plate and look for it again (it was lost, or wasn't the bar's). */
-    reset() { state = 'searching'; roi = null; Kroi = null; tracker = null; pending = null; track.length = 0; nLive = null; c0 = null; },
+    reset() { state = 'searching'; roi = null; Kroi = null; tracker = null; pending = null; backup = null; track.length = 0; nLive = null; c0 = null; },
     /**
      * Look for the plate in a scaled-down copy of the whole frame (img: grey, img.w = vw · scale).
      *   prior: { x, y } in full-frame pixels where the bar should be (from the pose), or null
@@ -196,15 +201,36 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
         const r = tracker.init(img, toRoi(pending), t);
         if (!r.ok) { state = 'searching'; roi = null; Kroi = null; tracker = null; pending = null; return { ok: false, t, reason: r.reason || 'plate edge not found' }; }
         state = 'tracking';
+        backup = r.e.b / r.e.a < 0.45 ? {
+          e: { ...r.e }, prev:img, t, dx:0, dy:0, samples:[{ t, y:0 }]
+        } : null;
         const e = toFull(r.e);
         track.push({ t, ok: true, e, fit: r.inliers / 72 });
         return { ok: true, t, e, h: liveHeight(e) };
+      }
+      if (backup) {
+        const p = backup;
+        const dt = t-p.t;
+        const step = dt > 0 && dt <= 0.085 && plateTextureStep(p.prev,img,p.e,p);
+        if (!step || Math.hypot(step.dx,step.dy) > p.e.a*(0.08+4*dt/radiusM)) {
+          backup = null;
+        } else {
+          p.dx = 0.25*p.dx+0.75*step.dx;
+          p.dy = 0.25*p.dy+0.75*step.dy;
+          p.e.cx += step.dx;
+          p.e.cy += step.dy;
+          p.samples.push({t, y:p.samples.at(-1).y-step.dy*radiusM/p.e.a});
+          p.prev = img;
+          p.t = t;
+        }
       }
       const r = tracker.track(img, t);
       if (!r.ok) { track.push({ t, ok: false }); return { ok: false, t, reason: r.reason, rms: r.rms, inliers: r.inliers }; }
       const e = toFull(r.e);
       track.push({ t, ok: true, e, fit: r.inliers / 72 });
-      return { ok: true, t, e, h: liveHeight(e) };
+      // The centre can still guide the overlay while the edge is lost.
+      // Do not send an assumed 3D orientation to the live speed display.
+      return { ok: true, t, e, h: r.inliers === 0 ? NaN : liveHeight(e) };
     },
     /**
      * After the set: every frame in 3D with the plate's facing and the focal length chosen from the whole
@@ -217,7 +243,9 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
       const rec = reconstruct3D(track, K, { up, R: radiusM, fitFocal });
       const heights = heightsFromTrack(rec.frames, rec.up || upv());
       const metrics = barMetrics(heights);
-      return { ok: true, rec, heights, metrics, quality: setQuality(track, rec), track: snapshot() };
+      const quality = setQuality(track, rec);
+      return { ok: true, rec, heights, metrics, quality, track: snapshot(),
+        countTrace: !quality.ok && backup ? backup.samples.slice() : null };
     },
   };
 }

@@ -386,6 +386,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <div class="sub"><span class="s" id="d-short">0 short</span><span id="d-unclear">0 unclear</span></div>
       </div>
       <div class="verdict" id="verdict"></div>
+      <p class="hint" id="plate-review" hidden></p>
       <div class="chart" id="chart-wrap" hidden><svg id="chart" viewBox="0 0 320 150" role="img" aria-label="Nose height through the set"></svg></div>
       <p class="hint">Tap a rep to change its result if the camera got it wrong.</p>
       <div class="list" id="replist"></div>
@@ -1102,17 +1103,21 @@ function plateFinish() {
   plateMoved = !!moved.moved;
   // With every frame worked out again: any rep the bar didn't move through (it was dropped or dumped, and
   // only the body came back up) is taken out.
-  for (const r of counter.reps.slice()) if (barStill(fin.heights || [], ...stillWindow(r, r.at))) counter.discard(r.n);
+  // A lost rim can look like a stationary bar. A failed reconstruction
+  // cannot overrule a body rep or provide a reliable bar speed.
+  if (fin.quality.ok && fin.quality.clear && !plateMoved) {
+    for (const r of counter.reps.slice()) if (barStill(fin.heights || [], ...stillWindow(r, r.at))) counter.discard(r.n);
+  }
   $('chips').innerHTML = ''; counter.reps.forEach(addChip); updateCounts();
   const noGravity = fin.rec && !String(fin.rec.upFrom).startsWith('sensors');
   for (const r of counter.reps) {
-    if (r.result === 'unclear') { r.vel = null; continue; }
+    if (r.result === 'unclear' || !fin.quality.ok) { r.vel = null; continue; }
     r.vel = plateRepVel(r, lifts);
-    if (r.vel && (!fin.quality.ok || fin.quality.slow || !fin.quality.clear || moved.moved)) r.vel.estimate = true;
+    if (r.vel && (fin.quality.slow || !fin.quality.clear || moved.moved)) r.vel.estimate = true;
   }
   // Sensors were running but nothing covers the lift: whether the phone stayed still can't be told.
   const unchecked = motion && source === 'camera' && motion.count > 0 && moved.known === false;
-  plateNote = !fin.quality.ok ? 'Plate tracking was unsteady — speeds are estimates'
+  plateNote = !fin.quality.ok ? 'Plate tracking was unsteady. Film closer to side-on for speed.'
     : !fin.quality.clear ? 'The plate’s edge was only partly clear — speeds are estimates (film 20–40° off side-on, the whole plate against a plain background)'
     : moved.moved ? 'The phone moved during the set — speeds may be off'
     : fin.quality.slow ? `The phone only managed ${Math.round(fin.quality.rate)} frames a second — speeds are estimates (close other apps; 30 or more is needed)`
@@ -1120,8 +1125,9 @@ function plateFinish() {
     : unchecked ? 'Bar speed measured from the plate, in 3D (whether the phone stayed still couldn’t be checked)' : '';
   // The bar's own count (sbd.js: its height low-pass filtered, one swing each way per rep) from counting's
   // start, whatever the body count made of the set.
-  const bar = countBarReps((fin.heights || []).filter((q) => !(q.t < armT - 0.5)), { lift: EXK }), seen = counter.reps.length;
-  if (bar.reps.length !== seen) plateNote = [plateNote, `The bar moved through ${bar.reps.length} rep${bar.reps.length === 1 ? '' : 's'}; the body count saw ${seen}`].filter(Boolean).join('. ');
+  const bar = countBarReps((fin.countTrace || fin.heights || []).filter((q) => !(q.t < armT - 0.5)), { lift: EXK }), seen = counter.reps.length;
+  if (fin.countTrace && bar.reps.length && !plateMoved) plateNote = `Plate motion suggests ${bar.reps.length} rep${bar.reps.length === 1 ? '' : 's'}. Check the count. Film closer to side-on for speed.`;
+  else if (fin.quality.ok && bar.reps.length !== seen) plateNote = [plateNote, `The bar moved through ${bar.reps.length} rep${bar.reps.length === 1 ? '' : 's'}; the body count saw ${seen}`].filter(Boolean).join('. ');
 }
 const readNum = (k) => { try { const v = parseFloat(localStorage.getItem(k)); return v > 0 ? v : null; } catch { return null; } };
 const writeNum = (k, v) => { try { v > 0 ? localStorage.setItem(k, String(v)) : localStorage.removeItem(k); } catch {} };
@@ -2361,11 +2367,8 @@ function onEvent(ev) {
   const r = ev.rep;
   if (!r) return;
   if (barSource === 'pose' && plateSess) { plateSess = null; plateRes = null; showSource(); } // rep 1 is in: body it is
-  // The body came back up but the bar never moved (standing up after dropping or dumping it): not a rep.
-  if (barSource === 'plate' && EX.height && barStill(barTrace, ...stillWindow(r, curT))) {
-    counter.discard(r.n); updateCounts(); setStatus('Not a rep — the bar didn’t move', 'warn');
-    return;
-  }
+  // Wait for plateFinish to check for a stationary bar. A live track
+  // that briefly locks on the rack must not permanently erase a rep.
   if (chainDet && ev.type !== 'update' && !ev.merged) chainRep();
   $('relock-btn').disabled = true; // one ROM/velocity reference per set
   if (SPEED) { measureRep(r, barTrace.length ? barTrace[barTrace.length - 1].t : 0); renderPanel(); checkVlStop(); }
@@ -2964,6 +2967,8 @@ $('vbt-save').onclick = () => {
   };
 })();
 function renderSummary() {
+  $('plate-review').hidden = !plateNote;
+  $('plate-review').textContent = plateNote;
   vbtPrepare();
   const s = counter.summary();
   $('d-count').textContent = s.counted; $('d-short').textContent = `${s.short} short`; $('d-unclear').textContent = `${s.unclear} unclear`;
