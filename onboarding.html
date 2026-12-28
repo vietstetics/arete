@@ -100,6 +100,8 @@ summary,a{color:var(--lime);cursor:pointer}
 #scan-start{font-weight:600;color:var(--go);background:#ECF9F0;border-radius:14px;width:100%;margin-top:16px;padding:14px 8px} #scan-confirm{color:var(--go);margin:12px 0;font-weight:600}
 #scan-results{font-size:14px;line-height:1.7}
 #scan-results button{margin-right:14px}
+#scan-results dl{display:grid;grid-template-columns:1fr auto;gap:5px 12px;margin:12px 0}
+#scan-results dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 @media(orientation:landscape) and (max-height:540px){
   #body-scan{width:94vw}
   #body-scan[open]:has(video:not([hidden])){display:grid;grid-template-columns:55% 1fr;gap:10px}
@@ -177,7 +179,7 @@ summary,a{color:var(--lime);cursor:pointer}
   <video id="scan-video" muted playsinline preload="auto"></video>
   <div>
     <div id="scan-controls"><h2 id="scan-heading">Body scan</h2><button class="link" id="scan-close">Skip</button></div>
-    <p class="hint">Prop your phone upright or sideways at waist height. Face it with your arms out like a T. Keep your head, hands and feet visible.</p>
+    <p class="hint">Prop your phone at waist height. Face forward, chin level, arms out like a T and fingers straight. Keep your head, fingertips and feet in view. Try landscape for more room.</p>
     <p id="scan-status" role="status"></p>
     <progress id="scan-progress" max="1" value="0" aria-label="Steady pose"></progress>
     <p class="hint">Video stays on this device. Save your measurements to personalise body speed on supported lifts. You can update or remove them in Settings.</p>

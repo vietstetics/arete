@@ -1,4 +1,4 @@
-import {measureFrame,createHold,measures} from './services/bodyCalibration.js';
+import {measureFrame,createHold,measures,optionalMeasures,plausible,segmentLengths,headLength} from './services/bodyCalibration.js';
 import {usableScan} from './services/personalScale.js';
 
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -12,11 +12,30 @@ async function loadModel(){
   try {return await create('GPU');} catch {return create('CPU');}
 }
 
+// Copy only the final head region synchronously, so the camera can stop
+// before loading the optional face model. No image goes into the profile.
+async function estimateHead(video,box,cm,signal){
+  const crop=document.createElement('canvas');
+  crop.width=crop.height=256;
+  crop.getContext('2d').drawImage(video,box.x-box.side/2,box.y-box.side/2,box.side,box.side,0,0,256,256);
+  signal.addEventListener('abort',()=>{crop.width=0;},{once:true});
+  const {FaceLandmarker,FilesetResolver}=await import(MP+'/vision_bundle.mjs');
+  const files=await FilesetResolver.forVisionTasks(MP+'/wasm');
+  if(signal.aborted)return null;
+  const detector=await FaceLandmarker.createFromOptions(files,{
+    baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},
+    runningMode:'IMAGE',numFaces:1
+  });
+  try{
+    return signal.aborted?null:headLength(box,detector.detect(crop).faceLandmarks?.[0],cm);
+  }finally{detector.close();}
+}
+
 export function setupScan(getHeight, initial){
   const $=id=>document.getElementById(id);
   const modal=$('body-scan'),video=$('scan-video'),start=$('camera-on'),status=$('scan-status');
   const progress=$('scan-progress'),results=$('scan-results');
-  let run=0,frame,timer,model,scan=initial,clipURL,removed=false;
+  let run=0,frame,timer,model,scan=initial,clipURL,removed=false,headTask;
   const live=window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
   const record=$('scan-record'), choose=$('scan-import');
   const instructions='Record 5–10 seconds. Stand still in a T for at least two seconds, then select Use Video.';
@@ -39,20 +58,34 @@ export function setupScan(getHeight, initial){
     const summary=document.createElement('summary');
     summary.textContent='Estimated measurements · cm';
     details.append(summary);
+    const list=document.createElement('dl');
+    const lengths=segmentLengths(scan.values);
+    const labels=['Crown to chin','Shoulder to elbow','Elbow to fingertips','Shoulder to wrist',
+      'Shoulders to hips','Hip to knee','Knee to ankle','Hip to ankle'];
+    function row(label,value){
+      const name=document.createElement('dt'),amount=document.createElement('dd');
+      name.textContent=label;
+      amount.textContent=value==null?'Unclear':value.toFixed(1);
+      list.append(name,amount);
+    }
+    labels.forEach((label,i)=>row('L'+(i+1)+' · '+label,lengths['L'+(i+1)]));
+    row(measures.forearm,scan.values.forearm);
+    row(measures.shoulders,scan.values.shoulders);
+    details.append(list);
     const edit=document.createElement('button');
     edit.type='button';
     edit.className='alt';
     edit.textContent='Adjust lengths';
     const fields=[];
-    for(const [key,label] of Object.entries(measures)){
+    for(const [key,label] of Object.entries({...measures,...optionalMeasures})){
       const line=document.createElement('label');
-      line.style.display='block';
-      line.textContent=label+' · '+scan.values[key];
+      line.hidden=true;
+      line.textContent=label+' (cm)'+(key in optionalMeasures?' · Optional':'');
       const input=document.createElement('input');
       input.type='number';
       input.inputMode='decimal';
       input.step='0.1';
-      input.value=scan.values[key];
+      input.value=scan.values[key]??'';
       input.hidden=true;
       line.append(input);
       fields.push({key,label,line,input});
@@ -60,9 +93,10 @@ export function setupScan(getHeight, initial){
     }
     edit.onclick=()=>{
       if(fields[0].input.hidden){
-        for(const {line,label,input} of fields){
+        list.hidden=true;
+        for(const {line,input} of fields){
           line.className='field';
-          line.firstChild.textContent=label+' (cm)';
+          line.hidden=false;
           input.hidden=false;
         }
         edit.textContent='Apply changes';
@@ -72,8 +106,15 @@ export function setupScan(getHeight, initial){
       }
       const values={...scan.values}, corrected=new Set(scan.corrected||[]);
       for(const {key,input} of fields){
-        if(!(input.valueAsNumber>=0.1 && input.valueAsNumber<scan.heightCm) || input.validity.stepMismatch){
-          input.setCustomValidity('Enter a length above zero and below your height in cm.');
+        const optional=key in optionalMeasures;
+        if(optional && !input.value && !input.validity.badInput){
+          delete values[key];
+          corrected.delete(key);
+          continue;
+        }
+        if(!(input.valueAsNumber>=0.1 && input.valueAsNumber<scan.heightCm) || input.validity.stepMismatch ||
+           (optional && !plausible(key,input.valueAsNumber,scan.heightCm))){
+          input.setCustomValidity('Check the length in cm. Use one decimal place.'+(optional?' You can leave this blank.':''));
           input.reportValidity();
           input.oninput=()=>input.setCustomValidity('');
           return;
@@ -85,12 +126,13 @@ export function setupScan(getHeight, initial){
         note.textContent='Those lengths do not match your height. Check the values in centimetres or scan again.';
         return;
       }
-      scan={...scan,values,corrected:[...corrected],at:Date.now()};
+      scan={...scan,values,segmentsCm:segmentLengths(values),corrected:[...corrected],at:Date.now()};
       render();
     };
     const note=document.createElement('p');
     note.className='hint';
     note.textContent='Based on '+scan.heightCm+' cm. Limb lengths average both sides. Supported lifts use these estimates at this height.';
+    note.textContent+=' Hair can affect L1. Adjust crown to chin for L1 or wrist to fingertips for L3.';
     const remove=document.createElement('button');
     remove.type='button';
     remove.className='alt';
@@ -102,6 +144,8 @@ export function setupScan(getHeight, initial){
   }
   function stop(){
     run++;
+    headTask?.abort();
+    headTask=null;
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     video.srcObject?.getTracks().forEach(track=>track.stop());
@@ -188,7 +232,7 @@ export function setupScan(getHeight, initial){
       timer=setTimeout(()=>fail('No steady measurement. Check the lighting and keep your full body visible.'),file?60000:30000);
       const hold=createHold();
       let last=-1, hint='';
-      function tick(t){
+      async function tick(t){
         if(id!==run)return;
         if(file && video.ended){fail(hint || 'Hold a T-pose for two seconds and record again.');return;}
         if(video.readyState>=2 && video.currentTime>last){
@@ -208,8 +252,23 @@ export function setupScan(getHeight, initial){
               fail('Measurements look inconsistent. Check your height and try again facing the camera.');
               return;
             }
+            const task=new AbortController();
+            const estimate=estimateHead(video,reading.headBox,cm,task.signal).catch(()=>null);
+            stop();
+            const token=run;
+            headTask=task;
+            controls(true);
+            video.hidden=true;
+            status.textContent='Checking crown to chin…';
+            const timeout=new Promise(resolve=>{
+              task.signal.addEventListener('abort',()=>resolve(null),{once:true});
+              timer=setTimeout(()=>task.abort(),5000);
+            });
+            const head=await Promise.race([estimate,timeout]);
+            if(token!==run)return;
+            if(head)reading.values.head=head;
             removed=false;
-            scan={method:'front-t-v1',heightCm:cm,values:reading.values,at:Date.now(),source:file?'video':'live'};
+            scan={method:'front-t-v1',heightCm:cm,values:reading.values,segmentsCm:segmentLengths(reading.values),at:Date.now(),source:file?'video':'live'};
             render();
             close();
             results.scrollIntoView({block:'nearest'});

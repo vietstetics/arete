@@ -7,6 +7,27 @@ export const measures = {
   torso:'Shoulders to hips', thigh:'Hip to knee', shin:'Knee to ankle',
 };
 const median = a => [...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
+const round = x => Math.round(x*10)/10;
+export const optionalMeasures={head:'Crown to chin',hand:'Wrist to fingertips'};
+export function plausible(key,value,cm){
+  const [min,max]=key==='head'?[.085,.20]:[.06,.15];
+  return Number.isFinite(value) && value>=min*cm && value<=max*cm;
+}
+export function segmentLengths(v){
+  const sum=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?round(a+b):null;
+  return {L1:v.head??null,L2:v.upperArm,L3:sum(v.forearm,v.hand),L4:sum(v.upperArm,v.forearm),
+    L5:v.torso,L6:v.thigh,L7:v.shin,L8:sum(v.thigh,v.shin)};
+}
+
+// Face mesh coordinates are relative to a square centred on the pose nose.
+export function headLength(box,face,cm){
+  const nose=face?.[1],chin=face?.[152];
+  if(!nose || !chin || !(Math.hypot(nose.x-.5,nose.y-.5)<.09 &&
+    Math.abs(chin.x-nose.x)<.08 && chin.y>nose.y+.06 && chin.y<.96))return null;
+  const y=box.y+(chin.y-.5)*box.side;
+  const length=round((y-box.top)*cm/box.span);
+  return y<box.shoulderY && plausible('head',length,cm)?length:null;
+}
 
 export function measureFrame(people, mask, width, height, cm, world) {
   if (people?.length>1) return {hint:'Only one person should be in view.'};
@@ -62,7 +83,30 @@ export function measureFrame(people, mask, width, height, cm, world) {
     if(!(l>0 && r>0) || Math.abs(l-r)>0.15*Math.max(l,r)) return {hint:poseHint};
     values[key]=(l+r)*scale/2;
   }
-  return {values};
+  // Follow connected foreground outwards from each wrist. A truncated
+  // silhouette or curled fingers should never shorten the wrist reference.
+  function hand(s){
+    const wrist=p[15+s],finger=p[19+s],dir=1-2*s;
+    const rise=dy(19+s,15+s);
+    if(dir*dx(19+s,15+s)<.045*span || Math.abs(rise)>.035*span)return null;
+    const radius=Math.ceil(.023*span*h/height);
+    const centre=Math.floor(finger.y*h);
+    let end=null,gap=0;
+    for(let x=Math.floor(wrist.x*w);x>=0 && x<w;x+=dir){
+      let count=0;
+      for(let y=Math.max(0,centre-radius);y<=Math.min(h-1,centre+radius);y++)
+        if(data[y*w+x]>.65)count++;
+      if(count>=2){end=(x+(dir>0?1:0))/w;gap=0;}
+      else if(++gap>=2)break;
+    }
+    if(gap<2 || end===null || Math.abs(end-finger.x)*width>.04*span)return null;
+    const length=Math.hypot((end-wrist.x)*width,rise)*scale;
+    return plausible('hand',length,cm)?length:null;
+  }
+  const left=hand(0),right=hand(1);
+  if(left && right && Math.abs(left-right)<.15*Math.max(left,right)) values.hand=(left+right)/2;
+  return {values,headBox:{x:p[0].x*width,y:p[0].y*height,side:.28*span,span,
+    top:top*height/h,shoulderY:(p[11].y+p[12].y)*height/2}};
 }
 
 export function createHold(){
@@ -76,6 +120,9 @@ export function createHold(){
     const progress=Math.min(1,frames.length/8,(t-frames[0].t)/1000);
     if(progress<1) return {hint:'Hold still…',progress};
     const values=Object.fromEntries(Object.keys(measures).map(k=>[k,Math.round(10*median(frames.map(f=>f.values[k])))/10]));
-    return {values,progress};
+    const hands=frames.map(f=>f.values.hand).filter(Number.isFinite);
+    const middle=median(hands);
+    if(hands.filter(v=>Math.abs(v-middle)<.08*middle).length>=frames.length*.75)values.hand=round(middle);
+    return {values,progress,headBox:sample.headBox};
   };
 }

@@ -24,10 +24,12 @@ export function readBodyProfile(storage) {
 // path, plate, hip width or machine linkage needs a different ruler.
 export function personalScale(scan, cm, lift, mode) {
   if (!usableScan(scan,cm) || mode==='palm' || mode==='hand') return null;
+  // Rebuild L4 and L8 from components so older profiles and edits use
+  // the same scale even if the saved summary is absent or out of date.
   const v=scan.values, arm=v.upperArm+v.forearm, leg=v.thigh+v.shin;
   const lengths={
     // Preserve the existing elbow-to-grip definition with half a hand
-    // estimated from stature. The scan ends at the wrist.
+    // estimated from stature. L3 ends beyond the grip at the fingertips.
     curl:v.forearm+.054*cm, triceps:v.forearm+.054*cm,
     row:arm, press:arm, shoulderPress:arm, pullUpShoulders:arm, dipShoulders:arm,
     lateralRaiseWrist:arm, lateralRaise:v.upperArm, pulldown:v.upperArm, dip:v.upperArm,

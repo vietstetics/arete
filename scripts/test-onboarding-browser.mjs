@@ -37,6 +37,10 @@ async function open(url, storage = {}) {
       contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},
       body:`
         export const FilesetResolver={forVisionTasks:async()=>({})};
+        export const FaceLandmarker={createFromOptions:async()=>({
+          close(){},
+          detect(){return {faceLandmarks:[{1:{x:.5,y:.5},152:{x:.5,y:.65}}]};}
+        })};
         export const PoseLandmarker={createFromOptions:async()=>({
           close(){window.modelClosed=true},
           detectForVideo(){
@@ -44,7 +48,9 @@ async function open(url, storage = {}) {
             p[0]={x:.5,y:.14,visibility:1};
             for(const s of [0,1])for(const [i,x,y] of [[11,.09,.23],[13,.24,.23],[15,.37,.23],[19,.44,.23],[23,.07,.5],[25,.06,.7],[27,.06,.9],[29,.06,.93]])
               p[i+s]={x:.5+(1-2*s)*x,y,visibility:1};
-            return {landmarks:[p],segmentationMasks:[{width:100,height:100,getAsFloat32Array:()=>new Float32Array(10000).fill(1,500,9600)}],close(){}};
+            const mask=new Float32Array(10000);
+            for(let y=5;y<=95;y++)mask.fill(1,y*100+4,y*100+96);
+            return {landmarks:[p],segmentationMasks:[{width:100,height:100,getAsFloat32Array:()=>mask}],close(){}};
           }
         })};`
     });
@@ -154,6 +160,8 @@ try {
   assert.equal(persisted.bodyCalibration.source,'video');
   assert.equal(persisted.bodyCalibration.heightCm,181);
   assert.equal(persisted.bodyCalibration.values.upperArm,30.2);
+  assert.deepEqual(persisted.bodyCalibration.segmentsCm,{L1:25.7,L2:30.2,L3:44.2,L4:56.3,L5:54.4,L6:40.3,L7:40.2,L8:80.5});
+  assert.ok(!('headBox' in persisted.bodyCalibration));
   assert.equal(await phone.evaluate(()=>localStorage.jarvis_nutrition_goals),saved.jarvis_nutrition_goals);
   assert.deepEqual(real.errors,[]);
   await phone.close();
@@ -240,6 +248,8 @@ try {
     if(mode!=='skip') assert.equal(height,'167.6');
     if(mode==='auto'){
       assert.equal(profile.bodyCalibration.values.upperArm,27.9);
+      assert.equal(profile.bodyCalibration.segmentsCm.L1,23.8);
+      assert.equal(profile.bodyCalibration.segmentsCm.L3,41);
       assert.equal(profile.bodyCalibration.heightCm,167.6);
       assert.equal(profile.weightKg,69.85);
       assert.equal(goals.kcal,Math.round(575.77-7.01*30+6.6*167.6+12.14*69.85));
@@ -254,6 +264,7 @@ try {
       await click('#scan-results button');
       await Promise.all([page.waitForNavigation(),click('#profile-only')]);
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.jarvis_profile).bodyCalibration.values.upperArm),31.5);
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.jarvis_profile).bodyCalibration.segmentsCm.L4),55.7);
       await page.goto(base+'/curl-lab.html?ex=curl&debug=1');
       await page.waitForFunction(()=>document.querySelector('#scale-note')?.textContent.includes('saved measurements'));
       const scale=await page.evaluate(()=>window.__velocityScale());

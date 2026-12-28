@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {measureFrame,createHold} from '../services/bodyCalibration.js';
+import {measureFrame,createHold,segmentLengths,headLength} from '../services/bodyCalibration.js';
 
 function pose(){
   const p=[];
@@ -13,6 +13,33 @@ function pose(){
 }
 const mask={width:100,height:100,getAsFloat32Array:()=>new Float32Array(10000).fill(1,500,9600)};
 const read=p=>measureFrame([p],mask,1000,1000,180);
+test('old scans and clipped fingers preserve wrist and leg lengths without guessing L1 or L3',()=>{
+  assert.equal(read(pose()).values.hand,undefined);
+  const values={upperArm:30,forearm:26,torso:54,thigh:40,shin:40};
+  assert.deepEqual(segmentLengths(values),{L1:null,L2:30,L3:null,L4:56,L5:54,L6:40,L7:40,L8:80});
+  assert.equal(segmentLengths({...values,hand:18}).L3,44);
+});
+test('hand length requires two visible ends and a stable hold',()=>{
+  const data=mask.getAsFloat32Array();
+  for(let y=19;y<27;y++)data.fill(0,y*100,y*100+4);
+  const capture=()=>measureFrame([pose()],{...mask,getAsFloat32Array:()=>data},1000,1000,180);
+  assert.equal(capture().values.hand,undefined);
+  for(let y=19;y<27;y++)data.fill(0,y*100+96,y*100+100);
+  const sample=capture(),hold=createHold(),unstable=createHold();
+  for(let i=0;i<7;i++){
+    hold(sample,i*150);
+    unstable(i%2?sample:read(pose()),i*150);
+  }
+  assert.equal(hold(sample,1050).values.hand,18);
+  assert.equal(unstable(sample,1050).values.hand,undefined);
+});
+test('chin must match the same nose and be above the shoulders',()=>{
+  const {headBox}=read(pose()),face={1:{x:.5,y:.5},152:{x:.5,y:.65}};
+  assert.equal(headLength(headBox,face,180),25.6);
+  assert.equal(headLength(headBox,undefined,180),null);
+  assert.equal(headLength(headBox,{...face,1:{x:.1,y:.5}},180),null);
+  assert.equal(headLength({...headBox,shoulderY:175},face,180),null);
+});
 test('rejects arms angled towards the camera and ignores isolated mask noise',()=>{
   const world=pose().map(p=>({...p,z:0}));
   const noisy={...mask,getAsFloat32Array:()=>mask.getAsFloat32Array().fill(1,0,100)};
