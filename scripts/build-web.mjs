@@ -2,6 +2,7 @@
 // so Capacitor can bundle a clean web root into the native shells — without
 // dragging in node_modules, .git, native sources, etc.
 import { cp, rm, mkdir, readdir } from 'node:fs/promises';
+import { stampRelease } from '../release.mjs';
 
 const OUT = 'www';
 const COPY_DIRS = new Set(['js', 'features', 'css', 'models']); // models: the plate detector
@@ -22,4 +23,5 @@ for (const e of entries) {
     await cp(e.name, `${OUT}/${e.name}`); count++;
   }
 }
+await stampRelease(OUT);
 console.log(`build:web — copied ${count} entries into ./${OUT}`);

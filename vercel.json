@@ -1,5 +1,5 @@
 {
-  "buildCommand": null,
+  "buildCommand": "node release.mjs --deploy",
   "outputDirectory": ".",
   "installCommand": null,
   "framework": null,

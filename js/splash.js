@@ -150,6 +150,7 @@
     window.__areteStartup = report;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', announceProblems, { once:true });
     else announceProblems();
+    window.dispatchEvent(new Event('arete:startup-complete'));
     const minimum = reduceMotion ? 0 : Math.max(0, 1150 - (Date.now() - started));
     if (visible && !dismissed) setTimeout(dismiss, minimum);
   }

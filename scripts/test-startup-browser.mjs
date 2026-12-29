@@ -8,13 +8,16 @@ import puppeteer from 'puppeteer-core';
 const root = process.cwd();
 const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.png':'image/png' };
 let intercept = () => false;
+let release = '';
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname;
   if (intercept(path, response)) return;
   const file = resolve(root, '.' + path);
   if (!file.startsWith(root + sep)) return response.writeHead(403).end();
   try {
-    const body = await readFile(file);
+    let body = await readFile(file);
+    if (release && ['/index.html','/settings.html'].includes(path))
+      body = body.toString().replace(/data-release="[^"]+"/, `data-release="${release}"`);
     response.writeHead(200, { 'Content-Type':types[extname(file)] || 'application/octet-stream' }).end(body);
   } catch (_) {
     response.writeHead(404).end();
@@ -85,6 +88,44 @@ try {
   }
   console.log('Startup, saved-data backup, route retry, and refresh passed.');
 
+  intercept=()=>false;
+  {
+    release='app.1,velocity.1';
+    const {page,context}=await openHome();
+    await startupResult(page);
+    const modal='#arete-updates[open]';
+    await page.waitForSelector(modal,{timeout:3000});
+    assert.match(await page.$eval(modal,el=>el.textContent),/Vitruve/);
+    assert.ok(await page.$eval(modal,el=>el.scrollWidth<=el.clientWidth));
+    if(process.env.UPDATE_SCREENSHOT) {
+      await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.animationName==='updates-enter').map(a=>a.finished)));
+      await page.screenshot({path:process.env.UPDATE_SCREENSHOT});
+    }
+    await page.click(modal+' button');
+    await page.waitForSelector(modal,{hidden:true});
+    await page.reload({waitUntil:'networkidle0'});
+    await startupResult(page);
+    assert.equal(await page.$(modal),null,'no repeated announcement');
+    await page.goto(base+'/settings.html',{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('#open-updates',{visible:true});
+    await page.click('#open-updates');
+    await page.waitForSelector(modal);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(modal,{hidden:true});
+    release='app.1,velocity.2';
+    await page.evaluate(()=>localStorage.setItem('jarvis_active_workout',JSON.stringify({id:'active',exercises:[]})));
+    await page.goto(base+'/index.html',{waitUntil:'networkidle0'});
+    await startupResult(page);
+    assert.equal(await page.$(modal),null,'defer during active workout');
+    await page.evaluate(()=>localStorage.removeItem('jarvis_active_workout'));
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForSelector(modal,{timeout:3000});
+    assert.deepEqual(await page.$$eval(modal+' strong',els=>els.map(el=>el.textContent)),['Velocity tracking']);
+    await context.close();
+    release='';
+  }
+  console.log('First update, repeat visit, Settings, workout deferral and subsequent release passed.');
+
   intercept = (path, response) => {
     if (path === '/nutrition.html' || path === '/features/training/index.js' || path === '/css/train.css'){
       response.writeHead(404).end();
@@ -99,6 +140,7 @@ try {
     assert.deepEqual(result.unavailableRoutes, ['nutrition.html']);
     assert.ok(result.unavailableAssets.includes('css/train.css'));
     assert.match(await page.$eval('.startup-notice', node => node.textContent), /didn’t finish/);
+    assert.equal(await page.$('#arete-updates'),null);
     await context.close();
   }
   console.log('Missing modules and missing routes produced a recoverable notice.');
