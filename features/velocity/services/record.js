@@ -141,7 +141,7 @@ export function buildLiveSetRecord(options = {}) {
     const rel = trusted(r) && reference ? value / first : null;
     const standardRel = trusted(r) && positive(reference?.vel.mv) && positive(v.mv) ? v.mv / reference.vel.mv : null;
     return {
-      side: r.side ?? null, eccentricSec: r3(r.eccentricSec), pauseSec: r3(r.pauseSec), n: r.n ?? i + 1, result: r.result, velocity: v ? 'ok' : r.result === 'counted' ? 'unclear' : 'none', isStandard: !!r.isStandard,
+      side: r.both ? 'both' : r.side ?? null, eccentricSec: r3(r.eccentricSec), pauseSec: r3(r.pauseSec), n: r.n ?? i + 1, result: r.result, velocity: v ? 'ok' : r.result === 'counted' ? 'unclear' : 'none', isStandard: !!r.isStandard,
       // Body traces use start/end, plate traces tStart/tEnd. A counter's startT may include a long hold.
       T: v ? r3(duration(v)) : null, tStart: v ? r3(v.tStart ?? v.start ?? r.tStart ?? r.startT) : null, tEnd: v ? r3(v.tEnd ?? v.end ?? r.tEnd) : null,
       mcv: v && scaled ? r3(value * scale) : null, mcvOwn: v && scaled ? r3(value * scale) : null,

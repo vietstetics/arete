@@ -159,6 +159,7 @@ import { watchFrames } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { buildSetRecord, saveSetRecord, listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
+import { liveDestination, attachTrackedSet } from './features/velocity/services/workout.js';
 import { startClipRecorder, putClip } from './features/velocity/services/clipVault.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
 import { VBT_EXERCISES, vbtExercise } from './features/velocity/data/vbtExercises.js';
@@ -183,6 +184,7 @@ const MACHINE = VBT_EXERCISES.filter((x) => x.camera === 'machine');
 const start = vbtExercise(params.get('exercise'));
 $('ex').innerHTML = MACHINE.map((x) => `<option value="${x.id}"${start && start.id === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
 const exId = () => $('ex').value;
+let liveTarget=null;
 if (!params.get('exercise')) { const back = $('back'); back.href = 'index.html'; back.setAttribute('aria-label', 'Back home'); }
 
 let source = 'camera', stream = null, wakeLock = null, demoRaf = 0, starting = false;
@@ -267,6 +269,10 @@ $('go').onclick = () => {
   saved[exId()] = { distCm, dir }; remember();
   track = [{ t: 0, x: taps[0].x, y: taps[0].y, score: 1, ok: true }]; lastLive = 0; startedMs = performance.now(); motion.mark();
   phase = 'live'; show('live'); $('reps').textContent = '0'; $('last').textContent = '—';
+  liveTarget=null;
+  if(source==='camera'){
+    try { liveTarget=liveDestination(localStorage,vbtExercise(exId())?.name); } catch {}
+  }
   setStatus(source === 'file' ? 'Reading the set…' : 'Following it · lift at max effort', 'good');
   // Files play at quarter speed so every frame is read (times come from the video itself, so speeds are unchanged).
   if (source === 'file') { video.playbackRate = 0.25; video.play().catch(() => {}); }
@@ -341,6 +347,13 @@ function endSet() {
       const all = pruneTraces(listSetRecords(localStorage), 40);
       localStorage.setItem(SETS_KEY, JSON.stringify(all));
       savedRecordId = rec.id;
+      if(liveTarget){
+        const result=attachTrackedSet(localStorage,liveTarget,rec,{live:true});
+        const loss=result.set?.velocityLossPct;
+        const note=document.createElement('p');
+        note.textContent=result.ok ? `Saved to workout · ${rec.counted} reps · ${Number.isFinite(loss)?Math.round(loss)+'% velocity loss':'Velocity loss unavailable'}` : result.reason;
+        $('warns').append(note);
+      }
     } catch {}
   }
   if (clipDone) keepClip(clipDone, code);

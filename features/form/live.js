@@ -1,4 +1,4 @@
-import {separationTracker,sideLock} from './motion.js';
+import {separationTracker,sideLock,motionCycles} from './motion.js';
 const choices=[
   ['Right hand to shoulder',16,12],['Left hand to shoulder',15,11],
   ['Right hand to hip',16,24],['Left hand to hip',15,23],
@@ -18,7 +18,7 @@ function suggested(e){
   if(/foot|thigh|shin/.test(e.male[0]))return 6;
   return 0;
 }
-export function showTracker(entry){
+export function showTracker(entry,save){
   const box=document.createElement('dialog');
   box.className='fg-dialog';
   box.innerHTML='<header><strong></strong><button aria-label="Close tracker">×</button></header>'+
@@ -26,15 +26,21 @@ export function showTracker(entry){
     '<div class="fg-video"><video playsinline muted></video><canvas></canvas></div>'+
     '<output>Choose camera or video</output><div class="fg-controls"><button>Start camera</button><button>Upload video</button></div>'+
     '<input type="file" accept="video/*" hidden><p>Choose two points that move closer or farther apart. Keep them visible and the phone still.</p>'+
-    '<p>Estimated change in distance between the dots. This does not measure load velocity or count reps. Nothing is saved.</p>';
+    '<p>Hold the start position, then move and return each rep. Estimated speed between the dots only. '+(save?'End a live set to log reps and motion loss.':'Preview only. Open an exercise in your workout to log sets.')+'</p>';
   document.body.append(box);
   const $=q=>box.querySelector(q), status=$('output'),video=$('video'),canvas=$('canvas'),select=$('select'),file=$('input');
   $('strong').textContent=entry.name;
   choices.forEach(([name],i)=>select.add(new Option(name,i)));
   select.value=suggested(entry);
   box.showModal();
-  let model,stream,url,run=0,raf,track=separationTracker(),last;
-  function clear(){track=separationTracker();canvas.width=canvas.width;status.textContent='Waiting for clear motion'}
+  let model,stream,url,run=0,raf,track,last,cycles;
+  const startButton=$('.fg-controls button'),upload=$('.fg-controls button:last-child');
+  function clear(){
+    cycles=motionCycles();
+    track=separationTracker(cycles.sample);
+    canvas.width=canvas.width;
+    status.textContent='Waiting for clear motion';
+  }
   let resolveSide,manual=false;
   select.onchange=()=>{manual=true;resolveSide=null;clear()};
   function stop(){
@@ -45,6 +51,8 @@ export function showTracker(entry){
     video.pause();video.srcObject=null;video.removeAttribute('src');
     if(url)URL.revokeObjectURL(url);
     url=stream=null;last=-1;clear();
+    startButton.textContent='Start camera';
+    upload.disabled=select.disabled=false;
   }
   $('header button').onclick=()=>box.close();
   const leave=()=>{if(document.hidden||!box.open){stop();status.textContent='Tracking stopped'}};
@@ -64,6 +72,8 @@ export function showTracker(entry){
         const source=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
         if(token!==run){source.getTracks().forEach(t=>t.stop());return}
         stream=video.srcObject=source;
+        startButton.textContent='End set';
+        upload.disabled=true;
       }
       const mp='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
       const {FilesetResolver,PoseLandmarker}=await import(mp+'/vision_bundle.mjs');
@@ -81,7 +91,8 @@ export function showTracker(entry){
         const t=video.currentTime;
         if(performance.now()-updated>500){
           status.textContent='Waiting for video frames…';
-          track=separationTracker();
+          cycles.sample(null);
+          track=separationTracker(cycles.sample);
         }
         if(video.readyState>=2 && t>last){
           updated=performance.now();
@@ -105,6 +116,14 @@ export function showTracker(entry){
             if(speed===null)unclearSince??=t;
             else unclearSince=null;
             status.textContent=speed===null?(t-unclearSince>2?'View unclear. Move the camera or choose another pair.':'Keep both points visible · One person'):speed.toFixed(2)+' m/s · estimated';
+            if(stream){
+              const {reps,lossPct}=cycles.summary();
+              if(reps.length)select.disabled=true;
+              if(!cycles.ready() && speed!==null)status.textContent='Hold the starting position';
+              else if(cycles.ready() && !reps.length)status.textContent='Ready · Move and return to start';
+              if(reps.length)status.textContent=reps.length+' reps · '+reps.at(-1).speed.toFixed(2)+' m/s motion'+
+                (lossPct==null?'':' · '+Math.round(lossPct)+'% loss')+(cycles.ready()?'':' · Hold start position');
+            }
             canvas.width=video.videoWidth;canvas.height=video.videoHeight;
             const ctx=canvas.getContext('2d');
             for(const i of pair){
@@ -120,7 +139,16 @@ export function showTracker(entry){
       frame();
     } catch(err){if(token===run){stop();status.textContent=err.message||'Unable to start tracking'}}
   }
-  $('.fg-controls button').onclick=()=>start(null);
+  startButton.onclick=()=>{
+    if(!stream)return start(null);
+    const result=cycles.summary(),points=choices[+select.value][0];
+    stop();
+    if(!result.reps.length){status.textContent='No full returns detected. Try again.';return;}
+    const logged=save?.({...result,points,at:Date.now()});
+    if(logged){box.close();return;}
+    status.textContent=result.reps.length+' reps · '+(result.lossPct==null?'Loss unavailable':Math.round(result.lossPct)+'% motion loss')+
+      (save?' · Set changed. Review your workout.':' · Preview only');
+  };
   $('.fg-controls button:last-child').onclick=()=>file.click();
   file.onchange=()=>{if(file.files[0])start(file.files[0]);file.value=''};
 }

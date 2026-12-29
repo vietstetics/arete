@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { liveDestination,workoutDisplayRecord } from '../services/workout.js';
 import { buildSetRecord, buildLiveSetRecord, listSetRecords, saveSetRecord, SETS_KEY } from '../services/record.js';
 import { ACTIVE_WORKOUT_KEY, trackerModeFor, prepareWorkoutTracking, parseWorkoutContext, attachTrackedSet, canonicalExerciseId, profileForRecord, gatherPredictionHistory, equipmentKeyFor } from '../services/workout.js';
 
@@ -8,6 +9,73 @@ const memory = () => {
   const data = new Map();
   return { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
 };
+test('the workout shows one consistent stack series without rewriting joint speeds',()=>{
+  const r=record();
+  delete r.reps[0].estimate;
+  r.reps[0].machineStackMps=.8;
+  r.reps[3].machineStackMps=.6;
+  const view=workoutDisplayRecord(r);
+  assert.equal(Math.round(view.lossPct),25);
+  assert.equal(view.reps[0].mcv,.8);
+  assert.equal(r.reps[0].mcv,.5);
+  delete r.reps[3].machineStackMps;
+  assert.equal(workoutDisplayRecord(r).lossPct,null);
+});
+test('relative camera speeds allow loss only with comparable measurements',()=>{
+  const r=record();
+  r.units='relative';
+  delete r.reps[0].estimate;
+  r.reps[0].rel=1;r.reps[3].rel=.7;
+  assert.equal(Math.round(workoutDisplayRecord(r).lossPct),30);
+  r.loadChanged=true;
+  assert.equal(workoutDisplayRecord(r).lossPct,null);
+});
+test('live takes complete once, keep load and effort, and store the reviewed velocity loss',()=>{
+  const storage=memory(),ctx=launch(storage,workout());
+  const take=record();
+  delete take.reps[0].estimate;
+  const log=at=>attachTrackedSet(storage,ctx,take,{live:true,endedAt:at});
+  const first=log(1234);
+  assert.equal(first.set.completed,true);
+  assert.equal(first.set.reps,2);
+  assert.equal(first.set.velocityLossPct,23.2);
+  assert.equal(first.set.rir,2);
+  assert.equal(first.set.weight,80);
+  take.reps[0].excludedFromSummary=true;
+  const edited=log(5678);
+  assert.ok(edited.duplicate);
+  assert.equal(edited.set.completedAt,1234);
+  assert.equal(edited.set.velocityLossPct,null);
+  assert.equal(edited.set.velocityHistory,undefined);
+});
+test('standalone takes require one matching unchanged open destination',()=>{
+  const storage=memory(),draft=workout(),target=()=>liveDestination(storage,'Bench Press');
+  const save=()=>storage.setItem(ACTIVE_WORKOUT_KEY,JSON.stringify(draft));
+  const set=draft.exercises[0].sets[0];
+  set.reps='';
+  save();
+  assert.equal(target(),null);
+  draft.exercises.pop();save();
+  const ctx=target(),take={...record(),exercise:'Bench Press'};
+  assert.ok(ctx);
+  set.weight=100;save();
+  assert.equal(attachTrackedSet(storage,ctx,take,{live:true}).ok,false);
+  assert.equal(attachTrackedSet(storage,target(),{...take,counted:0},{live:true}).ok,false);
+  assert.equal(attachTrackedSet(storage,target(),take,{live:true}).set.weight,100);
+  assert.equal(target(),null);
+});
+test('left and right rep inputs follow counted movements only, including simultaneous reps',()=>{
+  const storage=memory(),draft=workout();
+  draft.exercises[0].unilateral=true;
+  const ctx=launch(storage,draft);
+  const take=buildLiveSetRecord({id:'sides',reps:[{result:'counted',both:true,side:'L'},
+    {result:'counted',side:'R'},{result:'short',side:'L'}]});
+  const {set}=attachTrackedSet(storage,ctx,take,{live:true});
+  assert.equal(set.repsL,1);
+  assert.equal(set.repsR,2);
+  assert.equal(set.reps,1);
+  assert.equal(set.velocityLossPct,null);
+});
 const workout = () => ({ id: 'w-1', notes: 'keep notes', exercises: [
   { id: 'e-1', name: 'Bench Press', sets: [{ id: 's-1', type: 'working', weight: 80, rir: 2, rpe: 8, reps: 8, completed: false }, { id: 's-2', weight: 85, reps: 5 }] },
   { id: 'e-2', name: 'Bench Press', sets: [{ id: 's-3', weight: 60, reps: 10 }] },

@@ -53,6 +53,22 @@ try {
   await page.reload({ waitUntil: 'networkidle0' });
   console.log('Checking camera launch...');
   await page.waitForSelector('.ex-cam');
+  assert.equal(await page.evaluate(()=>typeof window.workoutTrackerFor('Bench Press')?.launch),'function');
+  const motion=await page.evaluate(()=>{
+    const tracker=window.workoutTrackerFor('Romanian Deadlift');
+    const original=JSON.stringify(active);
+    const result={points:'Right shoulder to ankle',at:Date.now(),reps:[{speed:.4},{speed:.3}],lossPct:25};
+    if(!tracker?.save?.(result))return null;
+    const logged=JSON.parse(localStorage.jarvis_active_workout).exercises[1].sets[0];
+    const duplicated=tracker.save(result);
+    active=JSON.parse(original);saveActive();renderLog();
+    return {logged,duplicated};
+  });
+  assert.equal(motion.logged.reps,2);
+  assert.equal(motion.logged.completed,true);
+  assert.equal(motion.logged.bodyMotion.lossPct,25);
+  assert.equal(motion.logged.velocity,undefined);
+  assert.equal(motion.duplicated,false);
   assert.equal(await page.$$eval('.ex-cam', (buttons) => buttons.length), 1, 'only supported exercise receives a camera launch');
   await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.click('.ex-cam')]);
   const launched = new URL(page.url());
@@ -85,6 +101,8 @@ try {
   assert.equal(await page.$eval('input[aria-label="Reps"]', (el) => el.value), '2');
   const ticked = await page.evaluate(() => JSON.parse(localStorage.getItem('jarvis_active_workout')).exercises[0].sets[0]);
   assert.equal(ticked.completed, true, 'a camera set is ticked off');
+  assert.equal(ticked.velocityLossPct,23.2);
+  assert.match(await page.$eval('.set-velo summary',el=>el.textContent),/2 reps.*23% velocity loss/);
   assert.equal(ticked.chainTicked, undefined, 'the logger handled the ticked set on return');
   assert.ok(+localStorage_restEnd(await page.evaluate(() => localStorage.getItem('arete_rest_end'))) > Date.now() - 1000, 'rest starts from the camera set');
   await page.$eval('#rir-smoke-s', (el) => { el.value = '3'; el.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -112,6 +130,7 @@ try {
   const exported = await page.evaluate(() => buildClientExport());
   const completed = exported.workouts.find((w) => w.name === 'Camera smoke');
   assert.equal(completed.exercises[0].sets[0].velocity.id, 'smoke-take');
+  assert.equal(completed.exercises[0].sets[0].velocityLossPct,23.2);
   assert.equal(completed.exercises[0].sets[0].rir, 3);
   assert.equal(completed.exercises[0].sets[0].reportedEffort.rpe,9);
   assert.equal(completed.exercises[0].sets[0].failureEndpoint.type,'technical');

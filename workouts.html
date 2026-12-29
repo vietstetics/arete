@@ -1051,6 +1051,7 @@ function renderExercise(ex, nx){
       <button class="set-done ${s.completed?'on':''}${s.pr?' pr':''}" title="${s.pr?'Personal record':'Mark set done'}" aria-label="${s.completed?'Set '+n+' done':'Mark set '+n+' done'}" aria-pressed="${s.completed}" onclick="toggleDone('${ex.id}','${s.id}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></button>`}
     </div>
     ${s.velocity?`<div class="set-velo">${statFold('v-'+s.id,`<b>Camera</b>${esc(veloLine(s.velocity))}`,speedReadinessHtml(ex,s)+renderVelocityResult(s.velocity))}</div>`:''}
+    ${s.bodyMotion?`<div class="set-velo">${statFold('m-'+s.id,`<b>Body motion</b>${s.bodyMotion.reps.length} reps · ${Number.isFinite(s.bodyMotion.lossPct)?Math.round(s.bodyMotion.lossPct)+'% motion loss':'Loss unavailable'}`,esc(s.bodyMotion.points)+' · Estimated change in distance during the first stroke of each cycle. Excluded from load velocity analytics.')}</div>`:''}
     ${s.isometric&&window.IsoTracking?`<div class="set-velo">${statFold('i-'+s.id,`<b>Camera</b>${esc(window.IsoTracking.isoSummary(s.isometric))}`,'<div class="velocity-detail">Estimate: shake is compared with your own earlier pushes. It isn’t force</div>')}</div>`:''}
     ${cur&&isCur?`<button class="btn tr-cta tr-log" onclick="logSet('${ex.id}','${s.id}')">Log ${s.type==='warmup'?'warm-up':'set '+n}</button>`:''}`; }).join('');
   const tgt = ex.targetReps
@@ -1073,7 +1074,7 @@ function renderExercise(ex, nx){
         ${equip?`<div class="ex-eq">${esc(equip)}</div>`:''}
       </div>
       ${form&&!isCur?`<button class="fg-preview" onclick="FormGuide.preview('${jsName(form.name)}')">3D</button>`:''}
-      ${form&&!camOk?`<button class="fg-preview" title="Experimental body motion" onclick="FormGuide.track('${jsName(form.name)}')">Track</button>`:''}
+      ${form&&!camOk?`<button class="fg-preview" title="Experimental body motion" onclick="FormGuide.track('${jsName(form.name)}','${ex.id}')">Track</button>`:''}
       <span class="ex-count" data-roll="exc-${ex.id}">${wDone}/${ws.length}</span>
       ${camOk&&camSet?`<button class="icon-btn ex-cam" aria-label="Track sets with the camera" title="${isoOk?'Track pushes with the camera: time, joint angle and shake':'Track sets with the camera: reps, bar speed and speed loss for every set'}" onclick="trackWorkoutSet('${ex.id}','${camSet.id}',${!isoOk})"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>`:''}
       <button class="icon-btn ex-more" aria-label="Exercise settings" aria-expanded="${open}" onclick="toggleExSettings('${ex.id}')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
@@ -1360,6 +1361,38 @@ function pushExercise(name, sel){
 }
 function removeExercise(eid){ active.exercises=active.exercises.filter(e=>e.id!==eid); saveActive(); renderLog(); }
 function findEx(eid){ return active.exercises.find(e=>e.id===eid); }
+// A 3D preview should launch the same tracker as the exercise card.
+// Free two-point measurements stay separate from VBT and prediction data.
+function workoutTrackerFor(name,eid){
+  if(!active || active.paused || active.completedAt || tab!=='log')return;
+  const matches=active.exercises.filter(e=>eid?e.id===eid:e.name.trim().toLowerCase()===name.trim().toLowerCase());
+  if(matches.length!==1)return;
+  const ex=matches[0],set=ex.sets.find(s=>!s.completed);
+  if(!set)return;
+  if(window.IsoTracking?.isoModeFor(ex)||window.VelocityWorkout?.cameraAvailable(ex))
+    return {launch:()=>trackWorkoutSet(ex.id,set.id)};
+  if(set.velocity || set.isometric || set.bodyMotion || set.velocityCaptureId)return;
+  const snapshot=JSON.stringify(set),wid=active.id;
+  return {save:result=>{
+    const current=rj(K_ACTIVE,null);
+    if(!current || current.id!==wid || current.paused || current.completedAt)return false;
+    const dest=current.exercises.find(e=>e.id===ex.id && e.name===ex.name)?.sets.find(s=>s.id===set.id);
+    if(!dest || JSON.stringify(dest)!==snapshot)return false;
+    dest.bodyMotion=result;
+    dest.reps=result.reps.length;
+    if(ex.unilateral && /^Right /.test(result.points))dest.repsR=dest.reps;
+    if(ex.unilateral && /^Left /.test(result.points))dest.repsL=dest.reps;
+    if(ex.unilateral && (sideNum(dest.repsR)||sideNum(dest.repsL)))sideTotals(dest);
+    dest.completed=true;
+    dest.completedAt=result.at;
+    try{wj(K_ACTIVE,current);}catch{return false;}
+    active=current;
+    if(restAuto())startRest(result.at);
+    renderLog();
+    toast('Body motion saved to your workout');
+    return true;
+  }};
+}
 async function trackWorkoutSet(eid,sid,chain=false){
   try{
     // Isometrics (features/isometric/): their own camera page, one set at a time.
@@ -1434,7 +1467,7 @@ function renderVelocityResult(record, chartMax){
   const short=rows.filter(r=>r.result==='short').length, unclear=rows.filter(r=>r.result==='unclear').length;
   const loss=Number.isFinite(record.lossPct)?` · ${Math.round(record.lossPct)}% loss from ${record.v>=2?'fastest valid rep':'rep 1 (legacy)'}`:'';
   return `<div class="velocity-summary"><b>${esc(record.counted)} counted</b>${short?' · '+short+' short':''}${unclear?' · '+unclear+' unclear':''}${loss}
-    <div class="velocity-detail">${abs?'Mean concentric speed · m/s (camera estimate)':'Relative speed · rep 1 = 100%'}</div>
+    <div class="velocity-detail">${record.stackEstimate?'Estimated stack speed · m/s':abs?'Mean concentric speed · m/s (camera estimate)':'Relative speed · rep 1 = 100%'}</div>
     <div class="velocity-bars" role="img" aria-label="Velocity by repetition">${rows.map(r=>{
       const v=value(r), good=Number.isFinite(v)&&v>=0;
       const label=good?fmt(v):(r.result==='counted'?'unclear speed':r.result);
@@ -1451,16 +1484,17 @@ function statFold(key,summary,body){
   return `<details class="stat-fold"${_statOpen.has(key)?' open':''} ontoggle="statToggle('${key}',this.open)"><summary><span class="sf-l">${summary}</span><svg class="sf-c" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></summary><div class="sf-b">${body}</div></details>`;
 }
 function veloLine(r){
+  if(window.velocityDisplayRecord) r=window.velocityDisplayRecord(r);
   const n=r.counted, bits=[`${n} rep${n===1?'':'s'}`];
   if(r.units==='m/s'&&Number.isFinite(r.best)) bits.push(`best ≈${r.best.toFixed(2)} m/s`);
-  if(Number.isFinite(r.lossPct)) bits.push(`${Math.round(r.lossPct)}% loss`);
+  bits.push(Number.isFinite(r.lossPct)?`${Math.round(r.lossPct)}% velocity loss`:'Velocity loss unavailable');
   if(r.lens==='0.5x') bits.push('0.5× lens');
   return bits.join(' · ');
 }
 // Speed set to set (features/velocity/services/setChain.js): each tracked set's best-rep speed and its own speed loss.
 function fatigueHtml(ex){
   const C=window.VelocityChain; if(!C) return '';
-  const f=C.fatigueAcrossSets(ex.sets.map(s=>s.velocity?{...s,velocity:{...window.velocityDisplayRecord(s.velocity),setType:s.type}}:s)); if(f.sets.length<2) return '';
+  const f=C.fatigueAcrossSets(ex.sets.map(s=>s.velocity?{...s,velocity:{...window.velocityHistoryRecord(s.velocity),setType:s.type}}:s)); if(f.sets.length<2) return '';
   const abs=f.sets.filter(x=>x.units==='m/s'&&Number.isFinite(x.first));
   const top=Math.max(1,...abs.map(x=>x.first));
   const pct=f.drop?Math.round(f.drop.pct):0;
@@ -2035,7 +2069,7 @@ function buildClientExport(){
       exercises:w.exercises.map(e=>({ name:e.name,equipmentKey:e.equipmentKey,machine:e.machine, sets:e.sets.map(s=>({type:s.type,weight:s.weight,reps:s.reps,rpe:s.rpe,rir:s.rir,
         reportedEffort:s.reportedEffort||null,failureEndpoint:s.failureEndpoint||null,rirEndpoint:s.rirEndpoint||null,tested1RM:s.tested1RM||null,maximalIntent:s.maximalIntent===true,predictCalibration:s.predictCalibration||null,epleySupported:s.epleySupported===true,predictions:s.predictions||s.velocity?.predictions||null,evaluation:s.evaluation||s.velocity?.evaluation||null,predictionEvaluation:s.predictionEvaluation||s.velocity?.predictionEvaluation||null,
         ...(Number.isFinite(s.restSec)?{restSec:s.restSec,restMethod:s.restMethod||null}:{}),
-        ...(s.velocity?{velocity:s.velocity}:{}),...(s.velocityHistory?{velocityHistory:s.velocityHistory}:{})})) })) })) };
+        ...(s.bodyMotion?{bodyMotion:s.bodyMotion}:{}),...(s.velocity?{velocity:s.velocity,velocityLossPct:s.velocityLossPct??null}:{}),...(s.velocityHistory?{velocityHistory:s.velocityHistory}:{})})) })) })) };
 }
 function buildCoachUpdate(progId){
   const p=getPrograms().find(x=>x.id===progId); if(!p) return null;
@@ -3396,7 +3430,8 @@ window.matchedVelocityHistory=(exercise,load)=>{
   return {points,relative:[],change:points.length>1?{from:first.speed,to:last.speed,pct:(last.speed/first.speed-1)*100,since:first.at}:null,
     reason:points.length<2?'Track comparable sets with the same setup, protocol and maximal intent to see change.':null};
 };
-window.velocityDisplayRecord=r=>displayRecord(r,tracking.calibrationReviews(localStorage).get(r.id));
+window.velocityDisplayRecord=r=>tracking.workoutDisplayRecord(r,tracking.calibrationReviews(localStorage).get(r.id));
+window.velocityHistoryRecord=r=>displayRecord(r,tracking.calibrationReviews(localStorage).get(r.id));
 window.PredictHistory=predictHistory;
 window.AretePredictUI={ exerciseProfileHtml };
 window.VelocityReadiness=readiness;

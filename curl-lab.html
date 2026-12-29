@@ -490,7 +490,7 @@ import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity
 import { putClip, setClipCode, getClipBlob, linkClip } from './features/velocity/services/clipVault.js';
 import { putRaw } from './features/velocity/services/calibrationRaw.js';
 import { listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
-import { parseWorkoutContext, attachTrackedSet, attachChainedSet, peekChainTarget, setChainTargetWeight, canonicalExerciseId, gatherPredictionHistory } from './features/velocity/services/workout.js';
+import { parseWorkoutContext, liveDestination, attachTrackedSet, attachChainedSet, peekChainTarget, setChainTargetWeight, canonicalExerciseId, gatherPredictionHistory } from './features/velocity/services/workout.js';
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
 import { coachMetrics, renderCoachMetrics } from './features/velocity/services/coachMetrics.js';
 import { predictionsForSet } from './features/velocity/services/predictions.js';
@@ -928,6 +928,7 @@ let stopFrames = () => {};
 const fstats = createFrameStats();
 let lastInferMs = null, lastLagMs = null, captureAt = null;
 const workoutContext = parseWorkoutContext(location.search);
+let liveTarget=null;
 // Chain mode: the camera stays on for every set of the exercise (features/velocity/services/setChain.js).
 const CHAIN_ID = (() => { const c = new URLSearchParams(location.search).get('chain'); return workoutContext && c && /^[\w-]{1,200}$/.test(c) ? c : null; })();
 const chainCtx = CHAIN_ID ? { ...workoutContext, chainId: CHAIN_ID } : null;
@@ -1830,6 +1831,10 @@ async function freshModels() {
 }
 
 function begin({ stepped = false } = {}) {
+  liveTarget=null;
+  if (!workoutContext && !PLANQ.has('workout') && source==='camera' && !demo && !CALIB && !LAB && !stepped) {
+    try { liveTarget=liveDestination(localStorage,diagName()); } catch {}
+  }
   if (!EX.pullup) beep(660, 0.04);
   startRecording();
   if (LAB) { LAB.rec.reset(); LAB.rec.setOffset(recT0); LAB.camera = stream?.getVideoTracks?.()[0]?.getSettings?.() || null; }
@@ -2517,7 +2522,7 @@ function showRest(summary, saved) {
   if (peek.ok && Number.isFinite(peek.weight)) setKg(peek.weight);
   $('rest-next').textContent = peek.ok ? `Next: set ${peek.n}${peek.added ? ' (extra)' : ''}` : peek.reason;
   $('rest-kg').value = peek.ok && Number.isFinite(peek.weight) ? peek.weight : '';
-  const loss = saved?.record ? displayRecord(saved.record).lossPct : null;
+  const loss = saved?.attached?.ok ? saved.attached.set.velocityLossPct : saved?.record ? displayRecord(saved.record).lossPct : null;
   $('rest-last').textContent = !summary ? 'No reps in that set, so nothing was saved.'
     : saved?.attached?.ok ? `Set ${saved.attached.n} saved: ${summary.counted} reps${Number.isFinite(loss) ? ` · ${Math.round(loss)}% speed loss` : ''}${vlCtl?.summary().status === 'ok' && Number.isFinite(loss) ? (vlCtl.summary().reached ? ` · ${VL_STOP}% limit reached at rep ${vlCtl.summary().crossedAtRep}` : ` · ${VL_STOP}% limit not reached`) : ''}`
     : (saved?.attached?.reason || 'This set could not be saved to the workout.');
@@ -2885,10 +2890,13 @@ function persistTrackedSet(updateTypedRir = false) {
   const record = currentLiveRecord();
   let saved = false;
   try { saveSetRecord(localStorage, record); saved = true; } catch {}
-  const attached = !workoutContext ? null
+  const target=workoutContext || liveTarget;
+  const attached = !target ? null
     : chainCtx ? attachChainedSet(localStorage, chainCtx, record, { updateTypedRir, endedAt: chainEndedAt ?? Date.now(), restSec: chainRestSec ?? undefined })
-    : attachTrackedSet(localStorage, workoutContext, record, { updateTypedRir });
-  $('workout-save').textContent = attached?.ok ? 'Saved to this workout set. Review load and effort in the logger.'
+    : attachTrackedSet(localStorage, target, record, { updateTypedRir, live:source==='camera' && !demo && !CALIB && !LAB });
+  if(liveTarget && attached?.ok)$('workout-return').hidden=false;
+  const drop=attached?.set?.velocityLossPct;
+  $('workout-save').textContent = attached?.ok ? `Saved to workout · ${record.counted} reps · ${Number.isFinite(drop)?Math.round(drop)+'% velocity loss':'Velocity loss unavailable'}`
     : attached ? `${attached.reason} ${saved ? 'A separate copy is saved on this device.' : 'Storage is unavailable; keep this page open.'}`
     : saved ? 'Set measurements saved on this device.' : 'Storage is unavailable. Keep this page open to review your results.';
   return { record, attached };

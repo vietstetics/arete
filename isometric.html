@@ -518,6 +518,7 @@ $('end').addEventListener('click', () => {
   if (!pushes.length) { $('setup').hidden = false; phase = 'idle'; drawGhost(); return; }
   $('finish').hidden = false; $('sheet').scrollTop = 0;
   setStatus('Set finished');
+  if(source==='camera' && context && pushes.every(p=>p.durationSec>0 && !p.flags.length))savePushes(true);
 });
 
 // ── Readouts ─────────────────────────────────────────────
@@ -570,7 +571,8 @@ function renderPushes() {
 
 // ── Save ─────────────────────────────────────────────────
 let savedId = null;
-$('save').addEventListener('click', () => {
+$('save').addEventListener('click', () => savePushes(false));
+function savePushes(automatic) {
   if (!pushes.length) return;
   if (source === 'demo') {
     $('save-msg').className = 'msg'; $('save-msg').textContent = 'Demo: nothing was saved. Start the camera for a real set.';
@@ -588,12 +590,12 @@ $('save').addEventListener('click', () => {
     const r = attachIsoSet(localStorage, context, record);
     msg.className = 'msg ' + (r.ok ? 'ok' : 'err');
     msg.textContent = r.ok ? 'Saved to your set: ' + isoSummary(record) : r.reason + (kept ? ' The pushes are kept on this phone.' : '');
-    if (r.ok) setTimeout(() => location.replace('workouts.html'), 900);
+    if (r.ok && !automatic) setTimeout(() => location.replace('workouts.html'), 900);
   } else {
     msg.className = 'msg ' + (kept ? 'ok' : 'err');
     msg.textContent = kept ? 'Saved on this phone: ' + isoSummary(record) : 'Couldn’t save. This phone’s storage may be full.';
   }
-});
+}
 
 // ── Demo ─────────────────────────────────────────────────
 // A made-up lifter, side-on, run through the same analysis as the camera: hold lightly, three beeps,

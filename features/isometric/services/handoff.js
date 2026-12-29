@@ -57,6 +57,11 @@ export function attachIsoSet(storage, context, record) {
     if (set.isometric && !duplicate) set.isometricHistory = [...(Array.isArray(set.isometricHistory) ? set.isometricHistory : []), set.isometric];
     set.isometric = { ...record, exercise: exercise.name, workoutId: workout.id, workoutExerciseId: exercise.id, setId: set.id, captureId: context.captureId, label: 'estimate' };
     set.reps = record.pushes.length;
+    if(record.source==='camera' && !duplicate){
+      set.completed=true;
+      set.completedAt=record.at || Date.now();
+      set.chainTicked=true;
+    }
     if (Number.isFinite(record.rpe) && record.rpe >= 1 && record.rpe <= 10) {
       set.reportedEffort = { ...(set.reportedEffort || {}), rpe: record.rpe, enteredAs: 'rpe', at: record.at || Date.now() };
       set.rpe = record.rpe;

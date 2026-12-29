@@ -30,10 +30,10 @@ export function sideLock(right,left){
 
 // The live fallback measures change in separation, not cable or bar travel.
 // Differentiating a scalar distance also cancels camera rotation between frames.
-export function separationTracker(){
+export function separationTracker(onSample){
   let samples=[];
   return (world,image,pair,t)=>{
-    const reject=()=>{samples=[];return null};
+    const reject=()=>{samples=[];onSample?.(null);return null};
     if(!Number.isFinite(t)||!pair.every(i=>{
       const p=image?.[i],q=world?.[i];
       return p?.visibility>=.8 && p.x>.02 && p.x<.98 && p.y>.02 && p.y<.98 &&
@@ -44,6 +44,10 @@ export function separationTracker(){
     const last=samples.at(-1);
     if(last && (t<=last.t || t-last.t>.12 || Math.abs(d-last.d)>5*(t-last.t)+.025))return reject();
     samples.push({t,d});
+    if(samples.length>=3){
+      const three=samples.slice(-3);
+      onSample?.({t:three[1].t,d:three.map(s=>s.d).sort((a,b)=>a-b)[1]});
+    }
     samples=samples.filter(s=>t-s.t<=.25);
     if(samples.length<5||t-samples[0].t<.14)return null;
     const avg=k=>samples.reduce((sum,s)=>sum+s[k],0)/samples.length;
@@ -54,4 +58,51 @@ export function separationTracker(){
     if(samples.some(s=>Math.abs(s.d-md-rate*(s.t-mt))>.035))return null;
     return Math.abs(rate);
   };
+}
+
+// Experimental two-point motion. Start at rest, then measure the first
+// stroke and require a return. This is not the load's concentric speed.
+export function motionCycles(){
+  const reps=[];
+  let still=[],origin,last,peak,start,sign;
+  function reset(){
+    still=[];
+    origin=last=peak=start=sign=null;
+  }
+  reset();
+  function sample(p){
+    if(!p || (last && (p.t<=last.t || p.t-last.t>.12)))return reset();
+    const prev=last;
+    last=p;
+    if(origin==null){
+      still.push(p);
+      if(Math.abs(still[0].d-p.d)>.015)still=[p];
+      if(p.t-still[0].t>=.4)origin=still.reduce((a,b)=>a+b.d,0)/still.length;
+      return;
+    }
+    const delta=p.d-origin;
+    if(!start){
+      if(Math.abs(delta)<.02)return;
+      sign=Math.sign(delta);
+      start=prev;
+      peak=p;
+      return;
+    }
+    if(p.t-start.t>10)return reset();
+    if((p.d-peak.d)*sign>0)peak=p;
+    const range=(peak.d-origin)*sign;
+    if(delta*sign>Math.max(.015,.12*range))return;
+    const seconds=peak.t-start.t;
+    const reference=reps[0];
+    if(range>=.08 && seconds>=.18 && seconds<=5 && p.t-peak.t>=.15 &&
+        (!reference || (reference.direction===sign && range>=.75*reference.range && range<=1.3*reference.range))){
+      reps.push({range,seconds,direction:sign,speed:range/seconds});
+    }
+    start=peak=null;
+  }
+  function summary(){
+    const best=Math.max(...reps.map(r=>r.speed));
+    return {reps:reps.slice(),lossPct:reps.length>1?100*(1-reps.at(-1).speed/best):null};
+  }
+  return {sample,summary,ready:()=>origin!=null};
 }

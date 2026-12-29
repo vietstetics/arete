@@ -30,6 +30,15 @@ test('prepareIsoTracking opens the isometric page for isometric exercises only',
   assert.equal(parseIsoContext('workout=w1&exercise=e1'), null);
 });
 
+test('a live hold counts pushes without inventing a velocity loss or resetting rest on effort edits',()=>{
+  const {s,ctx}=launch(workout());
+  const take=record('live',{source:'camera'});
+  const first=attachIsoSet(s,ctx,take);
+  assert.equal(first.set.completed,true);
+  assert.equal(first.set.reps,2);
+  assert.equal(first.set.velocityLossPct,undefined);
+  assert.equal(attachIsoSet(s,ctx,{...take,at:2000}).set.completedAt,1000);
+});
 test('attachIsoSet writes the pushes, the rating and the push count, and keeps the typed load', () => {
   const { s, ctx } = launch(workout());
   const res = attachIsoSet(s, ctx, record());

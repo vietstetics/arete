@@ -1,10 +1,14 @@
 import { shaftReader, landmineReps } from '../features/velocity/services/landmine.js';
 import { createFrameGrabber } from '../features/velocity/services/live/frameGrabber.js';
+import { buildSetRecord, saveSetRecord } from '../features/velocity/services/record.js';
+import { liveDestination, attachTrackedSet } from '../features/velocity/services/workout.js';
 
 const el=id=>document.getElementById(id);
 const video=document.querySelector('video'), canvas=document.querySelector('canvas');
 const ctx=canvas.getContext('2d'), grabber=createFrameGrabber();
 const status=text=>{ el('status').textContent=text; };
+const exercise='Landmine Press';
+let target=null;
 let stream,url,request,reader,pivot,running=false,finished=false,samples=[],radius,session=0;
 function stop() {
   running=false;
@@ -29,6 +33,7 @@ function display() {
     li.textContent=r.mean.toFixed(2)+' m/s · '+(r.end-r.start).toFixed(2)+' s · '+rom;
     return li;
   }));
+  return reps;
 }
 function reset() {
   reader=pivot=null;
@@ -50,13 +55,25 @@ function finish(message) {
   finished=true;
   if (request!=null) video.cancelVideoFrameCallback(request);
   video.pause();
-  display();
+  const reps=display();
   if (stream) stream.getTracks().forEach(t=>t.stop());
   el('clear').disabled=!url;
   el('run').disabled=true;
   el('run').textContent='Done';
   const gap=samples.some((p,i)=>!Number.isFinite(p.angle) || (i && p.t-samples[i-1].t>0.085));
   status(message || (gap?'Bar or frames lost. Check the count.':'Set complete. Review your reps below.'));
+  if(!stream || message || !reps.length)return;
+  const rows=reps.map((r,i)=>({n:i+1,result:'counted',velocity:'ok',isStandard:i===0,
+    tStart:r.start,tEnd:r.end,T:r.end-r.start,mcv:r.mean,distance:r.rise}));
+  const rec=buildSetRecord({rows,scaled:true,tracker:{source:'landmine',id:'shaft-vertical'},
+    calibration:{radiusM:radius,validated:false},quality:{invalid:gap,estimate:true}},
+    {id:'landmine-'+Date.now(),lift:'landmine',exercise});
+  let saved=false;
+  try {saveSetRecord(localStorage,rec);saved=true;} catch {}
+  const attached=target && attachTrackedSet(localStorage,target,rec,{live:true});
+  const loss=gap?null:rec.lossPct;
+  const destination=attached?.ok?'Saved to workout':saved?'Saved to Velocity':'Could not save';
+  status(destination+' · '+(Number.isFinite(loss)?Math.round(loss)+'% vertical velocity loss':gap?'Frames lost. Check the count.':'Velocity loss unavailable'));
 }
 // Revisit only dropped intervals after normal-speed playback. Never insert
 // synthetic positions or bridge an occlusion with an invented measurement.
@@ -174,6 +191,8 @@ el('run').onclick=async()=>{
   el('length').disabled=el('clear').disabled=true;
   el('run').textContent='End set';
   running=true;
+  target=null;
+  if(stream)try{target=liveDestination(localStorage,exercise);}catch{}
   const id=session;
   video.onended=()=>url?recover(id):finish();
   request=video.requestVideoFrameCallback(tick);

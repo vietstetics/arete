@@ -1,6 +1,29 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {separationTracker,sideLock} from '../motion.js';
+import {separationTracker,sideLock,motionCycles} from '../motion.js';
+
+test('body motion counts full returns, ignores partials and never bridges missing frames',()=>{
+  const c=motionCycles();
+  let i=0;
+  const point=d=>c.sample({d,t:i++/30});
+  function stroke(n,range=.3){
+    for(let j=1;j<=n;j++)point(.6-range*j/n);
+    for(let j=1;j<=n;j++)point(.6-range*(1-j/n));
+  }
+  for(let j=0;j<20;j++)point(.6);
+  assert.ok(c.ready());
+  stroke(15);
+  assert.equal(c.summary().lossPct,null);
+  stroke(15,.1);
+  stroke(30);
+  assert.equal(c.summary().reps.length,2);
+  assert.ok(Math.abs(c.summary().lossPct-50)<5);
+  point(.45);
+  c.sample(null);
+  point(.6);
+  assert.equal(c.summary().reps.length,2);
+  assert.equal(c.ready(),false);
+});
 
 test('the clearest side locks even if visibility reverses',()=>{
   const choose=sideLock([0,1],[2,3]);

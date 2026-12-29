@@ -2,6 +2,7 @@
 // A capture token also prevents an old camera tab overwriting a newer take.
 import { velocitySourceFor } from './sources.js';
 import { listSetRecords } from './record.js';
+import { analyze, displayRecord } from './analytics.js';
 import { cameraPlanFor, cameraAvailable, savedChoice, saveChoice } from './cameraPlan.js';
 
 export { cameraPlanFor, cameraAvailable, savedChoice, saveChoice };
@@ -152,7 +153,9 @@ export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId =
   set.failureEndpoint = null;
   set.tested1RM = null;
   const params = new URLSearchParams({ ex: mode, workout: workout.id, exercise: exerciseId, set: setId, capture: captureId });
-  if (chain) { exercise.velocityChainId = captureId; delete exercise.velocityChainNextKg; params.set('chain', captureId); }
+  delete exercise.velocityChainId;
+  delete exercise.velocityChainNextKg;
+  if (chain) { exercise.velocityChainId = captureId; params.set('chain', captureId); }
   params.set('exerciseName', exercise.name);
   const context = predictionContextFor(workout, exercise, { userId });
   if (context.userId) { params.set('userId', context.userId); workout.userId = context.userId; }
@@ -176,6 +179,30 @@ export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId =
   if (plan && !plan.ready) { params.delete('ex'); params.set('profile', plan.profile.id); return `camera-setup.html?${params}`; }
   if (plan) applyPlan(params, plan);
   return `curl-lab.html?${params}`;
+}
+
+// The live dial can show the machine estimate instead of the joint trace.
+// Project a consistent series for the logger only, preserving raw observations.
+export function workoutDisplayRecord(record,review){
+  const view=displayRecord(record,review);
+  const rows=view.reps.filter(r=>r.result==='counted');
+  if(record.trackingProfile?.speedOff || record.quality?.invalid || record.quality?.cameraMoved ||
+     record.measurementQuality?.class==='rejected')return {...view,lossPct:null};
+  const field=['machineStackMps','tbarStackMps','pushdownStackMps','flyVbtMps']
+    .find(k=>rows.some(r=>Number.isFinite(r[k])));
+  if(!field && record.units!=='relative')return view;
+  if(record.units==='relative' && analyze(record).mixed)return {...view,lossPct:null};
+  const metric=field || 'rel';
+  const usable=r=>r.velocity==='ok' && !r.excludedFromSummary && !r.estimate && r.cameraView?.ok!==false &&
+    !['rejected','elevated'].includes(r.measurementQuality?.class) && Number.isFinite(r[metric]) && r[metric]>0;
+  const series=rows.filter(usable).map(r=>r[metric]);
+  // A partial stack series cannot be completed with a hand speed.
+  if(field && (series.length!==rows.length || (rows.length>1 && !Number.isFinite(view.lossPct))))return {...view,lossPct:null};
+  const best=series.length?Math.max(...series):null;
+  const lossPct=series.length>=2?100*(1-series.at(-1)/best):null;
+  if(!field)return {...view,lossPct};
+  return {...view,lossPct,best,units:'m/s',stackEstimate:true,
+    reps:view.reps.map(r=>r.result==='counted'?{...r,mcv:r[field]}:r)};
 }
 
 // Writes a finished take into a set. Retakes keep earlier measurements; typed load is never replaced.
@@ -208,7 +235,34 @@ function fillSet(workout, exercise, set, record, captureId, { duplicate = false,
   if (record.predictions) set.predictions = record.predictions;
   if (record.evaluation || record.predictionEvaluation) set.evaluation = record.evaluation || record.predictionEvaluation;
   set.reps = record.counted;
+  const loss=workoutDisplayRecord(record).lossPct;
+  set.velocityLossPct = Number.isFinite(loss) ? Math.round(loss*1000)/1000 : null;
+  if (exercise.unilateral) {
+    const counted = record.reps.filter(r=>r.result==='counted');
+    const left = counted.filter(r=>r.side==='L'||r.side==='both').length;
+    const right = counted.filter(r=>r.side==='R'||r.side==='both').length;
+    if (left || right) {
+      if (left) set.repsL=left;
+      if (right) set.repsR=right;
+      set.reps=Math.min(...[set.repsL,set.repsR].filter(Number.isFinite));
+    }
+  }
   delete set.velocityCaptureId;
+}
+
+// Standalone live cameras only join an exact, unique exercise. Keep a
+// snapshot to avoid overwriting changes made while the camera was open.
+export function liveDestination(storage,name){
+  try {
+    const workout=JSON.parse(storage.getItem(ACTIVE_WORKOUT_KEY));
+    const key=identity(name);
+    if(!key || !workout?.id || workout.completedAt || workout.paused)return null;
+    const matches=workout.exercises.filter(e=>identity(e.name)===key);
+    if(matches.length!==1 || !matches[0].id)return null;
+    const exercise=matches[0], set=exercise.sets.find(s=>!s.completed);
+    if(!set?.id || set.velocity || set.velocityCaptureId || set.isometric || [set.reps,set.repsL,set.repsR].some(n=>n!=null && n!==''))return null;
+    return {workoutId:workout.id,exerciseId:exercise.id,setId:set.id,standalone:key,snapshot:JSON.stringify(set)};
+  } catch {return null;}
 }
 
 /**
@@ -216,7 +270,7 @@ function fillSet(workout, exercise, set, record, captureId, { duplicate = false,
  * writes anything; the camera can still keep the standalone velocity record.
  * Retakes retain earlier measurements and never replace typed effort or load.
  */
-export function attachTrackedSet(storage, context, record, { updateTypedRir = false } = {}) {
+export function attachTrackedSet(storage, context, record, { updateTypedRir = false, live = false, endedAt = Date.now() } = {}) {
   if (!context) return { ok: false, reason: 'No workout set was selected.' };
   if (!record?.id || !Array.isArray(record.reps) || !record.reps.length || !Number.isInteger(record.counted) || record.counted < 0) return { ok: false, reason: 'There are no completed reps to save.' };
   try {
@@ -226,9 +280,20 @@ export function attachTrackedSet(storage, context, record, { updateTypedRir = fa
     const set = exercise?.sets?.find((s) => s.id === context.setId);
     if (!set) return { ok: false, reason: 'The original exercise or set was removed.' };
     const duplicate = set.velocity?.id === record.id && set.velocity.captureId === context.captureId;
-    if (!duplicate && (!context.captureId || set.velocityCaptureId !== context.captureId)) return { ok: false, reason: 'A newer tracking attempt was opened for this set.' };
+    if (live && (!record.counted || record.synthetic))return {ok:false,reason:'No completed live reps to log.'};
+    if (context.standalone) {
+      if (!live || workout.paused || identity(record.exercise)!==context.standalone || identity(exercise.name)!==context.standalone ||
+          (!duplicate && (context.snapshot!==JSON.stringify(set) || workout.exercises.filter(e=>identity(e.name)===context.standalone).length!==1)))
+        return {ok:false,reason:'The workout destination changed.'};
+    } else if (!duplicate && (!context.captureId || set.velocityCaptureId !== context.captureId)) return { ok: false, reason: 'A newer tracking attempt was opened for this set.' };
     if (duplicate && set.velocityCaptureId && set.velocityCaptureId !== context.captureId) return { ok: false, reason: 'A newer tracking attempt was opened for this set.' };
     fillSet(workout, exercise, set, record, context.captureId, { duplicate, updateTypedRir });
+    if(live && !duplicate){
+      if((set.weight==='' || set.weight==null) && Number.isFinite(record.loadKg))set.weight=record.loadKg;
+      set.completed=true;
+      set.completedAt=endedAt;
+      set.chainTicked=true;
+    }
     storage.setItem(ACTIVE_WORKOUT_KEY, JSON.stringify(workout));
     return { ok: true, duplicate, workout, exercise, set };
   } catch {
@@ -288,7 +353,7 @@ export function setChainTargetWeight(storage, context, kg) {
  * (chainTicked) when you return.
  */
 export function attachChainedSet(storage, context, record, { endedAt = Date.now(), restSec, updateTypedRir = false } = {}) {
-  if (!record?.id || !Array.isArray(record.reps) || !record.reps.length || !Number.isInteger(record.counted) || record.counted < 0) return { ok: false, reason: 'There are no completed reps to save.' };
+  if (!record?.id || !Array.isArray(record.reps) || !record.reps.length || !Number.isInteger(record.counted) || record.counted < 1) return { ok: false, reason: 'There are no completed reps to save.' };
   try {
     const o = chainOpen(storage, context); if (!o.ok) return o;
     const { workout, exercise } = o;

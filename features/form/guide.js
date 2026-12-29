@@ -30,8 +30,10 @@
     e.secondary=groups.slice(1);
   }
   window.FormGuide={find,names:catalog.map(e=>e.name)};
-  window.FormGuide.track=async name=>{
-    try { (await import('./live.js')).showTracker(find(name)); }
+  window.FormGuide.track=async (name,exerciseId)=>{
+    const target=window.workoutTrackerFor?.(name,exerciseId);
+    if(target?.launch)return target.launch();
+    try { (await import('./live.js')).showTracker(find(name),target?.save); }
     catch { (window.toast||window.alert)('Unable to open body tracking. Check your connection.'); }
   };
   const byId=new Map(catalog.map(e=>[e.id,e]));
@@ -120,7 +122,9 @@
       '<form-demo data-id="'+entry.id+'"></form-demo><p>Drag to rotate · Pinch to zoom</p>'+
       '<p>Average over the full animation, including the return. This is not your lift speed.</p>'+
       '<div class="fg-controls"><button data-track>Track body motion</button></div><button class="fg-confirm"></button>';
-    dialog.querySelector('[data-track]').onclick=()=>{dialog.close();FormGuide.track(name)};
+    const track=dialog.querySelector('[data-track]');
+    if(window.workoutTrackerFor?.(name)?.launch)track.textContent='Track live set';
+    track.onclick=()=>{dialog.close();FormGuide.track(name)};
     dialog.querySelector('strong').textContent=entry.name;
     dialog.querySelector('header button').onclick=()=>dialog.close();
     const action=dialog.querySelector('.fg-confirm');
