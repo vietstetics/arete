@@ -400,6 +400,7 @@ input,select,textarea{font-family:inherit}
 .set-calibration label{display:flex;align-items:center;gap:7px;margin:8px 0;flex-wrap:wrap}
 .set-calibration input[type=number]{width:88px;padding:6px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--t1)}
 .set-calibration select{max-width:100%;padding:6px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--t1)}
+.set-calibration textarea{width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--t1);font:inherit}
 .ex-equipment{font-size:11.5px;color:var(--t2);margin:6px 0 9px}
 .ex-equipment input{width:100%;padding:6px 8px;border:1px solid var(--bd);border-radius:7px;margin-top:4px;background:var(--bg);color:var(--t1)}
 </style>
@@ -1423,7 +1424,14 @@ function renderTrackedSet(ex,s){
     <details class="set-calibration"><summary>Reported effort &amp; optional calibration</summary>
       <label>Reported RPE <input id="rpe-${s.id}" type="number" min="1" max="10" step="0.5" inputmode="decimal" value="${s.reportedEffort?.rpe??''}" placeholder="Optional" oninput="setEffort('${ex.id}','${s.id}','rpe',this.value)"></label>
       <label>RIR endpoint <select onchange="setCalibrationField('${ex.id}','${s.id}','endpoint',this.value)"><option value="">Not specified</option><option value="technical"${endpoint==='technical'?' selected':''}>Technical: next rep breaks the standard</option><option value="momentary"${endpoint==='momentary'?' selected':''}>Momentary: no further full rep possible</option></select></label>
-      <label class="calibration-check"><input type="checkbox" ${s.failureEndpoint?.verified?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','failure',this.checked)"> I reached and verified this endpoint</label>
+      <label class="calibration-check"><input type="checkbox" id="endpoint-${s.id}" ${s.failureEndpoint?.verified?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','failure',this.checked)"> I reached this endpoint without assistance</label>
+      ${s.velocity?.units==='m/s'?`<details><summary>Vitruve · ${s.velocity.effortReference?'Paired':'Pair this set'}</summary>
+        <label>Mean concentric speed in m/s, one rep per line, in camera order
+        <textarea id="reference-${s.id}" rows="4" placeholder="0.62&#10;0.58">${esc(s.velocity.effortReference?.speeds?.join('\n')||'')}</textarea></label>
+        <p>Only pair if the measurement point, direction and every rep match the camera.</p>
+        <button type="button" class="btn btn-s btn-xs" onclick="pairEffortSet('${ex.id}','${s.id}')">Confirm matching reps</button>
+        ${s.velocity.effortReference?`<button type="button" class="btn btn-s btn-xs" onclick="pairEffortSet('${ex.id}','${s.id}',true)">Remove pairing</button>`:''}
+      </details>`:''}
       <label class="calibration-check"><input type="checkbox" ${s.maximalIntent?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','maximalIntent',this.checked)"> Maximal intended concentric effort</label>
       <label class="calibration-check"><input type="checkbox" ${s.tested1RM?.verified?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','tested1RM',this.checked)"> Successful maximal single (actual tested 1RM)</label>
       <label class="calibration-check"><input type="checkbox" ${s.predictCalibration?.protocol==='load-velocity'?'checked':''} onchange="setCalibrationField('${ex.id}','${s.id}','predictCalibration',this.checked)"> Load–velocity calibration set: rested, every rep as fast as possible (ARETE Predict)</label>
@@ -1488,6 +1496,11 @@ function veloLine(r){
   const n=r.counted, bits=[`${n} rep${n===1?'':'s'}`];
   if(r.units==='m/s'&&Number.isFinite(r.best)) bits.push(`best ≈${r.best.toFixed(2)} m/s`);
   bits.push(Number.isFinite(r.lossPct)?`${Math.round(r.lossPct)}% velocity loss`:'Velocity loss unavailable');
+  const tracking=window.VelocityWorkout;
+  const effort=tracking?.effortText(tracking.savedEffort(r));
+  if(effort) bits.push(effort);
+  const reported=tracking?.ratingText(r.reportedEffort);
+  if(reported) bits.push(reported);
   if(r.lens==='0.5x') bits.push('0.5× lens');
   return bits.join(' · ');
 }
@@ -1590,15 +1603,27 @@ function setSides(eid,on){
 }
 // Actual reports stay independent; legacy scalar fields retain their existing
 // approximate conversion only when the other value was not explicitly reported.
+function conflictsWithEndpoint(report){
+  return report?.rir>0 || (Number.isFinite(report?.rpe) && report.rpe<10) || ['4+','Unsure'].includes(report?.choice);
+}
 function setEffort(eid,sid,f,v){
   const ex=findEx(eid), s=ex.sets.find(x=>x.id===sid);
   const num=v===''?null:Math.max(f==='rpe'?1:0,Math.min(10,parseFloat(v)));
   if(num!==null&&!Number.isFinite(num)) return;
   s.reportedEffort={...(s.reportedEffort||{rir:null,rpe:null}),[f]:num,enteredAs:f,at:Date.now()};
+  delete s.reportedEffort.choice;
+  if(s.failureEndpoint?.verified && conflictsWithEndpoint(s.reportedEffort)){
+    s.failureEndpoint=null;
+    const check=document.getElementById('endpoint-'+sid);
+    if(check)check.checked=false;
+  }
   s[f]=num===null?'':num;
   const other=f==='rpe'?'rir':'rpe';
   if(!Number.isFinite(s.reportedEffort[other])) s[other]=num===null?'':Math.round((10-num)*2)/2;
-  if(s.velocity) s.velocity.typedRir=Number.isFinite(s.reportedEffort.rir)?s.reportedEffort.rir:null;
+  if(s.velocity) {
+    s.velocity.typedRir=Number.isFinite(s.reportedEffort.rir)?s.reportedEffort.rir:null;
+    s.velocity.reportedEffort=s.reportedEffort;
+  }
   refreshSetPrediction(ex,s);
   saveActive();
 }
@@ -1609,7 +1634,7 @@ function loggedPredictionRecord(ex,s,workout=active){
     reps:s.velocity?.reps||[],counted:s.velocity?.counted??number(s.reps),completedReps:number(s.reps),loadKg:number(s.weight),
     source:s.velocity?.source||'manual-log',units:s.velocity?.units||'none',metric:s.velocity?.metric||null,
     userId:s.velocity?.userId||workout?.userId||(workout===active?trainingUserId():null),exercise:ex.name,exerciseId:tracking?.canonicalExerciseId(ex.name),
-    equipmentKey:tracking?.equipmentKeyFor(ex),sessionId:workout?.id,
+    equipmentKey:s.velocity?.equipmentKey || tracking?.equipmentKeyFor(ex),sessionId:workout?.id,
     reportedEffort:s.reportedEffort||s.velocity?.reportedEffort||null,rirEndpoint:s.rirEndpoint||null,
     failureEndpoint:s.failureEndpoint||null,tested1RM:s.tested1RM||null,maximalIntent:s.maximalIntent===true,predictCalibration:s.predictCalibration||null,
     ...(Number.isFinite(s.restSec)?{restSec:s.restSec,restMethod:s.restMethod||null}:{}),predictions:s.predictions||s.velocity?.predictions||null};
@@ -1640,17 +1665,33 @@ function refreshSetPrediction(ex,s){
 }
 function setEquipmentVariation(eid,value){
   const ex=findEx(eid); ex.equipmentKey=value.trim()||null;
-  ex.sets.forEach(s=>refreshSetPrediction(ex,s)); saveActive(); renderLog();
+  ex.sets.forEach(s=>{
+    if(s.velocity)s.velocity.equipmentKey=window.VelocityWorkout?.equipmentKeyFor(ex) || null;
+    refreshSetPrediction(ex,s);
+  }); saveActive(); renderLog();
+}
+function pairEffortSet(eid,sid,remove=false){
+  const s=findEx(eid)?.sets.find(x=>x.id===sid), tracking=window.VelocityWorkout;
+  if(!s?.velocity || !tracking)return;
+  if(remove) delete s.velocity.effortReference;
+  else {
+    const text=document.getElementById('reference-'+sid).value;
+    const ref=tracking.referenceFor(s.velocity,tracking.parseVitruve(text).map(r=>r.mv),s.velocity.code);
+    if(!ref || +s.reps!==ref.speeds.length){toast('Check that every camera rep has one matching Vitruve speed');return;}
+    s.velocity.effortReference=ref;
+  }
+  saveActive(); renderLog(); toast(remove?'Pairing removed':'Vitruve readings saved');
 }
 function setCalibrationField(eid,sid,field,value){
   const ex=findEx(eid),s=ex.sets.find(x=>x.id===sid);
   if(field==='endpoint'){
     s.rirEndpoint=['technical','momentary'].includes(value)?value:null;
-    if(s.failureEndpoint) s.failureEndpoint=s.rirEndpoint?{...s.failureEndpoint,type:s.rirEndpoint,at:Date.now()}:null;
+    s.failureEndpoint=null;
   } else if(field==='failure'){
     if(value&&!s.rirEndpoint){ toast('Choose the endpoint that was reached'); renderLog(); return; }
+    if(value&&conflictsWithEndpoint(s.reportedEffort)){toast('Check your reported effort before confirming failure');renderLog();return;}
     if(value&&!(+s.reps>0)){ toast('Log the completed reps before verifying the endpoint'); renderLog(); return; }
-    s.failureEndpoint=value?{verified:true,type:s.rirEndpoint,at:Date.now()}:null;
+    s.failureEndpoint=value?{verified:true,unassisted:true,type:s.rirEndpoint,at:Date.now()}:null;
   } else if(field==='tested1RM'){
     if(value&&!(+s.reps===1&&+s.weight>0&&(!s.velocity||s.velocity.counted===1))){ toast('A tested 1RM is one successful repetition with a recorded load'); renderLog(); return; }
     s.tested1RM=value?{verified:true,loadKg:+s.weight,at:Date.now()}:null;
@@ -1660,6 +1701,10 @@ function setCalibrationField(eid,sid,field,value){
     s.predictCalibration=value?{protocol:'load-velocity',rested:true,version:1,at:Date.now()}:null;
     if(value) s.maximalIntent=true;
   } else if(field==='maximalIntent'){ s.maximalIntent=!!value; if(!value) s.predictCalibration=null; }
+  if(s.velocity){
+    if(field==='endpoint' && s.rirEndpoint!==s.velocity.rirEndpoint)delete s.velocity.personalEffort;
+    Object.assign(s.velocity,{rirEndpoint:s.rirEndpoint||null,failureEndpoint:s.failureEndpoint||null,maximalIntent:s.maximalIntent===true});
+  }
   refreshSetPrediction(ex,s); saveActive(); renderLog();
 }
 function toggleType(eid,sid){ const s=findEx(eid).sets.find(s=>s.id===sid); s.type = s.type==='working'?'warmup':'working'; saveActive(); renderLog(); }

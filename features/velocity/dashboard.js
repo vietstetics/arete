@@ -1,4 +1,4 @@
-import { gatherPredictionHistory } from './services/workout.js';
+import { gatherPredictionHistory, savedEffort, effortText, ratingText } from './services/workout.js';
 import { analyze, benchmark, matches, targets, targetKey } from './services/analytics.js';
 import { currentProfiles } from '../predict/services/strength.js';
 import { predictionsForSet } from './services/predictions.js';
@@ -63,7 +63,9 @@ function analysis(r,sets) {
       ['Distance (m)',num(current.rom,3)],['Range change',reference&&current.rom?signed(100*(current.rom/reference.rom-1)):'—'],
       ['Lifting (s)',num(current.concentricSec)],['Lowering (s)',num(current.eccentricSec)],['Pause (s)',num(current.pauseSec)],['Start (s)',num(current.t)]])+
       (r.record.reviewId?`<a href="calibrate.html?edit=${encodeURIComponent(r.record.reviewId)}">Open calibration review</a>`:'')):'';
+  const effort=[effortText(savedEffort(r.record)),ratingText(r.record.reportedEffort)].filter(Boolean).join(' · ');
   return panel('Rep speeds',select('Recorded set',sets,r,v=>{focused=v;rep=null;},(v,i)=>`Set ${v.set.setNumber??i+1} · ${load(v)}`)+
+    (effort?`<p>${esc(effort)}</p>`:'')+
     `<p>Tap a rep for details · m/s · ${valid.length} of ${set.reps.length} usable${line?' · '+limit+'% loss target':''}</p>
     <div class="rep-scroll"><div class="reps">${bars}${line}</div></div>`+
     (mixed?'<p>Load changed. Only individual reps are shown.</p>':stats([['First',num(r.first?.mcv)],['Best',best?'#'+best.index+' · '+num(best.mcv):'—'],['Final',num(r.final?.mcv)],['Mean',num(r.mean,3)],['End loss',pct(r.end)],['Maximum loss',pct(r.maximum)],...(prev?.best && best?[['Decline from set '+(sets.indexOf(prev)+1),signed(100*(1-best.mcv/prev.best.mcv))]]:[])]))+
@@ -140,6 +142,7 @@ function render() {
     const pred=last.key && last.set.scale.referenceValidated ? predictionsForSet(last.record,prior.map(r=>r.record),{experimental:false,measuredMaxima:measuredMaxima(localStorage)}) : null;
     const estimate=(item,unit)=>item?.status==='available' && item.range ? `${num(item.range[0],1)}–${num(item.range[1],1)} ${unit}`:'—';
     const e=estimate(pred?.oneRm,'kg');
+    const personal=savedEffort(last.record);
     const why=pred?.oneRm.status==='available' ? 'Personal load–velocity estimate with uncertainty.' : pred?.oneRm.reason || 'To estimate your max, we need verified speed readings and a tested personal profile.';
     if(tab==='overview') {
       const best=sets.reduce((a,r)=>(r.best?.mcv||0)>(a.best?.mcv||0)?r:a,last);
@@ -163,8 +166,8 @@ function render() {
       const points=profile?.points || rows.filter(r=>r.velocity && r.set.loadKg>0 && r.set.at<=last.set.at && (!last.key || last.key===r.key)).map(r=>({loadKg:r.set.loadKg,velocity:r.velocity,at:r.set.at}));
       html=panel('Speed by weight · m/s',chart(points.map(p=>({x:p.loadKg,y:p.velocity,label:date(p.at)+' · '+p.loadKg+' kg · '+num(p.velocity)+' m/s'})),'m/s',{fit})+
         `<p>${distinct(points.map(p=>p.loadKg)).length} weights recorded · ${fit?'Fitted within the observed range. Residual error '+num(fit.s,3)+' m/s.':'In Train, mark calibration sets at three or more different weights below your max. Keep the setup consistent, rest between sets and aim to lift quickly.'}</p><a class="action" href="workouts.html">Open Train</a>`)+
-        panel('Personal estimates',stats([['Estimated one-rep max',e],['% of one-rep max',estimate(pred?.relativeIntensity,'%')],['Estimated reps left',estimate(pred?.rir,'reps')],['Reported reps left',last.set.reported.rir??'—']])+
-          `<p>${esc(why)}</p>${pred?.rir.status==='available'?'':'<p>Until we can estimate reps left, log your own rating in Train.</p>'}`);
+        panel('Personal estimates',stats([['Estimated one-rep max',e],['% of one-rep max',estimate(pred?.relativeIntensity,'%')],['Estimated reps left',effortText(personal)||estimate(pred?.rir,'reps')],['Reported effort',ratingText(last.record.reportedEffort)||'—']])+
+          `<p>${esc(why)}</p>${personal?.state==='calibrated'||pred?.rir.status==='available'?'':'<p>Until we can estimate reps left, log your own rating in Train.</p>'}`);
     }
   }
   $('section').innerHTML=html+note+settings(exercise);

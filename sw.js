@@ -5,7 +5,7 @@
  *  - Never touches /api/ or cross-origin requests (Open Food Facts, fonts…)
  *  Bump VERSION to invalidate old caches on deploy.
  * ==========================================================================*/
-const VERSION = 'arete-v135';
+const VERSION = 'arete-v136';
 
 const CORE = [
   'css/form.css', 'features/form/catalog.js', 'features/form/guide.js', 'features/form/motion.js', 'features/form/live.js',
@@ -75,7 +75,7 @@ const CORE = [
   'features/velocity/services/predictions.js', 'features/velocity/services/readiness.js', 'features/velocity/services/setChain.js',
   // ARETE Predict (features/predict) and the shared modules it imports
   'features/predict/services/eligibility.js', 'features/predict/services/engine.js', 'features/predict/services/fatigue.js',
-  'features/predict/services/history.js', 'features/predict/services/measurement.js', 'features/predict/services/personalModels.js',
+  'features/predict/services/history.js', 'features/predict/services/measurement.js', 'features/predict/services/personalModels.js', 'features/predict/services/personalEffort.js',
   'features/predict/services/progression.js', 'features/predict/services/readiness.js', 'features/predict/services/repetitions.js',
   'features/predict/services/rpe.js', 'features/predict/services/stats.js', 'features/predict/services/store.js', 'features/predict/services/strength.js',
   'features/predict/services/support.js', 'features/predict/services/uncertainty.js', 'features/predict/services/validation.js',

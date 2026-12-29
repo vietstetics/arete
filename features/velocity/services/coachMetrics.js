@@ -1,5 +1,6 @@
 // Pure presentation over durable records: one convention, one eligibility rule, honest unavailable states.
 // No prediction is inferred here; reported effort and supplied model output have separate displays.
+import { savedEffort, ratingText } from '../../predict/services/personalEffort.js';
 export const COACH_METRICS_VERSION = 'coach-metrics-v1';
 const finite = (v) => Number.isFinite(v);
 const positive = (v) => finite(v) && v > 0;
@@ -83,6 +84,8 @@ export function coachMetrics(record = {}, { predictions = record.predictions } =
     nativeDistance: !scaled ? average(values(validRows, 'nativeDistance')) : null,
   };
   const manualCount = rows.length === 0 && Number.isInteger(record.completedReps) && record.completedReps >= 0 ? record.completedReps : null;
+  const personal=savedEffort(record);
+  const calibrated=personal?.state==='calibrated';
   const singleVerified = record.tested1RM?.verified === true && positive(record.tested1RM.loadKg)
     && (!positive(record.loadKg) || record.tested1RM.loadKg === record.loadKg)
     && (rows.length === 1 && rows[0].result === 'counted' || manualCount === 1);
@@ -100,8 +103,11 @@ export function coachMetrics(record = {}, { predictions = record.predictions } =
     measurementVersion: record.measurementVersion || 'legacy/unspecified', calibrationVersion: record.calibrationVersion || record.calibration?.version || 'unverified',
     predictions: {
       version: predictions?.version || null,
-      rir: normalizePrediction(predictions?.rir, 'Insufficient individual RIR calibration'),
-      rpe: normalizePrediction(predictions?.rpe, 'A supported RIR prediction is required'),
+      rir: normalizePrediction(calibrated ? {status:'available',estimate:personal.rir,range:[personal.lower,personal.upper],
+        method:personal.validationReport?.camera?.model,category:'PERSONAL ESTIMATE'} : predictions?.rir,
+        personal?.reason || 'Insufficient individual RIR calibration'),
+      rpe: normalizePrediction(calibrated ? {status:'available',estimate:personal.rpe,range:personal.rpeRange,
+        category:'RIR EQUIVALENT'} : predictions?.rpe, 'A supported RIR prediction within the RPE scale is required'),
       oneRm: normalizePrediction(predictions?.oneRm, 'Validated physical velocities and an individual load–velocity profile are required'),
       repetitionOneRm: normalizePrediction(predictions?.repetitionOneRm, 'Load, valid repetitions and suitable reported effort are required'),
     },
@@ -136,7 +142,7 @@ export function renderCoachMetrics(record = {}, options = {}) {
     metric('Mean concentric duration', s.duration, 's', 3) + metric('Total concentric time', s.totalConcentricTime, 's', 2) +
     metric('Mean displacement', s.distance, 'm', 3, physicalReason) + metric('Locked standard distance', s.standardDistance, 'm', 3) +
     metric('Latest ROM vs standard', s.romConsistencyPct, '%', 0, 'Tracked movement span; not a claim of full anatomical ROM') +
-    metric('Processing frame rate', m.fps, 'fps', 1) + metric('User-reported RIR', number(reported.rir), '', 1) + metric('User-reported RPE', number(reported.rpe), '', 1) +
+    metric('Processing frame rate', m.fps, 'fps', 1) + metric('User-reported RIR', number(reported.rir), '', 1, !finite(reported.rir) && reported.choice ? ratingText(reported) : '') + metric('User-reported RPE', number(reported.rpe), '', 1) +
     metric('Rest before set', m.restSeconds, 's', 0, m.restMethod || 'Unavailable unless recorded') +
     metric('Actual tested 1RM', number(m.tested1RM?.loadKg), 'kg', 1, m.tested1RM?.verified ? 'User-verified maximal attempt' : 'No verified maximal attempt') +
     `</div><div class="coach-predictions">${prediction('Estimated RIR', m.predictions.rir, 'RIR', 0)}${prediction('Estimated RPE equivalent', m.predictions.rpe, 'RPE', 0)}${prediction('Estimated 1RM', m.predictions.oneRm, 'kg')}</div>` +

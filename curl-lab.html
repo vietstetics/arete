@@ -103,6 +103,14 @@ button{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
 .rest-k{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.65}
 .rest-tm{display:flex;align-items:baseline;gap:10px}.rest-tm b{font-size:44px;font-weight:650;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.rest-tm b.due{color:var(--lime,#C8F169)}.rest-tm span{font-size:13px;opacity:.65}
 .rest-last{font-size:14px;margin:2px 0 10px}
+.effort-options{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+.effort-options button{flex:1;min-height:42px;border:1px solid #b6c6bd;border-radius:13px;background:white;color:#155331;font:inherit;padding:6px}
+.effort-options button[aria-pressed=true]{background:#14683b;color:#fff}
+.effort-prompt{margin:12px 0;font-size:14px}
+.effort-prompt select{max-width:100%;padding:8px;border-radius:10px}
+#vp-effort{font-size:13px;font-weight:600;line-height:1.3;color:white;max-width:190px}
+#effort-result{line-height:1.5;font-weight:600}
+#rest{max-height:90dvh;overflow:auto}
 .rest-next{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}.rest-next input{width:84px;padding:8px 10px;border-radius:10px;border:0;background:rgba(255,255,255,.12);color:#fff;font:inherit;text-align:right}.rest-next span:last-child{opacity:.65;font-weight:500}
 .rest-h{font-size:12px;opacity:.65;margin-top:10px}
 .vp{position:absolute;top:calc(60px + env(safe-area-inset-top,0px));right:12px;z-index:3;width:min(46vw,240px);padding:12px 12px 10px;border-radius:18px;background:rgba(14,17,12,.92);color:#fff}
@@ -298,6 +306,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       </div>
       <div class="vp-sub" id="vp-sub"></div>
       <div class="vp-loss" aria-live="polite" id="vp-loss">Shows after each rep</div>
+      <div id="vp-effort" aria-live="polite"></div>
       <div class="vp-now"><span>Live</span><span><b id="vp-now">–</b> <span id="vp-now-u"></span></span></div>
       <canvas class="vp-live" id="vp-live" aria-hidden="true"></canvas>
       <div class="vp-bars" id="vp-bars" aria-hidden="true"></div>
@@ -307,6 +316,7 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       <div class="rest-k">Rest</div>
       <div class="rest-tm"><b id="rest-t">0:00</b><span id="rest-tg"></span></div>
       <div class="rest-last" id="rest-last"></div>
+      <div id="rest-effort" class="effort-prompt"></div>
       <label class="rest-next"><span id="rest-next">Next set</span><input id="rest-kg" type="number" inputmode="decimal" min="0" step="0.5" placeholder="kg" aria-label="Weight for the next set (kg)"><span>kg</span></label>
       <div class="rest-h">Start lifting when ready. The next set is picked up by itself.</div>
     </section>
@@ -346,6 +356,14 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
       <label class="field">Load convention<select id="load-convention"><option value="">Unspecified</option><option>Total barbell</option><option>Per dumbbell</option><option>Stack label</option><option>Added weight</option><option>Assistance</option></select></label>
       <label class="field">Benchmark protocol<input id="benchmark-protocol" maxlength="100" placeholder="Same ROM, tempo, order and camera position"></label>
       <label><input type="checkbox" id="controlled-tempo"> Intentionally slow concentric</label>
+      <details class="coach-metrics">
+        <summary>Personal RIR and alerts</summary>
+        <label><input type="checkbox" id="maximal-intent"> I intend to lift each rep as fast as I can</label>
+        <label class="field">Estimate reps until<select id="failure-endpoint"><option value="">Choose an endpoint</option><option value="technical">Technical failure</option><option value="momentary">Muscular failure</option></select></label>
+        <label class="field">Alert at estimated RIR<select id="rir-alert"><option value="">Off</option><option>3</option><option>2</option><option>1</option><option>0</option></select></label>
+        <p class="hint">Use the same equipment ID, protocol and load convention. Pair matching Vitruve speeds and confirm the endpoint only if you reached it unassisted. You can always log your own rating.</p>
+        <p class="hint">To test a personal estimate, ARETE needs at least three verified sets each of 5–8, 9–12 and 13–20 reps across three loads, then a later set in each range. Alerts fire once per set only after accuracy checks pass.</p>
+      </details>
       <p class="hint" id="setup-hint">Use the same setup ID across sessions to build a personal profile. Different machines or exercise variations need separate IDs.</p>
       <fieldset class="field plate-size" id="diameter-field" hidden>
         <legend>Outer plate size on the bar</legend>
@@ -387,6 +405,8 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <div class="sub"><span class="s" id="d-short">0 short</span><span id="d-unclear">0 unclear</span></div>
       </div>
       <div class="verdict" id="verdict"></div>
+      <div id="effort-result" role="status"></div>
+      <div id="done-effort" class="effort-prompt"></div>
       <p class="hint" id="plate-review" hidden></p>
       <div class="chart" id="chart-wrap" hidden><svg id="chart" viewBox="0 0 320 150" role="img" aria-label="Nose height through the set"></svg></div>
       <p class="hint">Tap a rep to change its result if the camera got it wrong.</p>
@@ -405,14 +425,13 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <label class="field">Exercise<select id="vbt-ex"></select></label>
         <label class="field" id="vbt-var-f">Variant<select id="vbt-var"></select></label>
         <label class="field">Vitruve reps<textarea id="vbt-ref" placeholder="0.62, 48&#10;0.60, 48&#10;0.55, 47" autocomplete="off" spellcheck="false"></textarea></label>
+        <label><input type="checkbox" id="same-point"> Vitruve measured the same point and direction, using mean concentric speed. All reps match in order.</label>
         <div class="acts"><button class="btn p" id="vbt-save" type="button">Save the pair</button><a class="btn s" href="vbt-dashboard.html">Accuracy dashboard</a></div>
         <div class="vbt-res" id="vbt-res" hidden role="status"></div>
       </details>
       <details class="coach-metrics"><summary>Optional personal calibration labels</summary>
         <p class="hint">Report what happened; training to failure is not required. Reports are subjective labels, not exact ground truth.</p>
-        <label class="field">RIR endpoint<select id="failure-endpoint"><option value="">Not specified</option><option value="technical">Technical failure (cannot maintain the agreed form)</option><option value="momentary">Momentary muscular failure (cannot complete the lift)</option></select></label>
-        <p><label><input type="checkbox" id="failure-verified"> I confirm I reached that endpoint on the final full rep</label></p>
-        <p><label><input type="checkbox" id="maximal-intent"> Maximal intended concentric speed</label></p>
+        <p><label><input type="checkbox" id="failure-verified"> I reached my chosen endpoint on the last full rep without assistance</label></p>
         <p><label><input type="checkbox" id="tested-max"> Successful tested 1RM (one full rep only)</label></p>
       </details>
       <div class="acts">
@@ -494,6 +513,8 @@ import { parseWorkoutContext, liveDestination, attachTrackedSet, attachChainedSe
 import { createSetEndDetector, CHAIN } from './features/velocity/services/setChain.js';
 import { coachMetrics, renderCoachMetrics } from './features/velocity/services/coachMetrics.js';
 import { predictionsForSet } from './features/velocity/services/predictions.js';
+import { adaptSet } from './features/predict/services/measurement.js';
+import { effortProfile, estimateEffort, effortText, quickRating, referenceFor } from './features/predict/services/personalEffort.js';
 import { measuredMaxima } from './features/predict/services/history.js';
 import { ownSpeed } from './features/velocity/services/record.js';
 import { targets, analyze, displayRecord } from './features/velocity/services/analytics.js';
@@ -929,6 +950,8 @@ const fstats = createFrameStats();
 let lastInferMs = null, lastLagMs = null, captureAt = null;
 const workoutContext = parseWorkoutContext(location.search);
 let liveTarget=null;
+let personalProfile=null, effortReference=null, effortChoice=null, effortAlerted=false, pairedCode='';
+let effortHistory=[], effortSetNumber=null, effortSetType=null;
 // Chain mode: the camera stays on for every set of the exercise (features/velocity/services/setChain.js).
 const CHAIN_ID = (() => { const c = new URLSearchParams(location.search).get('chain'); return workoutContext && c && /^[\w-]{1,200}$/.test(c) ? c : null; })();
 const chainCtx = CHAIN_ID ? { ...workoutContext, chainId: CHAIN_ID } : null;
@@ -1285,7 +1308,44 @@ function repSpeeds() {
   return { metres, list: (counter ? counter.reps : []).map((r) => ({ r, ...speedReading(r) })) };
 }
 const fmtV = (v, metres) => (metres ? `≈${v.toFixed(2)} m/s` : '');
+function updateLiveEffort(){
+  const out=$('vp-effort');
+  if (!counter?.reps.length || phase==='done' || demo || CALIB || LAB || SPEED_OFF ||
+      !$('maximal-intent').checked || !$('failure-endpoint').value || $('controlled-tempo').checked){
+    out.textContent='';
+    return;
+  }
+  const latest=counter.reps.at(-1);
+  if(!latest.vel || latest.result!=='counted' || latest.vel.estimate || latest.vel.viewOk===false){
+    out.textContent='RIR unclear';
+    return;
+  }
+  try{
+    personalProfile ??= effortProfile(effortHistory,adaptSet(currentLiveRecord(true)));
+    if(personalProfile.state!=='calibrated'){
+      out.textContent=effortText(personalProfile);
+      return;
+    }
+    const plate=barSource==='plate' ? plateSess?.finish() : null;
+    if(barSource==='plate' && (!plate?.ok || !plate.quality.clear || !plate.quality.ok || plate.quality.slow ||
+       motion?.moved(armMs,performance.now()).moved)){
+      out.textContent='RIR unclear';
+      return;
+    }
+    const result=estimateEffort(currentLiveRecord(true,plate),personalProfile);
+    out.textContent=effortText(result);
+    const target=$('rir-alert').value;
+    if(source==='camera' && !effortAlerted && target!=='' && result.state==='calibrated' && result.rir<=Number(target)){
+      effortAlerted=true;
+      out.textContent+=' · Target reached';
+      if(soundOn)beep(880,.3);
+      buzz([180,90,180]);
+    }
+  }catch{out.textContent='RIR unclear';}
+}
+
 function renderPanel(verdict) {
+  updateLiveEffort();
   const { metres, list } = repSpeeds();
   const timed = list.filter(x => Number.isFinite(x.mv));
   const best = timed.length ? Math.max(...timed.map((x) => x.mv)) : NaN;
@@ -1536,6 +1596,30 @@ function resetSet() {
   bodyProfile = readBodyProfile(localStorage);
   fstats.reset(); diagTrail = { plate: [], raw: [], filt: [] }; diagFx = medianEuro(); diagFy = medianEuro();
   liveRecordId = null;
+  personalProfile=null;
+  effortReference=null;
+  pairedCode='';
+  effortChoice=null;
+  effortAlerted=false;
+  $('vp-effort').textContent='';
+  $('effort-result').textContent='';
+  $('done-effort').replaceChildren();
+  $('failure-verified').checked=false;
+  $('same-point').checked=false;
+  $('vbt-ref').value='';
+  effortHistory=[];
+  if (!demo && !CALIB && !LAB && $('maximal-intent').checked && $('failure-endpoint').value && !$('controlled-tempo').checked) {
+    try { effortHistory=gatherPredictionHistory(localStorage); } catch {}
+  }
+  effortSetNumber=chainCtx ? peekChainTarget(localStorage,chainCtx).n : Number(PLANQ.get('setNumber')) || null;
+  effortSetType=PLANQ.get('setType');
+  if(chainCtx){
+    try{
+      const active=JSON.parse(localStorage.getItem('jarvis_active_workout'));
+      const sets=active?.exercises.find(e=>e.id===chainCtx.exerciseId)?.sets;
+      effortSetType=(sets?.[effortSetNumber-1] || sets?.at(-1))?.type;
+    }catch{}
+  }
   liveRecordAt = Date.now(); savedTypedRir = undefined;
   loadFeedback();
   setLoadKg = kg;
@@ -2452,7 +2536,10 @@ function endSet() {
   if (motion) motion.stop();
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   if (chainCtx) { chainEndedAt = Date.now(); $('rest').hidden = true; $('chain-done').hidden = true; }
-  persistTrackedSet();
+  const savedTake=persistTrackedSet();
+  if(savedTake?.record.counted && !CALIB && !demo && !LAB){
+    showEffortPrompt($('done-effort'),savedTake,false);
+  }
   if (LAB) labFinish().catch((e) => { console.error('lab save failed:', e); setStatus(`Couldn’t save this recording to the lab: ${e.message}`, 'warn'); });
   if (EX.pullup) sfx('end');
   $('legend').hidden = true; // the verdict takes that corner
@@ -2518,6 +2605,8 @@ function chainEnd() {
 const restTarget = () => { try { const v = +localStorage.getItem('jarvis_rest_secs'); return v > 0 ? v : 0; } catch { return 0; } };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function showRest(summary, saved) {
+  $('rest-effort').replaceChildren();
+  if(saved?.attached?.ok && !demo)showEffortPrompt($('rest-effort'),saved,true);
   const peek = peekChainTarget(localStorage, chainCtx);
   if (peek.ok && Number.isFinite(peek.weight)) setKg(peek.weight);
   $('rest-next').textContent = peek.ok ? `Next: set ${peek.n}${peek.added ? ' (extra)' : ''}` : peek.reason;
@@ -2764,7 +2853,8 @@ const DEFAULT_NAMES = { curl: ['Dumbbell Curl', 'Dumbbell'], squat: ['Back Squat
   fly: ['Chest Fly', 'Machine'], legExtension: ['Leg Extension', 'Machine'], legCurl: ['Leg Curl', 'Machine'], calfRaise: ['Calf Raise', 'Machine'], hipAbduction: ['Hip Abduction', 'Machine'], hipAdduction: ['Hip Adduction', 'Machine'], pullUp: ['Pull-up', 'Bodyweight'], hackSquat: ['Hack Squat', 'Machine'], backExtension: ['Back Extension', 'Bodyweight'], hipThrust: ['Hip Thrust', 'Barbell'] };
 Object.assign(DEFAULT_NAMES, { lateralWrist: ['Dumbbell Lateral Raise', 'Dumbbell'], pullUpShoulders: ['Pull-Up', 'Bodyweight'], dipShoulders: ['Dip', 'Bodyweight'], hackSquatShoulders: ['Hack Squat', 'Machine'] });
 // Construct once per completed-set edit, never in the frame loop.
-function currentLiveRecord() {
+function currentLiveRecord(preview=false, plateSnapshot=null) {
+  const plateCheck=plateSnapshot || plateFinal;
   const params = new URLSearchParams(location.search);
   const typed = (id, lo, hi) => { const v = parseFloat($(id).value); return Number.isFinite(v) && v >= lo && v <= hi ? v : null; };
   const reportedRir = typed('rir-in', 0, 10), reportedRpe = typed('rpe-in', 1, 10);
@@ -2776,8 +2866,9 @@ function currentLiveRecord() {
   const fps = dts.length ? 1/dts[dts.length>>1] : null;
   const accepted = !demo && fps >= 24 && !plateMoved && !plateInvalid && !plateBroke && !viewNote
     && counter.reps.length > 0 && counter.reps.every((r) => r.result === 'counted' && r.vel)
-    && (barSource !== 'plate' || !!plateFinal?.quality?.ok && !!plateFinal?.quality?.clear);
+    && (barSource !== 'plate' || !!plateCheck?.quality?.ok && !!plateCheck?.quality?.clear);
   const timedReps = counter.reps.map(r => {
+    if(plateSnapshot)r={...r,vel:plateRepVel(r,plateSnapshot.metrics.reps)};
     const v = r.vel, start = v?.tStart ?? v?.start, end = v?.tEnd ?? v?.end;
     const local = fstats.fpsIn(start, end);
     if (local == null || (local >= QC.goodFps && fstats.maxGapIn(start,end) <= QC.warnRepGap)) return r;
@@ -2796,9 +2887,14 @@ function currentLiveRecord() {
   Object.assign(record,{userId:userId?.trim().toLowerCase()||null,exerciseId:canonicalExerciseId(exerciseName),equipmentKey:$('equipment-in').value.trim().toLowerCase()||null,
     sessionId:params.get('sessionId')||workoutContext?.workoutId||('prototype-'+new Date(liveRecordAt).toLocaleDateString('en-CA')),metric:'mean-concentric-velocity',
     rirEndpoint:$('failure-endpoint').value||null,maximalIntent:$('maximal-intent').checked,
-    failureEndpoint:{verified:$('failure-verified').checked,type:$('failure-endpoint').value||null,at:Date.now()},
+    failureEndpoint:{verified:$('failure-verified').checked,unassisted:$('failure-verified').checked,type:$('failure-endpoint').value||null,at:Date.now()},
     tested1RM:{verified:$('tested-max').checked && record.counted===1,loadKg:setLoadKg,at:Date.now()},synthetic:demo});
   record.loadUnit = 'kg';
+  record.setNumber=effortSetNumber;
+  record.setType=effortSetType;
+  if(effortChoice)record.reportedEffort.choice=effortChoice;
+  if(effortReference)record.effortReference=effortReference;
+  if(pairedCode)record.code=pairedCode;
   if (flyEnabled()) {
     record.flyVbtProfile = FLY_PROFILE;
     record.reps.forEach((row, i) => { row.flyVbtMps = stackEstimate(counter.reps[i]); });
@@ -2854,7 +2950,7 @@ function currentLiveRecord() {
   const scaledSpeed = record.units === 'm/s';
   const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: record.trackingProfile ? record.trackingProfile.matches !== false : true,
     scaled: scaledSpeed, source: barSource === 'plate' ? 'plate' : 'body', calibration: record.calibration, timing: record.timing,
-    plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke, phoneMoved: plateMoved };
+    plate: barSource === 'plate' ? (plateCheck?.quality || null) : null, plateBroke, phoneMoved: plateMoved };
   for (const row of record.reps || []) {
     const gap = Number.isFinite(row.tStart) && Number.isFinite(row.tEnd) && row.tEnd > row.tStart ? fstats.maxGapIn(row.tStart, row.tEnd) : null;
     row.measurementQuality = repQuality({ result: row.result, hasSpeed: row.velocity === 'ok', mps: scaledSpeed ? row.mcv : null,
@@ -2866,6 +2962,7 @@ function currentLiveRecord() {
   if (rest !== null && Number.isFinite(+rest) && +rest>=0) record.restSec=+rest;
   if (params.get('restMethod')) record.restMethod=params.get('restMethod');
   if (chainCtx && Number.isFinite(chainRestSec)) { record.restSec = chainRestSec; record.restMethod = 'camera-chain'; }
+  if(preview)return record;
   // A small audit trace is separate from metrics; native pose/nominal-radius
   // coordinates are never labelled metres. Retain the full track in the lab
   // export when measurement debugging needs every frame.
@@ -2875,6 +2972,10 @@ function currentLiveRecord() {
     stride, sampled: stride > 1, points: barTrace.filter((_,i)=>i%stride===0).map((f)=>[+f.t.toFixed(4),Number.isFinite(f.y)?+f.y.toFixed(5):null]) };
   liveRecordId=record.id;
   const history = demo ? [] : gatherPredictionHistory(localStorage).filter((r)=>r.id!==record.id);
+  if(!demo && !CALIB && !LAB && record.maximalIntent && record.rirEndpoint && !record.controlledTempo){
+    try { record.personalEffort=estimateEffort(record,effortProfile(history,adaptSet(record))); }
+    catch { record.personalEffort={state:'unclear'}; }
+  }
   // ARETE Predict: the stored experimental setting, the logger's tested maxima and this page's loss limit; outside
   // the demo, what Predict computed is appended to its prediction log (deduplicated, so saving again adds nothing).
   record.predictions=predictionsForSet(record,history,{userId:record.userId,exerciseId:record.exerciseId,equipmentKey:record.equipmentKey,
@@ -2888,6 +2989,7 @@ function currentLiveRecord() {
 function persistTrackedSet(updateTypedRir = false) {
   if (!counter?.reps.length || (demo && !chainCtx && !window.ARETE_DEMO)) return null;
   const record = currentLiveRecord();
+  $('effort-result').textContent=[effortText(record.personalEffort),record.personalEffort?.reason].filter(Boolean).join(' · ');
   let saved = false;
   try { saveSetRecord(localStorage, record); saved = true; } catch {}
   const target=workoutContext || liveTarget;
@@ -2899,7 +3001,65 @@ function persistTrackedSet(updateTypedRir = false) {
   $('workout-save').textContent = attached?.ok ? `Saved to workout · ${record.counted} reps · ${Number.isFinite(drop)?Math.round(drop)+'% velocity loss':'Velocity loss unavailable'}`
     : attached ? `${attached.reason} ${saved ? 'A separate copy is saved on this device.' : 'Storage is unavailable; keep this page open.'}`
     : saved ? 'Set measurements saved on this device.' : 'Storage is unavailable. Keep this page open to review your results.';
-  return { record, attached };
+  return {record,attached,stored:attached ? attached.ok : saved};
+}
+
+function showEffortPrompt(box,saved,resting){
+  const record=saved.record;
+  box.replaceChildren();
+  if(resting){
+    const estimate=document.createElement('div');
+    estimate.textContent=[effortText(record.personalEffort),record.personalEffort?.reason].filter(Boolean).join(' · ');
+    box.append(estimate);
+  }
+  const options=document.createElement('div');
+  options.className='effort-options';
+  const endpoint=document.createElement('select');
+  endpoint.setAttribute('aria-label','Confirm an unassisted endpoint');
+  endpoint.add(new Option('Optional · Confirm unassisted endpoint',''));
+  endpoint.add(new Option('Technical · Next rep would break form','technical'));
+  endpoint.add(new Option('Muscular · No further full rep possible','momentary'));
+  const note=document.createElement('div');
+  note.setAttribute('role','status');
+  box.append('How many more full reps could you do?',options,endpoint,note);
+  let choice=record.reportedEffort?.choice;
+  if(record.failureEndpoint?.verified)endpoint.value=record.failureEndpoint.type;
+  function refresh(){
+    for(const button of options.children)button.setAttribute('aria-pressed',String(button.textContent===choice));
+    endpoint.hidden=choice!=='0';
+  }
+  function save(){
+    const type=endpoint.value || record.rirEndpoint;
+    const verified=!!endpoint.value;
+    const report=quickRating(choice);
+    let stored;
+    if(resting){
+      const edited={...record,reportedEffort:report,typedRir:report.rir,
+        rirEndpoint:type,failureEndpoint:{type,verified,unassisted:verified,at:Date.now()}};
+      if(record.rirEndpoint!==type)delete edited.personalEffort;
+      const attached=attachChainedSet(localStorage,chainCtx,edited,{updateTypedRir:true,requireExisting:true});
+      stored=attached.ok;
+      if(stored)try{saveSetRecord(localStorage,edited);}catch{note.textContent='Workout saved. Local copy unavailable.';return;}
+    }else{
+      effortChoice=choice;
+      $('rir-in').value=report.rir ?? '';
+      $('rpe-in').value='';
+      $('failure-endpoint').value=type || '';
+      $('failure-verified').checked=verified;
+      stored=persistTrackedSet(true)?.stored;
+    }
+    note.textContent=stored?(verified?'Endpoint confirmed':'Rating saved'):'Could not update the set. Try again.';
+    refresh();
+  }
+  for(const value of ['0','1','2','3','4+','Unsure']){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=value;
+    button.onclick=()=>{choice=value;endpoint.value='';save();};
+    options.append(button);
+  }
+  endpoint.onchange=save;
+  refresh();
 }
 // ── Vitruve check: this set's camera reps against the Vitruve's, saved for the accuracy dashboard ──
 // (vbt-dashboard.html). Only for sets with speed in m/s; one saved pair per set (saving again replaces it).
@@ -2968,6 +3128,13 @@ $('vbt-save').onclick = () => {
   const code = vbtCode();
   try { res.innerHTML = savePair({ record, ref, code, exerciseId: $('vbt-ex').value, variant: $('vbt-var-f').hidden ? null : $('vbt-var').value, loadKg: setLoadKg }); }
   catch { res.innerHTML = 'Couldn’t save: this phone’s storage may be full.'; return; }
+  const speeds=ref.map(r=>r.mv);
+  const same=$('same-point').checked;
+  pairedCode=code;
+  effortReference=same ? referenceFor(record,speeds,code) : null;
+  const paired=persistTrackedSet();
+  if(same)res.append(!effortReference?' Check rep alignment before using this for RIR.':
+    paired?.stored?' Reference saved for personal calibration.':' Unable to save the personal reference.');
   // The set's video, kept on the phone by its code until it's sent to the computer (already kept when
   // typing started: then it only takes the code).
   const kept = clipKeptFor === record.id;
@@ -3397,7 +3564,19 @@ function plateSizeMissing() {
 for (const id of ['rpe-in','rir-in','failure-endpoint','failure-verified','maximal-intent','tested-max']) {
   $(id).onchange = () => {
     if (phase !== 'done') return;
-    persistTrackedSet(true); renderSummary();
+    if(id==='rir-in' || id==='rpe-in'){
+      effortChoice=null;
+      if(Number($('rir-in').value)>0 || ($('rpe-in').value && Number($('rpe-in').value)<10))$('failure-verified').checked=false;
+    }
+    if(id==='failure-verified' && $('failure-verified').checked && (!$('failure-endpoint').value ||
+       Number($('rir-in').value)>0 || ($('rpe-in').value && Number($('rpe-in').value)<10) || ['4+','Unsure'].includes(effortChoice))){
+      $('failure-verified').checked=false;
+      $('workout-save').textContent='Choose 0 RIR and confirm your endpoint above.';
+      return;
+    }
+    const saved=persistTrackedSet(true);
+    if(saved)showEffortPrompt($('done-effort'),saved,false);
+    renderSummary();
   };
 }
 const launchParams = new URLSearchParams(location.search);
@@ -3410,18 +3589,23 @@ function restoreProtocol() {
     const prefs = JSON.parse(localStorage.getItem(setupKey()) || '{}');
     $('load-convention').value = prefs.loadConvention || '';
     $('benchmark-protocol').value = prefs.protocol || '';
+    $('failure-endpoint').value=prefs.endpoint || '';
+    $('rir-alert').value=prefs.alert ?? '';
   } catch { /* capture can continue without remembered settings */ }
 }
 function saveProtocol() {
   if (demo || CALIB) return;
   try {
-    localStorage.setItem(setupKey(), JSON.stringify({loadConvention:$('load-convention').value, protocol:$('benchmark-protocol').value.trim()}));
+    localStorage.setItem(setupKey(), JSON.stringify({loadConvention:$('load-convention').value, protocol:$('benchmark-protocol').value.trim(),
+      endpoint:$('failure-endpoint').value,alert:$('rir-alert').value}));
   } catch { /* record retains the selected protocol */ }
 }
 restoreProtocol();
 $('equipment-in').addEventListener('change', restoreProtocol);
 $('load-convention').addEventListener('change', saveProtocol);
 $('benchmark-protocol').addEventListener('change', saveProtocol);
+$('failure-endpoint').addEventListener('change',saveProtocol);
+$('rir-alert').addEventListener('change',saveProtocol);
 const launchRir = launchParams.get('typedRir');
 const launchReportedRir = launchParams.get('reportsExplicit')==='1' ? launchParams.get('reportedRir') : launchRir;
 if (launchReportedRir !== null && launchReportedRir!=='' && Number.isFinite(+launchReportedRir) && +launchReportedRir >= 0 && +launchReportedRir <= 10) $('rir-in').value = launchReportedRir;

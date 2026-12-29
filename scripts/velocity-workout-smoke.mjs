@@ -8,6 +8,41 @@ import { tmpdir } from 'node:os';
 import puppeteer from 'puppeteer-core';
 
 const root = resolve('.');
+// Runs inside the camera module in the isolated test server. Supply a plate
+// reconstruction and historical sets, leaving the real record and UI path intact.
+function simulatePersonalEffort(){
+  $('equipment-in').value='test bench';
+  $('load-convention').value='Total barbell';
+  $('benchmark-protocol').value='full';
+  $('failure-endpoint').value='technical';
+  $('maximal-intent').checked=true;
+  $('rir-alert').value='2';
+  barSource='plate';
+  diameterConfirmed=true;
+  diameterCm=45;
+  setLoadKg=80;
+  barTrace=Array.from({length:600},(_,i)=>({t:i/60,y:0}));
+  barTrace.forEach(p=>fstats.frame(p.t,{}));
+  const lifts=[.4,.36,.32,.28].map((mcv,i)=>({ok:true,tStart:2*i+1,tEnd:2*i+2,T:1,distance:mcv,mcv}));
+  counter={reps:lifts.map((l,i)=>({result:'counted',isStandard:i===0,n:i+1,topT:l.tStart,vel:{mv:l.mcv,T:1,dist:l.distance}}))};
+  const plate={ok:true,quality:{ok:true,clear:true},metrics:{reps:lifts}};
+  plateSess={finish:()=>plate};
+  const base=currentLiveRecord(true,plate);
+  effortHistory=Array.from({length:12},(_,i)=>{
+    const n=[6,10,14][i%3];
+    const speeds=Array.from({length:n},(_,j)=>(20+4*(n-j-1))/100);
+    return {...base,id:'test-'+i,at:base.at-100+i,sessionId:'other-'+Math.floor(i/3),setNumber:i%3+1,
+      counted:n,loadKg:[80,70,60][i%3],reps:speeds.map((mcv,j)=>({...base.reps[0],n:j+1,mcv})),
+      reportedEffort:null,failureEndpoint:{type:'technical',verified:true,unassisted:true},effortReference:{speeds,samePoint:true}};
+  });
+  updateLiveEffort();
+  const first=$('vp-effort').textContent;
+  updateLiveEffort();
+  const repeat=$('vp-effort').textContent;
+  plate.quality.clear=false;
+  updateLiveEffort();
+  return {first,repeat,unclear:$('vp-effort').textContent,quality:base.measurementQuality.class};
+}
 const localStorage_restEnd = (v) => Number(v || 0);
 const candidates = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean);
 let executablePath;
@@ -18,7 +53,11 @@ const server = createServer(async (req, res) => {
   try {
     const path = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
     if (path !== root && !path.startsWith(root + sep)) { res.writeHead(403); res.end(); return; }
-    const data = await readFile(path);
+    // Expose the actual rest prompt to this isolated browser only.
+    const data = path===resolve(root,'curl-lab.html') ?
+      (await readFile(path,'utf8')).replace('function showEffortPrompt(', ()=>
+        `window.simulatePersonalEffort=${simulatePersonalEffort.toString()}; window.testPrompt=showEffortPrompt; function showEffortPrompt(`) :
+      await readFile(path);
     res.writeHead(200, { 'Content-Type': types[extname(path)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(data);
   } catch { res.writeHead(404); res.end(); }
 });
@@ -90,9 +129,31 @@ try {
       { n: 2, result: 'short', why: 'short finish' },
       { n: 3, result: 'counted', vel: { mv: 0.4, pv: 0.6, dist: 0.48, T: 1.25 } },
     ], standard: { start: 200, finish: 120 } });
-    return attachChainedSet(localStorage, { ...parseWorkoutContext(location.search), chainId: new URLSearchParams(location.search).get('chain') }, record).ok;
+    const saved=attachChainedSet(localStorage, { ...parseWorkoutContext(location.search), chainId: new URLSearchParams(location.search).get('chain') }, record);
+    window.testPrompt(document.querySelector('#rest-effort'),{record,attached:saved},true);
+    return saved.ok;
   });
   assert.equal(attached, true);
+  const restRating=await page.evaluate(()=>{
+    const box=document.querySelector('#rest-effort');
+    const click=value=>Array.from(box.querySelectorAll('button')).find(b=>b.textContent===value).click();
+    const sets=()=>JSON.parse(localStorage.jarvis_active_workout).exercises[0].sets;
+    click('0');
+    const endpoint=box.querySelector('select');
+    const voluntary=sets()[0].failureEndpoint.verified;
+    endpoint.value='technical';
+    endpoint.dispatchEvent(new Event('change'));
+    const confirmed=sets()[0].failureEndpoint.unassisted;
+    click('4+');
+    const {reportedEffort,failureEndpoint}=sets()[0];
+    return {voluntary,confirmed,count:sets().length,choice:reportedEffort.choice,rir:reportedEffort.rir,verified:failureEndpoint.verified};
+  });
+  assert.deepEqual(restRating,{voluntary:false,confirmed:true,count:1,choice:'4+',rir:null,verified:false});
+  const live=await page.evaluate(()=>window.simulatePersonalEffort());
+  assert.match(live.first,/2 RIR.*RPE.*8.*Target reached/, JSON.stringify(live));
+  assert.match(live.repeat,/2 RIR/);
+  assert.doesNotMatch(live.repeat,/Target reached/);
+  assert.equal(live.unclear,'RIR unclear');
   // Back navigation exercises pageshow/BFCache recovery of the updated draft.
   await page.goBack({ waitUntil: 'networkidle0' });
   console.log('Returned to logger; checking results and exports...');
@@ -103,6 +164,25 @@ try {
   assert.equal(ticked.completed, true, 'a camera set is ticked off');
   assert.equal(ticked.velocityLossPct,23.2);
   assert.match(await page.$eval('.set-velo summary',el=>el.textContent),/2 reps.*23% velocity loss/);
+  assert.match(await page.$eval('.set-velo summary',el=>el.textContent),/Reported 4\+ RIR/);
+  const pairing=await page.evaluate(()=>{
+    _exOpen.add('smoke-e');
+    renderLog();
+    const set=active.exercises[0].sets[0];
+    const original=set.velocity.reps;
+    const add=()=>{
+      document.getElementById('reference-smoke-s').value='0.51\n0.39';
+      pairEffortSet('smoke-e','smoke-s');
+      return window.VelocityWorkout.gatherPredictionHistory(localStorage).find(r=>r.id==='smoke-take').effortReference?.speeds;
+    };
+    const rejected=add();
+    set.velocity.reps=original.filter(r=>r.result==='counted');
+    const paired=add();
+    set.velocity.reps=original;
+    pairEffortSet('smoke-e','smoke-s',true);
+    return {rejected:!rejected,paired,cleared:!set.velocity.effortReference};
+  });
+  assert.deepEqual(pairing,{rejected:true,paired:[.51,.39],cleared:true});
   assert.equal(ticked.chainTicked, undefined, 'the logger handled the ticked set on return');
   assert.ok(+localStorage_restEnd(await page.evaluate(() => localStorage.getItem('arete_rest_end'))) > Date.now() - 1000, 'rest starts from the camera set');
   await page.$eval('#rir-smoke-s', (el) => { el.value = '3'; el.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -120,7 +200,8 @@ try {
   const reported = await page.evaluate(() => JSON.parse(localStorage.getItem('jarvis_active_workout')).exercises[0].sets[0]);
   assert.equal(reported.reportedEffort.rir,3,'actual RIR report is retained when actual RPE differs');
   assert.equal(reported.reportedEffort.rpe,9);
-  assert.equal(reported.failureEndpoint.type,'technical');
+  assert.equal(reported.rirEndpoint,'technical');
+  assert.ok(!reported.failureEndpoint?.verified,'conflicting ratings cannot confirm failure');
   assert.equal(reported.tested1RM,null,'multiple completed reps cannot be a tested single');
   assert.equal(reported.velocity.userId,'smoke@example.invalid');
   assert.equal(reported.velocity.equipmentKey,'barbell · flat bench');
@@ -133,7 +214,8 @@ try {
   assert.equal(completed.exercises[0].sets[0].velocityLossPct,23.2);
   assert.equal(completed.exercises[0].sets[0].rir, 3);
   assert.equal(completed.exercises[0].sets[0].reportedEffort.rpe,9);
-  assert.equal(completed.exercises[0].sets[0].failureEndpoint.type,'technical');
+  assert.equal(completed.exercises[0].sets[0].rirEndpoint,'technical');
+  assert.ok(!completed.exercises[0].sets[0].failureEndpoint?.verified);
   assert.equal(completed.exercises[1].sets[0].tested1RM.loadKg,150);
   assert.equal(completed.exercises[0].sets[0].predictions.rir.status,'unavailable');
   assert.equal(await page.evaluate(() => localStorage.getItem('jarvis_active_workout')), null);

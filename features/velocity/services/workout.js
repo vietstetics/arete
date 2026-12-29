@@ -3,6 +3,8 @@
 import { velocitySourceFor } from './sources.js';
 import { listSetRecords } from './record.js';
 import { analyze, displayRecord } from './analytics.js';
+export { effortText, ratingText, savedEffort, referenceFor } from '../../predict/services/personalEffort.js';
+export { parseVitruve } from './vbtProgress.js';
 import { cameraPlanFor, cameraAvailable, savedChoice, saveChoice } from './cameraPlan.js';
 
 export { cameraPlanFor, cameraAvailable, savedChoice, saveChoice };
@@ -157,6 +159,8 @@ export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId =
   delete exercise.velocityChainNextKg;
   if (chain) { exercise.velocityChainId = captureId; params.set('chain', captureId); }
   params.set('exerciseName', exercise.name);
+  params.set('setNumber',String(exercise.sets.indexOf(set)+1));
+  if(set.type)params.set('setType',set.type);
   const context = predictionContextFor(workout, exercise, { userId });
   if (context.userId) { params.set('userId', context.userId); workout.userId = context.userId; }
   if (context.equipmentKey) params.set('equipmentKey', context.equipmentKey);
@@ -207,6 +211,11 @@ export function workoutDisplayRecord(record,review){
 
 // Writes a finished take into a set. Retakes keep earlier measurements; typed load is never replaced.
 function fillSet(workout, exercise, set, record, captureId, { duplicate = false, updateTypedRir = false } = {}) {
+  if(!duplicate && record.maximalIntent!=null){
+    set.maximalIntent=record.maximalIntent;
+    set.rirEndpoint=record.rirEndpoint || null;
+    set.failureEndpoint=record.failureEndpoint || null;
+  }
   if (set.velocity && !duplicate) set.velocityHistory = [...(Array.isArray(set.velocityHistory) ? set.velocityHistory : []), set.velocity];
   if (updateTypedRir) {
     const rir = record.typedRir;
@@ -352,13 +361,15 @@ export function setChainTargetWeight(storage, context, kg) {
  * new set when the planned ones are used up. The set is ticked off; the logger runs the PR check
  * (chainTicked) when you return.
  */
-export function attachChainedSet(storage, context, record, { endedAt = Date.now(), restSec, updateTypedRir = false } = {}) {
+export function attachChainedSet(storage, context, record, { endedAt = Date.now(), restSec, updateTypedRir = false, requireExisting = false } = {}) {
   if (!record?.id || !Array.isArray(record.reps) || !record.reps.length || !Number.isInteger(record.counted) || record.counted < 1) return { ok: false, reason: 'There are no completed reps to save.' };
   try {
     const o = chainOpen(storage, context); if (!o.ok) return o;
     const { workout, exercise } = o;
     let set = exercise.sets.find((s) => s.velocity?.id === record.id);
     const duplicate = !!set;
+    if(requireExisting && (!set || set.velocity.captureId!==context.chainId || set.velocityCaptureId))
+      return {ok:false,reason:'This set was removed or tracked again.'};
     if (!set) {
       set = chainTarget(exercise, context)?.set;
       if (!set) { set = newChainSet(exercise); exercise.sets.push(set); delete exercise.velocityChainNextKg; }
