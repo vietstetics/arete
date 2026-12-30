@@ -1,5 +1,9 @@
 # Arete project memory
 
+## Velocity Tracker Prototype 1
+
+The GitHub tag `velocity-tracker-prototype-1` points to `4945488e4621d351987f7b9dc9790fe9818223d7`, the deployed tracker before the experimental 3D viewer work. “Go back to Prototype 1” means restore the velocity tracker from this tag while preserving subsequent unrelated app changes and user data. Compare the tracker, camera pages, calibration, prediction services and workout integrations with the tag, apply the relevant changes selectively, run the velocity and workout tests and publish the restoration as a new commit. Keep the original tag fixed. The snapshot covers source code, not user records or local calibration files.
+
 Arete is a personal fitness app built around training plans, workout logging, camera-based rep tracking, nutrition, and recovery. The workspace is named `jarvis`, and earlier JARVIS names remain in package metadata, native identifiers, and storage keys. The configured GitHub upstream is `vietstetics/arete` on `main`.
 
 ## Architecture and development
