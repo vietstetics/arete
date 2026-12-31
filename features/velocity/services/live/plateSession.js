@@ -107,7 +107,7 @@ export function setQuality(track, rec) {
  *   targetPlatePx: plate diameter to track at (the crop is scaled down to it, never up)
  *   travelM: how far the bar may move up or down from where it was found (m)
  */
-export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM = PLATE_RADIUS_M, targetPlatePx = 100, travelM = 0.85 } = {}) {
+export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM = PLATE_RADIUS_M, targetPlatePx = 100, travelM = 0.85, countTextureBelow = .45, variableCadence = false } = {}) {
   const K = videoIntrinsics(vw, vh, hfovDeg);
   if (![radiusM, targetPlatePx].every((x) => Number.isFinite(x) && x > 0) || !Number.isFinite(travelM) || travelM < 0) {
     throw new RangeError('Plate radius and target size must be positive; travel must be nonnegative');
@@ -141,6 +141,8 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
     K,
     get state() { return state; },
     get frames() { return track.length; },
+    // Independent texture position for live counting only. Never a speed.
+    get countOutline(){return backup && roi ? toFull(backup.e) : null;},
     /** The camera's up from the motion sensors (a null reading is ignored: an earlier one stands). */
     setUp(u) { if (!u || u.length !== 3 || !Array.from(u).every(Number.isFinite) || !(Math.hypot(...u) > 0)) return; up = unit(u); if (tracker) tracker.setUp(up); },
     /** Forget the plate and look for it again (it was lost, or wasn't the bar's). */
@@ -201,7 +203,7 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
         const r = tracker.init(img, toRoi(pending), t);
         if (!r.ok) { state = 'searching'; roi = null; Kroi = null; tracker = null; pending = null; return { ok: false, t, reason: r.reason || 'plate edge not found' }; }
         state = 'tracking';
-        backup = r.e.b / r.e.a < 0.45 ? {
+        backup = r.e.b / r.e.a < countTextureBelow ? {
           e: { ...r.e }, prev:img, t, dx:0, dy:0, samples:[{ t, y:0 }]
         } : null;
         const e = toFull(r.e);
@@ -211,7 +213,13 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
       if (backup) {
         const p = backup;
         const dt = t-p.t;
-        const step = dt > 0 && dt <= 0.085 && plateTextureStep(p.prev,img,p.e,p);
+        if(variableCadence && p.dt){
+          p.dx*=dt/p.dt;
+          p.dy*=dt/p.dt;
+        }
+        p.dt=dt;
+        const step = dt > 0 && dt <= (variableCadence ? .105 : .085) &&
+          plateTextureStep(p.prev,img,p.e,p,variableCadence?dt:undefined);
         if (!step || Math.hypot(step.dx,step.dy) > p.e.a*(0.08+4*dt/radiusM)) {
           backup = null;
         } else {

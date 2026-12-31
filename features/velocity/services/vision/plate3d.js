@@ -389,7 +389,7 @@ export const MAX_BAR_SPEED = 3;
 
 // At oblique angles the rim can disappear against the rack. Follow the
 // texture inside the last ellipse for a few frames while the edge recovers.
-export function plateTextureStep(prev, img, e, guess) {
+export function plateTextureStep(prev, img, e, guess, interval = 1/30) {
   const { w, h } = img;
   if (prev.w !== w || prev.h !== h || e.b < 8) return null;
   const co = Math.cos(e.phi), si = Math.sin(e.phi);
@@ -410,7 +410,10 @@ export function plateTextureStep(prev, img, e, guess) {
   const n = samples.length;
   if (n < 40 || sq/n - (sum/n)**2 < 100) return null;
   let best = Infinity, dx, dy;
-  const reach = Math.ceil(e.a * 0.25);
+  // The same velocity spans twice as many pixels at 15 Hz as at 30 Hz.
+  // Normalize the search and prediction penalty by elapsed camera time.
+  const stepScale = Math.max(1, Math.min(3, interval*30));
+  const reach = Math.ceil(e.a * 0.25 * stepScale);
   function search(x0, y0, radius, step) {
     for (let y = y0-radius; y <= y0+radius; y += step) {
       for (let x = x0-radius; x <= x0+radius; x += step) {
@@ -420,7 +423,7 @@ export function plateTextureStep(prev, img, e, guess) {
           if (u < 0 || u >= w || v < 0 || v >= h) { error = Infinity; break; }
           error += Math.min(50, Math.abs(img.data[v*w+u]-point.value));
         }
-        const score = error/n + 0.016*((x-guess.dx)**2 + (y-guess.dy)**2);
+        const score = error/n + 0.016*((x-guess.dx)**2 + (y-guess.dy)**2)/(stepScale*stepScale);
         if (score < best) { best = score; dx = x; dy = y; }
       }
     }

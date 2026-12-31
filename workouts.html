@@ -1081,6 +1081,7 @@ function renderExercise(ex, nx){
       <button class="icon-btn ex-more" aria-label="Exercise settings" aria-expanded="${open}" onclick="toggleExSettings('${ex.id}')"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
     </div>
     ${meta?`<div class="ex-meta">${meta}</div>`:''}
+    ${camSet?`<button class="lg-link" onclick="trackWorkoutSet('${ex.id}','${camSet.id}',false,true)">Live velocity · Prototype 2 ↗</button>`:''}
     ${isCur&&form?`<form-demo data-id="${form.id}"></form-demo>`:''}
     ${coachHtml(ex,sug)}
     ${isCur?prevChart(ex):''}
@@ -1394,11 +1395,11 @@ function workoutTrackerFor(name,eid){
     return true;
   }};
 }
-async function trackWorkoutSet(eid,sid,chain=false){
+async function trackWorkoutSet(eid,sid,chain=false,prototype2=false){
   try{
     // Isometrics (features/isometric/): their own camera page, one set at a time.
     const iso=window.IsoTracking || { ...await import('./features/isometric/services/handoff.js'), isoModeFor:(await import('./features/isometric/services/isometric.js')).isoModeFor };
-    if(iso.isoModeFor(findEx(eid))){
+    if(!prototype2 && iso.isoModeFor(findEx(eid))){
       const url=iso.prepareIsoTracking(active,eid,sid);
       saveActive();
       location.href=url;
@@ -1410,7 +1411,7 @@ async function trackWorkoutSet(eid,sid,chain=false){
     if(previous && previous.id!==sid){ selected.restSec=Math.max(0,(Date.now()-previous.completedAt)/1000); selected.restMethod='logger-completion-to-camera-launch'; }
     // The exercise tracking registry decides the camera setup; a remembered variant (barbell or dumbbells,
     // pads or grips…) skips the question on camera-setup.html.
-    const url=tracking.prepareWorkoutTracking(active,eid,sid,{userId:trainingUserId(),chain,choice:tracking.savedChoice(localStorage,findEx(eid).name)});
+    const url=tracking.prepareWorkoutTracking(active,eid,sid,{userId:trainingUserId(),chain,prototype2,choice:tracking.savedChoice(localStorage,findEx(eid).name)});
     saveActive();
     location.href=url;
   }catch(err){ toast(err.message || 'Camera tracking could not open'); }
@@ -1494,6 +1495,7 @@ function statFold(key,summary,body){
 function veloLine(r){
   if(window.velocityDisplayRecord) r=window.velocityDisplayRecord(r);
   const n=r.counted, bits=[`${n} rep${n===1?'':'s'}`];
+  if(r.tracker==='blazepose-heavy-live-v2') bits.push('Prototype 2 · '+esc(r.trackingProfile?.measured||'experimental'));
   if(r.units==='m/s'&&Number.isFinite(r.best)) bits.push(`best ≈${r.best.toFixed(2)} m/s`);
   bits.push(Number.isFinite(r.lossPct)?`${Math.round(r.lossPct)}% velocity loss`:'Velocity loss unavailable');
   const tracking=window.VelocityWorkout;

@@ -139,11 +139,11 @@ export function applyPlan(params, plan) {
  * Registry exercises follow their camera plan (cameraPlan.js); choice: { variant } remembered for this
  * exercise. Without a needed choice the URL is camera-setup.html, which asks and then opens the camera.
  */
-export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId = `capture-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, userId, chain = false, choice = null } = {}) {
+export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId = `capture-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, userId, chain = false, choice = null, prototype2=false } = {}) {
   const exercise = workout?.exercises?.find((e) => e.id === exerciseId);
   const set = exercise?.sets?.find((s) => s.id === setId);
-  const plan = exercise ? cameraPlanFor(exercise, { variant: choice?.variant ?? null }) : null;
-  const mode = plan ? plan.ex : trackerModeFor(exercise);
+  const plan = exercise && !prototype2 ? cameraPlanFor(exercise, { variant: choice?.variant ?? null }) : null;
+  const mode = prototype2 ? 'prototype2' : plan ? plan.ex : trackerModeFor(exercise);
   if (!workout?.id || !set) throw new Error('This exercise has no supported camera setup.');
   if (plan && !cameraAvailable(exercise)) throw new Error(cameraPlanFor(exercise, { useDefault: true }).why || 'This exercise has no supported camera setup.');
   if (plan && plan.ready && !plan.page) throw new Error(plan.why || 'This exercise has no supported camera setup.');
@@ -180,6 +180,7 @@ export function prepareWorkoutTracking(workout, exerciseId, setId, { captureId =
     if (Number.isFinite(set.reportedEffort.rpe)) params.set('reportedRpe',String(set.reportedEffort.rpe));
     if (set.reportedEffort.enteredAs) params.set('effortSource',set.reportedEffort.enteredAs);
   }
+  if(prototype2)return `velocity-live.html?${params}`;
   if (plan && !plan.ready) { params.delete('ex'); params.set('profile', plan.profile.id); return `camera-setup.html?${params}`; }
   if (plan) applyPlan(params, plan);
   return `curl-lab.html?${params}`;

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/velocity-live.css">
+<script src="js/auth.js"></script>
+<script src="js/setSync.js"></script>
+<script src="js/authguard.js"></script>
+<script src="features/form/catalog.js"></script>
+<title>Arete · Live velocity</title>
+</head>
+<body>
+<main>
+  <header><a id="back" href="velocity.html">‹ Velocity</a><span>PROTOTYPE 2</span></header>
+  <section id="setup">
+    <h1>Live velocity</h1>
+    <p>Use a fixed phone. Keep the working side in frame, then hold your starting position until the camera is ready.</p>
+    <form id="settings">
+      <label>Exercise<input id="exercise" list="lifts" type="search" required autocomplete="off" maxlength="150" placeholder="Search lifts"></label>
+      <datalist id="lifts"></datalist>
+      <label id="movement-row" hidden>Movement to track<select id="movement"></select></label>
+      <div class="pair">
+        <label>Height (cm)<input id="height" required type="number" min="120" max="230" step="0.1" inputmode="decimal"></label>
+        <label>Load (kg)<input id="load" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional"></label>
+      </div>
+      <label id="source-row">Measure<select id="source">
+        <option value="body">Body movement</option>
+        <option value="plate">Bar travel · track plate rim</option>
+        <option value="patch">Weight stack · tap a mark</option>
+      </select></label>
+      <label id="diameter-row" hidden>Plate diameter (cm)<input id="diameter" type="number" inputmode="decimal" min="10" max="65" value="45" step="0.1"></label>
+      <label id="ruler-row" hidden>Known distance on stack (cm)
+        <input id="ruler" type="number" inputmode="decimal" min="5" max="200" step="0.1" placeholder="Optional · use height instead">
+      </label>
+      <div class="pair">
+        <label>Working side<select id="side"><option value="auto">Automatic</option><option value="left">Left</option><option value="right">Right</option></select></label>
+        <label>Camera<select id="camera"><option value="environment">Rear</option><option value="user">Front</option></select></label>
+      </div>
+      <aside id="guidance"></aside>
+      <p id="error" role="alert"></p>
+      <button id="start">Start camera</button>
+    </form>
+    <p class="small">Keep the phone still and level. Motion access helps check camera movement. Angles show the camera view. Body speed can differ from bar or weight speed.</p>
+    <p class="small">BlazePose Heavy runs on your device. The first start downloads the model. Video stays on this device. Speeds are experimental and excluded from personal predictions.</p>
+  </section>
+  <section id="session" hidden>
+    <h2 id="title"></h2>
+    <div id="stage">
+      <video id="feed" muted playsinline autoplay></video>
+      <canvas id="overlay"></canvas>
+      <div id="ring">
+        <svg viewBox="0 0 104 104" aria-hidden="true"><circle cx="52" cy="52" r="48"/><circle id="arc" cx="52" cy="52" r="48" pathLength="100"/></svg>
+        <strong id="speed">—</strong><small id="unit">m/s</small>
+      </div>
+      <span id="fps"></span>
+      <div id="message" role="status"></div>
+    </div>
+    <div id="metrics">
+      <div><b id="count">0</b>Reps</div><div><b id="distance">—</b>Travel</div><div><b id="seconds">—</b>Lift time</div><div><b id="loss">—</b>Speed loss</div>
+    </div>
+    <div id="caption"></div>
+    <canvas id="curve" width="900" height="92" aria-label="Movement over the last five seconds"></canvas>
+    <div class="pair"><button id="reset" class="secondary">Reset set</button><button id="stop">End set</button></div>
+    <button id="undo" class="secondary" hidden>Remove last rep</button>
+  </section>
+  <section id="done" hidden>
+    <h1 id="summary"></h1><p id="saved" role="status"></p>
+    <div class="pair"><button id="again" class="secondary">New set</button><a id="return" class="button" href="velocity.html">Velocity</a></div>
+  </section>
+  <div id="results" hidden>
+    <table><thead><tr><th>Rep</th><th>Travel</th><th>Lift</th><th>Lower</th><th>Mean</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+</main>
+<script type="module" src="features/velocity/prototype2/camera.js"></script>
+</body></html>

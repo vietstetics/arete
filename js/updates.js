@@ -5,9 +5,9 @@
   const release = document.currentScript.dataset.release;
   const reopen = document.getElementById('open-updates');
   const highlights = [
-    ['reps', 'Log effort in one tap', 'After a set, tap how many more reps you could do, or choose “Unsure”.'],
-    ['speed', 'Estimate reps in reserve', 'Pair your sets with Vitruve readings. Once accuracy checks pass, Arete can estimate reps in reserve (RIR) and the equivalent RPE.'],
-    ['bell', 'Get a cue during your set', 'Choose a target under Personal RIR and alerts in camera setup. After calibration, you’ll get one alert when you reach it.'],
+    ['reps', 'Try live velocity', 'Open Prototype 2 from Velocity or a workout. Watch the camera track your joints and count each completed rep.'],
+    ['speed', 'See each rep as you lift', 'The ring shows estimated mean speed. Check travel in centimetres, lift time and speed loss below the camera.'],
+    ['check', 'Choose what to measure', 'Track a body part, a plate or a moving weight. Prototype 2 is experimental. Its estimates stay out of personal predictions.'],
   ];
   const sections = {velocity:'Velocity tracking',train:'Training',nutrition:'Nutrition',health:'Health and recovery',progress:'Progress',app:'App and settings'};
   const icons = {

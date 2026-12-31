@@ -95,7 +95,7 @@ try {
     await startupResult(page);
     const modal='#arete-updates[open]';
     await page.waitForSelector(modal,{timeout:3000});
-    assert.match(await page.$eval(modal,el=>el.textContent),/Vitruve/);
+    assert.match(await page.$eval(modal,el=>el.textContent),/Prototype 2.*experimental/);
     assert.ok(await page.$eval(modal,el=>el.scrollWidth<=el.clientWidth));
     if(process.env.UPDATE_SCREENSHOT) {
       await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.animationName==='updates-enter').map(a=>a.finished)));
