@@ -69,7 +69,8 @@ export function metresPerUnit(lift, { heightM, scale, standShoulderPx, armPx, le
  * distances and noise levels to check this; synthetic tests cover known
  * displacement and timing. Neither establishes absolute camera accuracy.
  * Returns { mv, pv, range, dur, start, end } in native units per second (start and end: the
- * concentric phase's times, s), or null.
+ * concentric phase's times, s), or null. sampleCount and sampleGap describe
+ * real positions bracketing the lift, before interpolation onto the grid.
  */
 export function concentricVelocity(samples, t0, t1, { threshold = 0.1, smooth = 0.05, bridge = 0.2, grid = 0.01 } = {}) {
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || !(t1 > t0) || !(threshold > 0 && threshold < 1)) return null;
@@ -140,11 +141,17 @@ export function concentricVelocity(samples, t0, t1, { threshold = 0.1, smooth = 
   };
   const A = s > iMin ? cross(s - 1, s) : { t: t[s], y: ys[s] };
   const B = e < iMax ? cross(e + 1, e) : { t: t[e], y: ys[e] };
-  // Filtering missing positions must not silently bridge a long occlusion.
-  for (let i = 1; i < n; i++) if (pts[i].t > A.t && pts[i - 1].t < B.t && pts[i].t - pts[i - 1].t > 0.5 + 1e-6) return null;
+  // A decoded frame with a hidden joint is not a position sample.
+  let sampleCount = 1, sampleGap = 0;
+  for (let i = 1; i < n; i++) {
+    if (pts[i].t <= A.t || pts[i - 1].t >= B.t) continue;
+    sampleCount++;
+    sampleGap = Math.max(sampleGap, pts[i].t - pts[i - 1].t);
+  }
+  if (sampleGap > 0.5 + 1e-6) return null;
   const dur = B.t - A.t, mv = (B.y - A.y) / dur, range = ys[iMax] - ys[iMin];
   if (!(dur > 0) || !Number.isFinite(mv) || !(mv > 0) || !Number.isFinite(pv) || !Number.isFinite(range)) return null;
-  return { mv, pv, range, dur, start: A.t, end: B.t };
+  return { mv, pv, range, dur, start: A.t, end: B.t, sampleCount, sampleGap };
 }
 
 /** A rep's speed window: from REP_LEAD_SECS before the counter's start to REP_TAIL_SECS after its top;

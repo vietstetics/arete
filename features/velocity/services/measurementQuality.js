@@ -10,7 +10,8 @@ export const QUALITY_LABELS = { reliable: 'Reliable', elevated: 'Elevated uncert
 
 /** Limits, each with its unit. */
 export const QC = {
-  minFps: 15,            // frames analysed per second: below this a rep's start and end can't be timed
+  minFps: 15,            // lower bound for normal grading
+  minDisplayFps: 10,     // only long, continuously sampled body lifts can show a coarse estimate below 15
   goodFps: 24,           // below this, timing is coarse (one frame is over 4% of a 1 s lift)
   maxRepGap: 0.5,        // s without an analysed frame inside a rep: its speed is rejected
   warnRepGap: 0.25,      // s: its speed is uncertain
@@ -26,7 +27,8 @@ const ORDER = { unsupported: 0, rejected: 1, elevated: 2 };
 export function coarseTimingOnly(quality, repFps, setFps) {
   const coarse = fps => Number.isFinite(fps) && fps >= QC.minFps && fps < QC.goodFps;
   return quality.class === 'elevated' && quality.reasons.length === 1 &&
-    quality.reasons[0].coarseTiming === true && (coarse(repFps) || coarse(setFps));
+    quality.reasons[0].coarseTiming === true &&
+    (quality.reasons[0].displayOnly === true || coarse(repFps) || coarse(setFps));
 }
 
 /**
@@ -49,7 +51,11 @@ export function setReasons(ctx = {}) {
   if (ctx.source === 'plate' && (ctx.plateBroke || (ctx.plate && ctx.plate.ok === false))) add('rejected', 'plate tracking failed');
   if (ctx.phoneMoved) add('rejected', 'the phone moved during the measurement');
   const fps = ctx.timing?.fps;
-  if (Number.isFinite(fps) && fps > 0 && fps < QC.minFps) add('rejected', `${Math.round(fps)} frames a second: too few to time a rep (${QC.minFps}+ needed)`);
+  if (Number.isFinite(fps) && fps > 0 && fps < QC.minFps) {
+    add('rejected', ctx.source === 'body' && fps >= QC.minDisplayFps
+      ? `${Math.round(fps)} fps · individual estimates only, no set comparison`
+      : `${Math.round(fps)} frames a second: too few to time a rep (${QC.minFps}+ needed)`);
+  }
   if (Number.isFinite(fps) && fps >= QC.minFps && fps < QC.goodFps)
     found.push({ level: 'elevated', why: `${Math.round(fps)} frames a second: coarse timing (${QC.goodFps}+ is better)`, coarseTiming: true });
   if (Number.isFinite(ctx.timing?.refusedShare) && ctx.timing.refusedShare > QC.maxRefusedShare) add('elevated', `${Math.round(100 * ctx.timing.refusedShare)}% of frames were repeats or out of order`);
@@ -72,7 +78,16 @@ export function repQuality(rep = {}, ctx = {}) {
   const found = setReasons(localTiming ? { ...ctx, timing: null } : ctx);
   const add = (level, why) => found.push({ level, why });
   const has = rep.hasSpeed ?? Number.isFinite(rep.mps);
-  if (Number.isFinite(rep.fps) && rep.fps < QC.minFps) add('rejected', 'too few frames during this lift to time it');
+  if (Number.isFinite(rep.fps) && rep.fps < QC.minFps) {
+    // A slow camera can still see a long concentric clearly. Require at
+    // least five actual intervals and limit the largest one to a fifth
+    // of the stroke. This never qualifies for loss, calibration or RIR.
+    const continuous = ctx.source === 'body' && rep.result === 'counted' && has && Number.isFinite(rep.mps) &&
+      rep.fps >= QC.minDisplayFps && rep.frames >= 6 && rep.gap > 0 &&
+      rep.gap <= 0.12 && rep.gap * 5 <= rep.duration + 0.001;
+    if (continuous) found.push({ level: 'elevated', why: 'coarse timing during this lift', coarseTiming: true, displayOnly: true });
+    else add('rejected', rep.gap > 0.12 ? 'Gap in tracking during the lift' : 'Too few frames to time this rep');
+  }
   else if (Number.isFinite(rep.fps) && rep.fps < QC.goodFps && (localTiming || !(ctx.timing?.fps < QC.goodFps)))
     found.push({ level: 'elevated', why: 'coarse timing during this lift', coarseTiming: true });
   if (rep.viewOk === false) add('rejected', 'the camera did not show enough of the movement from a suitable angle');

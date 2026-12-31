@@ -5,6 +5,29 @@ import { createFrameStats } from '../services/live/frameStats.js';
 
 const feed = (s, ts, o = {}) => ts.forEach((t) => s.frame(t, o));
 
+test('a sub-frame lift includes the actual frames bracketing its two crossings', () => {
+  const s=createFrameStats();
+  feed(s,[0,.05,.10,.15,.20]);
+  const lift=s.timingIn(.001,.147);
+  assert.equal(lift.frames,4);
+  assert.equal(lift.fps,20);
+  assert.ok(Math.abs(lift.gap-.05)<1e-9);
+  assert.equal(s.fpsIn(0,.15),20);
+  assert.equal(s.fpsIn(.06,.09),0,'one interval is insufficient');
+  assert.equal(s.fpsIn(.1,.4),0,'missing finish');
+  assert.equal(s.fpsIn(-.1,.15),0,'missing start');
+});
+
+test('millisecond rounding and duplicate or out-of-order frames cannot change lift coverage', () => {
+  const s=createFrameStats();
+  feed(s,[0,1/30,1/30,.02,2/30,3/30,4/30,5/30,1]);
+  const t=s.timingIn(.033,.167);
+  assert.equal(t.frames,5);
+  assert.equal(t.fps,30);
+  assert.ok(t.gap<.034);
+  assert.equal(s.summary().refused,2);
+});
+
 test('a steady 30 fps feed: fps, no drops, an even interval', () => {
   const s = createFrameStats();
   feed(s, Array.from({ length: 91 }, (_, i) => i / 30), { inferMs: 18, lagMs: 40 });

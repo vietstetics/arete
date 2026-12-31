@@ -15,42 +15,52 @@ const r = (v, k = 3) => (Number.isFinite(v) ? Math.round(v * 10 ** k) / 10 ** k 
 
 export function createFrameStats({ keepSecs = 900 } = {}) {
   let frames = [], refused = 0, lags = [], cached = null;
+  // A threshold crossing is interpolated *between* camera frames. Include
+  // both frames that established each crossing. A saved record rounds the
+  // times to milliseconds, so match that rounding at exact frame edges.
+  function timingIn(t0, t1, observations) {
+    if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return { fps: null, gap: null, frames: 0 };
+    const eps = 0.000501;
+    let lo = 0, hi = frames.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (frames[mid].t <= t0 + eps) lo = mid + 1;
+      else hi = mid;
+    }
+    const start = Math.max(0, lo - 1);
+    const first = frames[start]?.t;
+    if (first == null || first > t1 || frames.at(-1).t < t0) return { fps: 0, gap: t1 - t0, frames: 0 };
+    let end = start, gap = Math.max(0, first - t0);
+    while (end + 1 < frames.length && frames[end].t < t1 - eps) {
+      gap = Math.max(gap, frames[end + 1].t - frames[end].t);
+      end++;
+    }
+    const last = frames[end].t;
+    // Pose inference can finish without finding the tracked joint. Restrict
+    // the evidence to the positions actually used by the movement curve.
+    const count = Math.min(end - start + 1, observations?.sampleCount ?? Infinity);
+    gap = Math.max(gap, t1 - last, observations?.sampleGap ?? 0);
+    const covered = first <= t0 + eps && last >= t1 - eps;
+    const fps = covered && count >= 3 && last > first ? r((count - 1) / (last - first), 1) : 0;
+    return { fps, gap, frames: count, duration: t1 - t0 };
+  }
   return {
     /** One analysed frame: its video time (s), the pose model's time for it (ms), how far behind the camera it ran (ms). */
     frame(t, { inferMs = null, lagMs = null } = {}) {
       if (!Number.isFinite(t)) return;
       cached = null;
+      if (frames.length && t <= frames.at(-1).t) { refused++; return; }
       frames.push(Number.isFinite(inferMs) ? { t, ms: inferMs } : { t });
       if (Number.isFinite(lagMs) && lagMs >= 0) { lags.push(lagMs); if (lags.length > 5000) lags.shift(); }
       while (frames.length > 1 && t - frames[0].t > keepSecs) frames.shift();
     },
     /** A frame the clock refused: a repeat of the last one, or earlier than it. */
     refuse() { refused++; cached = null; },
-    /** The longest wait between analysed frames over [t0, t1] (s), the frames either side included. */
-    maxGapIn(t0, t1) {
-      let last = null, gap = 0;
-      for (const f of frames) {
-        if (f.t <= t0) { last = f.t; continue; }
-        if (last !== null) gap = Math.max(gap, f.t - last);
-        if (f.t >= t1) break;
-        last = f.t;
-      }
-      return gap;
-    },
+    timingIn,
+    maxGapIn(t0, t1) { return timingIn(t0, t1).gap; },
     get frames() { return frames.length; },
     // Set-wide FPS can stay high even if inference stalls during a single lift.
-    fpsIn(t0, t1) {
-      if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return null;
-      let first, last, count = 0;
-      for (const { t } of frames) {
-        if (t < t0) continue;
-        if (t > t1) break;
-        first ??= t;
-        last = t;
-        count++;
-      }
-      return count >= 3 && last > first ? r((count - 1) / (last - first), 1) : 0;
-    },
+    fpsIn(t0, t1) { return timingIn(t0, t1).fps; },
     /** The last `secs` only, cheap enough for a live readout: frames per second, the pose model's time (median), the longest gap. */
     recent(secs = 2) {
       const n = frames.length;

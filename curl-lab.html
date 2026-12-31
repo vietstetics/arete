@@ -1233,7 +1233,7 @@ function drawLive(t) {
 function pushBar(t, y) {
   barTrace.push({ t, y });
   if (barTrace.length > 20000) barTrace.splice(0, 2000);
-  if (SPEED) drawLive(t);
+  if (SPEED && !document.body.classList.contains('clean')) drawLive(t);
   if (pendingVel && t >= pendingVel.until) settleVel(t);
   else if (pendingVel?.body && pendingVel.rep.isStandard && t >= pendingVel.nextRead) {
     // Rep one can set ROM before the speed trace has settled. Publish the
@@ -1363,12 +1363,12 @@ function renderPanel(verdict) {
   const compare = timed.length === list.length && !($('controlled-tempo').checked) &&
     !stationPath && !tbarPath && vbt == null && !timed.some(x => x.coarse) && !(fstats.summary().fps < QC.goodFps);
   // Keep the dial on the displayed measurement. Never compare stack and hand speeds.
+  const comparable = timed.filter(x => !x.coarse);
   const ringValues = vbt != null
-    ? timed.map(x => stackEstimate(x.r)).filter(Number.isFinite)
-    : timed.filter(x => stackEstimate(x.r) == null).map(x => x.mv);
+    ? comparable.map(x => stackEstimate(x.r)).filter(Number.isFinite)
+    : comparable.filter(x => stackEstimate(x.r) == null).map(x => x.mv);
   ringPanel(last, vbt ?? last?.mv, ringValues, vbt != null);
   if (latest && !last) $('vp-sub').textContent = latest.why;
-  if (last?.coarse) $('vp-sub').textContent = `Rep ${last.r.n} · Coarse timing`;
   $('vp-k').textContent = latest ? `${vbt != null ? 'Stack estimate' : what} · rep ${latest.r.n}` : what;
   if (!last) {
     delete $('vp-v').dataset.v;
@@ -1412,6 +1412,12 @@ function ringPanel(last, speed, values, stack) {
     arc.style.strokeDashoffset = RING_C;
     arc.style.stroke = '';
     sub.textContent = '';
+    return;
+  }
+  if (last.coarse) {
+    arc.style.strokeDashoffset = 0;
+    arc.style.stroke = 'rgba(255,255,255,.55)';
+    sub.textContent = `Rep ${last.r.n} · Estimate`;
     return;
   }
   const loss = 1 - speed / Math.max(speed, ...values);
@@ -1930,7 +1936,10 @@ function begin({ stepped = false } = {}) {
   stopFrames = watchFrames(video, (t, captured) => {
     if (!landmarker || phase === 'idle' || phase === 'done') return;
     captureAt = captured;
-    processFrame(t, frameCopy());
+    // PoseLandmarker reads the current video synchronously. Only copy the
+    // full frame when several trackers must see the exact same pixels.
+    const shared = (PLATE_ON && plateSess) || (handLandmarker && liftSess?.needsHands && !linkedBar);
+    processFrame(t, shared || LAB ? frameCopy() : video);
   }, { file: source === 'file', refused: () => fstats.refuse() });
 }
 
@@ -2253,10 +2262,9 @@ async function labFinish() {
     plate: barSource === 'plate' ? (plateFinal?.quality || null) : null, plateBroke, phoneMoved: plateMoved };
   const live = reps.map((r, i) => {
     const v = r.vel || null, next = reps[i + 1];
-    const cs = v ? v.start ?? v.tStart : null, ce = v ? v.end ?? v.tEnd : null;
+    const cs = v ? v.tStart ?? v.start : null, ce = v ? v.tEnd ?? v.end : null;
     const quality = repQuality({ result: r.result, hasSpeed: !!v, mps: v && metres && ownSpeed(v) ? ownSpeed(v) * k : null, cameraView: v?.view,
-      fps: fstats.fpsIn(cs, ce), viewOk: v?.viewOk,
-      gap: Number.isFinite(cs) && Number.isFinite(ce) && ce > cs ? fstats.maxGapIn(cs, ce) : null, estimate: !!v?.estimate, why: r.why }, qctx);
+      ...fstats.timingIn(cs, ce, v), viewOk: v?.viewOk, estimate: !!v?.estimate, why: r.why }, qctx);
     const refused = quality.reasons.find((x) => x.level === 'rejected' || x.level === 'unsupported');
     const before = Number.isFinite(r.liftT) && r.liftT - r.startT > 0.1;   // lowered first (squat, bench)
     const es = before ? r.startT : r.topT, ee = before ? r.liftT : next ? next.startT : null;
@@ -2510,6 +2518,7 @@ function addChip(r) {
 }
 
 function updateMeter() {
+  if (document.body.classList.contains('clean')) return;
   const st = counter && counter.standard;
   let pct = 0;
   if (st && Number.isFinite(current)) pct = (st.start - current) / (st.start - st.finish);
@@ -2630,7 +2639,7 @@ function updateRest() {
 
 // ── Drawing ──────────────────────────────────────────────
 function fit() {
-  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const r = canvas.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
   if (canvas.width !== Math.round(r.width * dpr) || canvas.height !== Math.round(r.height * dpr)) {
     canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
   }
@@ -2870,8 +2879,8 @@ function currentLiveRecord(preview=false, plateSnapshot=null) {
   const timedReps = counter.reps.map(r => {
     if(plateSnapshot)r={...r,vel:plateRepVel(r,plateSnapshot.metrics.reps)};
     const v = r.vel, start = v?.tStart ?? v?.start, end = v?.tEnd ?? v?.end;
-    const local = fstats.fpsIn(start, end);
-    if (local == null || (local >= QC.goodFps && fstats.maxGapIn(start,end) <= QC.warnRepGap)) return r;
+    const { fps: local, gap } = fstats.timingIn(start, end, v);
+    if (local == null || (local >= QC.goodFps && gap <= QC.warnRepGap)) return r;
     return { ...r, vel: { ...v, timingProblem: true, estimate: true } };
   });
   const record = buildLiveSetRecord({ ...(liveRecordId ? {id:liveRecordId}:{}), at:liveRecordAt,
@@ -2951,11 +2960,11 @@ function currentLiveRecord(preview=false, plateSnapshot=null) {
   const qctx = { speed: !SPEED_OFF, speedWhy: SPEED_WHY || '', matches: record.trackingProfile ? record.trackingProfile.matches !== false : true,
     scaled: scaledSpeed, source: barSource === 'plate' ? 'plate' : 'body', calibration: record.calibration, timing: record.timing,
     plate: barSource === 'plate' ? (plateCheck?.quality || null) : null, plateBroke, phoneMoved: plateMoved };
-  for (const row of record.reps || []) {
-    const gap = Number.isFinite(row.tStart) && Number.isFinite(row.tEnd) && row.tEnd > row.tStart ? fstats.maxGapIn(row.tStart, row.tEnd) : null;
+  for (const [i, row] of record.reps.entries()) {
+    const timing = fstats.timingIn(row.tStart, row.tEnd, timedReps[i].vel);
     row.measurementQuality = repQuality({ result: row.result, hasSpeed: row.velocity === 'ok', mps: scaledSpeed ? row.mcv : null,
-      fps: fstats.fpsIn(row.tStart, row.tEnd), viewOk: row.cameraView?.ok,
-      cameraView: row.cameraView?.score, gap, estimate: !!row.estimate, why: row.why }, qctx);
+      ...timing, viewOk: row.cameraView?.ok,
+      cameraView: row.cameraView?.score, estimate: !!row.estimate, why: row.why }, qctx);
   }
   record.measurementQuality = setQuality((record.reps || []).map((r) => ({ result: r.result, quality: r.measurementQuality })), qctx);
   const rest = params.get('restSec');
@@ -3221,13 +3230,13 @@ function speedReading(r) {
     v.viewReason === 'missing' ? 'Keep shoulders and hips in view' : 'Adjust camera angle');
   if (v.estimate) return missing(v.standIn ? 'Keep the moving joint visible' : 'Tracking uncertain');
   const start = v.tStart ?? v.start, end = v.tEnd ?? v.end;
-  const fps = fstats.fpsIn(start, end);
+  const timing = fstats.timingIn(start, end, v);
   const relative = !Number.isFinite(k) && !flyEnabled();
   const mps = relative ? null : Number.isFinite(k) ? Math.round(own*k*1000)/1000 : flyVbtSpeed(own, {
     loadKg: setLoadKg, result: r.result, view: v.view, estimate: v.estimate, projectedRate: flyPath?.rate(r) });
-  const q = repQuality({result:r.result, mps, hasSpeed:relative || Number.isFinite(mps), fps, cameraView:v.view, gap:end > start ? fstats.maxGapIn(start,end) : null},
-    {speed:!SPEED_OFF, scaled:true, timing:fstats.summary(), plateBroke, phoneMoved:plateMoved});
-  const coarseBody = barSource !== 'plate' && !demo && coarseTimingOnly(q, fps, fstats.summary().fps);
+  const q = repQuality({result:r.result, mps, hasSpeed:relative || Number.isFinite(mps), ...timing, cameraView:v.view},
+    {source:barSource==='plate'?'plate':'body',speed:!SPEED_OFF, scaled:true, timing:fstats.summary(), plateBroke, phoneMoved:plateMoved});
+  const coarseBody = barSource !== 'plate' && !demo && coarseTimingOnly(q, timing.fps, fstats.summary().fps);
   return q.class === 'reliable' || coarseBody ? { mv: Number.isFinite(k) ? mps : own, coarse: coarseBody }
     : missing(q.reasons[0]?.why || 'No reliable speed for this rep');
 }

@@ -2,10 +2,58 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assessView, framingKey } from '../../standard/services/cameraView.js';
 import { viewScore, LIFTS } from '../../standard/services/liftTrackers.js';
+import { concentricVelocity } from '../../standard/services/velocity.js';
 import { createFrameStats } from '../services/live/frameStats.js';
 import { buildLiveSetRecord } from '../services/record.js';
-import { coarseTimingOnly, repQuality } from '../services/measurementQuality.js';
+import { coarseTimingOnly, repQuality, setQuality } from '../services/measurementQuality.js';
 import { pairSession, summarise } from '../../validation/dataset.js';
+
+test('a 12 fps upload can show a complete stroke, but interpolation cannot replace a hidden joint', () => {
+  const stats = createFrameStats();
+  const trace = Array.from({ length: 25 }, (_, i) => {
+    const t = i / 12;
+    stats.frame(t);
+    const phase = Math.max(0, Math.min(1, t - 0.5));
+    return { t, y: 0.25 * (1 - Math.cos(Math.PI * phase)) };
+  });
+  const ctx = { source: 'body', timing: stats.summary() };
+  function read() {
+    const v = concentricVelocity(trace, 0, 2);
+    const timing = stats.timingIn(v.start, v.end, v);
+    const grade = repQuality({ result: 'counted', mps: v.mv, ...timing }, ctx);
+    return { v, timing, visible: coarseTimingOnly(grade, timing.fps, ctx.timing.fps) };
+  }
+  const clean = read();
+  assert.ok(Math.abs(clean.v.mv - 0.5) < 0.01);
+  assert.equal(clean.visible, true);
+  trace[12].y = NaN;
+  const hidden = read();
+  assert.equal(hidden.timing.frames, clean.timing.frames - 1);
+  assert.ok(hidden.timing.gap > 0.16);
+  assert.equal(hidden.visible, false);
+});
+
+test('steady lower-rate body strokes are estimates only, with evidence required from the whole lift',()=>{
+  const stats=createFrameStats();
+  for(let i=0;i<=12;i++)stats.frame(i/12);
+  const ctx={source:'body',timing:stats.summary()};
+  const rep={...stats.timingIn(.1,.9),result:'counted',mps:.5};
+  const grade=repQuality(rep,ctx);
+  assert.equal(grade.class,'elevated');
+  assert.equal(coarseTimingOnly(grade,rep.fps,ctx.timing.fps),true);
+  assert.equal(setQuality([{result:'counted',quality:grade}],ctx).class,'rejected');
+  for(const fault of [{frames:4},{frames:undefined},{duration:.24},{gap:.18},{fps:8},{viewOk:false},{estimate:true},{cameraView:.2},{mps:null,hasSpeed:true}]){
+    const q=repQuality({...rep,...fault},ctx);
+    assert.equal(coarseTimingOnly(q,rep.fps,12),false,JSON.stringify(fault));
+  }
+  assert.equal(repQuality(rep,{...ctx,source:'plate'}).class,'rejected');
+  assert.equal(repQuality(rep,{...ctx,phoneMoved:true}).class,'rejected');
+  const stalled=createFrameStats();
+  for(let i=0;i<=15;i++)if(i<6||i>8)stalled.frame(i/15);
+  const missed={...rep,...stalled.timingIn(0,1)};
+  assert.equal(missed.fps,12);
+  assert.equal(repQuality(missed,ctx).class,'rejected');
+});
 
 test('8% skipped timestamps at startup do not hide a clean first rep or change it later',()=>{
   const stats=createFrameStats();
