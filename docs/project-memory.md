@@ -1,5 +1,13 @@
 # Arete project memory
 
+## Chest press camera positions
+
+The standard chest press in `curl-lab.html` uses the same `press` session for Upload Video and the live camera. It measures how quickly the wrist moves away from the shoulder in arm lengths per second, scaled by the athlete’s arm length. The Vitruve in the CPR recordings measured the weight stack. Keep those measurements separate.
+
+For diagonal and inclined presses, `features/standard/services/pressGeometry.js` checks the wrist motion against the image when the shoulder-width check fails. It can recover consistent compression of pose depth from visible arm segments for speed only. A cropped wrist, missing observations or an unresolved movement toward the lens can still block speed. Palm size alone has no metric scale. This change is specific to the standard tracker. Prototype 2 uses a separate pipeline.
+
+Run `node scripts/check-press-orbit.mjs --check45` to project the bundled flat, incline and decline machine presses into the tracker. The baseline is the same animation viewed side-on. This checks consistency of the tracking geometry with simulated landmarks. Physical accuracy requires independent recordings and a reference attached to the same moving point.
+
 ## Velocity Tracker Prototype 2
 
 The opt-in live camera is `velocity-live.html` and `features/velocity/prototype2/`. Launch from Velocity or an exercise in Train. [Replay results and calibration limits](velocity-prototype2.md) describe the Vitruve comparisons, experimental status and reproducible tests. Keep the original camera routes and the Prototype 1 tag available.

@@ -198,9 +198,15 @@ export function repConcentric(trace, rep, reps = [], opts) {
   if (matches(wide)) return wide;
   // The ROM counter can lock onto the bottom after the tracked point has
   // begun moving. Recover the observed takeoff from the first rep's lead-in.
+  // A press measured with reconstructed depth can also turn before the
+  // uncorrected counter. Limit that lookback to after the last lockout.
   // Never substitute the ROM distance or a speed from a subsequent rep.
-  if (!rep.isStandard || rep.result !== 'counted' || (reps.length && reps[0] !== rep)) return null;
-  const early = concentricVelocity(trace, rep.startT - 0.45, t1, opts);
+  if (rep.result !== 'counted') return null;
+  let from = rep.startT - 0.45;
+  if (trace[0]?.pressDepthSquared > 1) {
+    for (const x of reps) if (x && x !== rep && sameSide(x) && x.topT < rep.topT) from = Math.max(from, x.topT);
+  } else if (!rep.isStandard || (reps.length && reps[0] !== rep)) return null;
+  const early = concentricVelocity(trace, from, t1, opts);
   if (!matches(early) || early.start >= rep.startT || early.start < rep.startT - 0.3 ||
       early.end < rep.topT - REP_LAG_SECS) return null;
   return early;

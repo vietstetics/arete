@@ -600,8 +600,8 @@ const EXERCISES = {
     intro: 'Tracked by <b>how far your hands reach</b> from your shoulders, in your own arm lengths (any angle, any torso lean). Your <b>first rep sets the standard</b>: how long your arms get and how far you pull. Every rep after must reach both to count.',
     rep1: 'Rep 1 sets the standard — arms long, pull to your chest, lower', still: 'Hold still with your arms long — then row', show: 'Show your hands and shoulders' }),
   press: liftEx('press', { title: 'Chest press standard', short: 'Chest presses', name: 'Chest press · machine', measure: 'arm reach',
-    setup: 'Side-on, or in front of you at chest height, 2–3 m away',
-    intro: 'Your <b>first rep sets the standard</b>: how far back your hands come and how far you press. Every rep after must reach both to count. Filmed from in front, Arete reads the press from how much bigger your hands look as they come towards the phone. Speed is live in the top-right corner.',
+    setup: 'Try 45° or side-on. Keep the full pressing arm in frame.',
+    intro: 'Your <b>first rep sets the range</b>. Bring your hands back and press to lockout each time. The ring shows how fast your hands move away from your shoulders. Keep your shoulder, elbow and wrist visible throughout the press.',
     rep1: 'Rep 1 sets the standard — hands back, press to lockout', finding: 'Sit in the machine — finding you', still: 'Hold still with your hands back — then press',
     show: 'Show your shoulders, arms and hands', lost: 'Can’t see your hands clearly' }),
   triceps: liftEx('triceps', { title: 'Triceps standard', short: 'Triceps', name: 'Triceps extension · pushdown or overhead', measure: 'elbow angle',
@@ -788,11 +788,11 @@ GUIDES.row = {
 GUIDES.press = {
   svg: GUIDES.curl.svg,
   items: [
-    ['best', 1, 'Side-on, or at 45°', '2–3 m away, lens at chest height. Measured in 3D from your arms’ reach.'],
-    ['ok', 2, 'In front of you, low', 'Your hands come straight at the lens, so the press is read from how much bigger they look. Counts reps; speed shows as % of your best, not m/s.'],
+    ['best', 1, 'Side-on or at 45°', 'Start 2–3 m away. A higher or lower tripod works if the full press stays visible.'],
+    ['ok', 2, 'From the front', 'This works best when the handles also rise. If they move straight toward the lens, move the phone to one side for speed.'],
     ['avoid', 3, 'Behind the machine', 'The seat back hides your arms.'],
   ],
-  note: 'Keep both hands and shoulders in frame the whole set, someone standing behind you is fine. Add your height for speed in m/s.',
+  note: 'Keep your torso and pressing arm in frame. Add your height for hand speed in m/s. The weight stack can move at a different speed.',
 };
 const LIFT_GUIDES = {
   triceps: [['best', 1, 'Side-on or facing the phone, propped up', 'Overhead, pushdown or kickback. 2–3 m away, the elbow is measured; closer, with the elbow out of the picture, your hand’s travel is measured instead.'], ['avoid', 2, 'Held in your hand, or your hand leaving the picture', 'Up close the count follows your hand, so the phone must stay still and the hand stay in view at full extension.'], 'Close up, a rep that stops a little short of lockout is harder to tell from a full one: from 2–3 m the standard is strictest.'],
@@ -1279,7 +1279,8 @@ function measureRep(rep, t, retry = false) {
       if (!vc.ok) {
         Object.assign(rep.vel, { estimate: true, viewOk: false, viewReason: vc.reason });
         if (!viewNote) {
-          viewNote = vc.reason === 'missing' ? 'Speed unavailable. Keep your shoulders and hips visible throughout the lift.'
+          viewNote = EX.lift === 'press' ? pressAdvice(vc.reason)
+            : vc.reason === 'missing' ? 'Speed unavailable. Keep your shoulders and hips visible throughout the lift.'
             : `Speed unavailable at this angle. Film with the phone ${vc.advice}.`;
           viewWarnDue = true;
         }
@@ -2964,7 +2965,7 @@ function currentLiveRecord(preview=false, plateSnapshot=null) {
     const timing = fstats.timingIn(row.tStart, row.tEnd, timedReps[i].vel);
     row.measurementQuality = repQuality({ result: row.result, hasSpeed: row.velocity === 'ok', mps: scaledSpeed ? row.mcv : null,
       ...timing, viewOk: row.cameraView?.ok,
-      cameraView: row.cameraView?.score, estimate: !!row.estimate, why: row.why }, qctx);
+      cameraView: timedReps[i].vel?.view ?? row.cameraView?.score, estimate: !!row.estimate, why: row.why }, qctx);
   }
   record.measurementQuality = setQuality((record.reps || []).map((r) => ({ result: r.result, quality: r.measurementQuality })), qctx);
   const rest = params.get('restSec');
@@ -3220,12 +3221,18 @@ function renderRepList() {
       <span class="tag ${r.result}">${r.result === 'counted' ? 'Counted' : r.result === 'short' ? 'Short' : 'Unclear'}</span></button>`).join('') || '<p class="hint">No reps detected.</p>';
 }
 function speedOf(r) { return speedReading(r).mv; }
+function pressAdvice(reason) {
+  if (reason === 'cropped') return 'Step back to keep your wrist in frame';
+  if (reason === 'missing' || reason === 'unstable') return 'Keep shoulder, elbow and wrist visible';
+  return 'Move to the side so the hand path is visible';
+}
 function speedReading(r) {
   const k = mpu(), v = r.vel, own = ownSpeed(v);
   const missing = why => ({ mv: NaN, why });
   if (r.result !== 'counted') return missing('Full reps only');
   if (SPEED_OFF) return missing(SPEED_WHY || 'Rep counting only');
   if (!own) return missing(pendingVel?.rep === r ? 'Measuring…' : 'Couldn’t see the full lift');
+  if (v.viewOk === false && EX.lift === 'press') return missing(pressAdvice(v.viewReason));
   if (v.viewOk === false) return missing(v.viewReason === 'cropped' ? 'Keep the working wrist in view' :
     v.viewReason === 'missing' ? 'Keep shoulders and hips in view' : 'Adjust camera angle');
   if (v.estimate) return missing(v.standIn ? 'Keep the moving joint visible' : 'Tracking uncertain');

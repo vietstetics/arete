@@ -52,7 +52,7 @@ const CORE = [
   'features/velocity/services/vbtJoin.js', 'features/velocity/services/bodyMotion.js', 'features/velocity/data/vbtMachines.js', 'features/velocity/services/clipVault.js', 'features/velocity/services/vbtSync.js', 'features/velocity/services/calibration.js', 'features/velocity/services/calibrationRaw.js',
   'features/standard/services/repEngine.js', 'features/standard/services/poseOverlay.js', 'features/standard/services/velocity.js',
   'features/standard/services/liftFeatures.js', 'features/standard/services/liftTrackers.js', 'features/standard/services/liftDemo.js',
-  'features/standard/services/liftSession.js', 'features/standard/services/cameraView.js',
+  'features/standard/services/liftSession.js', 'features/standard/services/cameraView.js', 'features/standard/services/pressGeometry.js',
   'features/velocity/index.js', 'features/velocity/services/record.js',
   'features/velocity/services/workout.js', 'features/velocity/services/sources.js',
   'velocity-live.html', 'css/velocity-live.css',

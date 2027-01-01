@@ -1,10 +1,14 @@
 // Conservative quality screens, not calibration or a reconstruction of camera pose.
 // Weight by elapsed time so a burst of frames cannot hide a poorly seen turnaround.
-export function assessView(trace, start, end, minimum, advice) {
+export function viewSamples(trace, start, end) {
   // The velocity threshold crossings are interpolated between frames. Include
   // the bracketing frames and credit only time inside the measured interval.
-  const samples = trace.filter((q,i) => (q.t >= start || trace[i+1]?.t > start) &&
+  return trace.filter((q,i) => (q.t >= start || trace[i+1]?.t > start) &&
     (q.t <= end || trace[i-1]?.t < end));
+}
+
+export function assessView(trace, start, end, minimum, advice) {
+  const samples = viewSamples(trace, start, end);
   const finite = samples.filter(q => Number.isFinite(q.view));
   const scores = finite.map(q => q.view).sort((a,b) => a-b);
   const score = scores.length ? scores[(scores.length-1) >> 1] : null;

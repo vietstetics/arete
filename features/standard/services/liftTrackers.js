@@ -822,11 +822,18 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
         }
         if (mode == null) {
           // How squarely the phone faces the chest, from the picture and from the model's 3D (PALM_FACING).
-          { const fc = Math.min(1, f.across2d / SHOULDER_TORSO); if (Number.isFinite(fc)) facings.push({ t, v: fc, d: f.facing }); }
+          const fc = Math.min(1, f.across2d / SHOULDER_TORSO);
+          if (Number.isFinite(fc)) facings.push({ t, v: fc, d: f.facing, palm: Object.keys(lg).length > 0 });
           if (span(facings) < 19 * FRAME - 1e-6) return { ok: false, value: NaN, f }; // which way the phone looks: decided first
           const mid = (xs) => { const ys = xs.filter(Number.isFinite).sort((a, b) => a - b); return ys.length ? ys[ys.length >> 1] : NaN; };
           const pic = mid(facings.map((q) => q.v)), d3 = mid(facings.map((q) => q.d));
-          mode = pic >= PALM_FACING || (pic >= PALM_FACING_MIN && d3 >= PALM_FACING_3D) ? 'palm' : 'joints';
+          const frontal = pic >= PALM_FACING || (pic >= PALM_FACING_MIN && d3 >= PALM_FACING_3D);
+          // A broad torso or a high tripod can make a diagonal press look
+          // frontal. Keep the 3D arm measurement unless the torso normal
+          // also points down the lens and the hand model sees the palms.
+          const palmReady = key !== 'press' || ((!Number.isFinite(d3) || d3 > 0.98) &&
+            facings.filter(q => q.palm).length >= facings.length / 2);
+          mode = frontal && palmReady ? 'palm' : 'joints';
         }
         if (mode === 'palm') {
           const parts = ['L', 'R'].filter((s) => lg[s] != null && palmRef[s] != null).map((s) => (def.depth === 'toward' ? -1 : 1) * (lg[s] - palmRef[s]));

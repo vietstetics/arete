@@ -34,6 +34,7 @@
 
 import { LIFTS, createLiftTracker, VIEW_MIN, VIEW_ADVICE } from './liftTrackers.js';
 import { assessView, framingKey } from './cameraView.js';
+import { pressSample, pressTrace, pressView, visiblePressTravel } from './pressGeometry.js';
 import { createRepCounter } from './repEngine.js';
 
 const RANK = { counted: 2, short: 1, unclear: 0 };
@@ -203,10 +204,12 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
 
   // One frame's reading of one side into its rep counter.
   function feed(c, t, m, events) {
-    const wrist = singleRow && m.lm?.[rowArm === 'L' ? 15 : 16];
+    const press = lift === 'press' && c.tr.mode === 'joints';
+    const wrist = (singleRow || press) && m.lm?.[c.side === 'L' ? 15 : 16];
     c.trace.push({ t, y: m.ok ? m.path : NaN, view: m.ok ? m.view ?? NaN : NaN,
       cropped: !!wrist && (wrist.x < 0 || wrist.x > 1 || wrist.y < 0 || wrist.y > 1),
-      framing: m.ok ? m.f?.framing : null, src: m.ok ? m.src || 'primary' : null });
+      framing: m.ok ? m.f?.framing : null, src: m.ok ? m.src || 'primary' : null,
+      ...(press ? { press: pressSample(m, c.side) } : {}) });
     while (c.trace.length > 2 && t - c.trace[0].t > traceSecs) c.trace.shift();
     const ev = c.rc.push(t, m.ok ? m.value : NaN, m.ok);
     if (ev) onEvent(c, ev, events);
@@ -247,6 +250,8 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       if (c.m.switched) restart = 'switched';
       else if (c.tr.counter.minRange !== c.minRange) restart = restart || 'remeasured';
     }
+    if (!restart && lift === 'press' && !merged.length &&
+        chans.some(c => c.tr.mode === 'palm' && visiblePressTravel(c, t))) restart = 'jointTravel';
     if (restart && rebuilds < MAX_REBUILDS) return rebuild(restart, t);
     if (restart) {
       // Re-read too often already (never seen on real sets): what was counted can't be judged on the new
@@ -282,7 +287,10 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       // The measure (and, for a new lifter, who it is) stays as decided; anything decided from the set's first
       // moments is decided again from the frames read (presses and rows: a fresh palm reference).
       const p = presets[i];
-      c.tr = make(c.side, { hand: p.hand, sh: p.sh, lifter: why === 'switched' ? p.lifter : null, ...(c.tr.warming ? {} : { scaleRef: p.scaleRef }) });
+      c.pressStart = null;
+      c.tr = make(c.side, { hand: p.hand, sh: p.sh, lifter: why === 'switched' ? p.lifter : null,
+        ...(why === 'jointTravel' ? { mode: 'joints' } : {}),
+        ...(c.tr.warming ? {} : { scaleRef: p.scaleRef }) });
 
       c.warm = c.tr.warming && !c.tr.ready;
       counterFor(c); c.trace = [];
@@ -414,11 +422,14 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
      */
     viewCheck(rep, velocity = rep?.vel) {
       const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0];
-      if (singleRow && rep && c.trace.some(q => q.cropped && q.t >= rep.startT && q.t <= rep.topT)) {
+      if ((singleRow || lift === 'press') && rep && c.trace.some(q => q.cropped && q.t >= rep.startT && q.t <= rep.topT)) {
         return { ok: false, score: null, reason: 'cropped', advice: 'far enough back to see the working wrist' };
       }
-      return assessView(c.trace, velocity?.start ?? rep?.liftT ?? rep?.startT ?? c.trace[0]?.t,
-        velocity?.end ?? rep?.topT ?? c.trace.at(-1)?.t, VIEW_MIN, VIEW_ADVICE[def.plane]);
+      const start = velocity?.start ?? rep?.liftT ?? rep?.startT ?? c.trace[0]?.t;
+      const end = velocity?.end ?? rep?.topT ?? c.trace.at(-1)?.t;
+      const view = assessView(c.trace, start, end, VIEW_MIN, VIEW_ADVICE[def.plane]);
+      if (lift !== 'press' || c.tr.mode !== 'joints') return view;
+      return pressView(c.trace, start, end, view, VIEW_MIN, rep);
     },
     framingKey() {
       const first = merged[0]?.startT, last = merged.at(-1)?.topT;
@@ -438,7 +449,10 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     },
     /** The moving point's path of a rep's side, for its speed: [{ t, y, view, src }]. */
 
-    traceOf(rep) { const c = chans.find((x) => x.side === (rep && rep.side !== undefined ? rep.side : null)) || chans[0]; return c.trace; },
+    traceOf(rep) {
+      const c = chans.find(x => x.side === (rep?.side ?? null)) || chans[0];
+      return lift === 'press' && c.tr.mode === 'joints' && rep ? pressTrace(c.trace, rep) : c.trace;
+    },
     /** The reading now on the side shown (for the meter), on the same side as `standard`. */
     get current() { const c = shownChan(); return c && c.m && c.m.ok ? c.m.value : NaN; },
     relock() { for (const c of chans) c.rc.relock(); std = null; },
