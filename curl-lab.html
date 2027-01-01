@@ -340,6 +340,10 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <label class="field"><span id="kg-label">Weight on the bar (kg)</span><input id="kg-in" type="number" inputmode="decimal" min="0" step="0.5" placeholder="Optional"></label>
       </div>
       <label class="field">Equipment / setup ID<input id="equipment-in" type="text" maxlength="160" placeholder="Optional, e.g. home bench + straight bar"></label>
+      <label class="field">Lifter detection<select id="lifter-mode">
+        <option value="auto">Automatic</option>
+        <option value="centre">Busy gym · start in the centre</option>
+      </select></label>
       <label class="field" id="row-arm-option" hidden>Row setup
         <select id="row-arm">
           <option value="">Automatic</option>
@@ -485,7 +489,8 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
 
 <link rel="stylesheet" href="css/velocity-coach.css">
 <script type="module" blocking="render">
-import { createRepCounter, createReturnCounter, createHeightTracker, HEIGHT_DEFAULTS, createPullupTracker, PULLUP_DEFAULTS, createStillGate, armExtension, REACH_DEFAULTS, jointAngle, medianEuro, pickPerson } from './features/standard/services/repEngine.js';
+import { createRepCounter, createReturnCounter, createHeightTracker, HEIGHT_DEFAULTS, createPullupTracker, PULLUP_DEFAULTS, createStillGate, armExtension, REACH_DEFAULTS, jointAngle, medianEuro } from './features/standard/services/repEngine.js';
+import { createLifterGuard } from './features/standard/services/lifterGuard.js';
 import { concentricVelocity, repConcentric, REP_TAIL_MAX_SECS, metresPerUnit, lossBand, BODY as PROPORTIONS } from './features/standard/services/velocity.js';
 import { personalScale, readBodyProfile } from './features/velocity/services/personalScale.js';
 import { createPlateSession } from './features/velocity/services/live/plateSession.js';
@@ -925,7 +930,7 @@ let armMode = 'auto', side = null, visSum = { left: 0, right: 0 };
 // The value read straight from the pose (squat, bench and deadlift heights; the older single-counter paths):
 // a 0.15 s running median first, as every lift tracker does, so a one-frame glitch can't become a rep's top or
 // bottom, then the One Euro filter (repEngine.js medianEuro).
-let counter = null, euro = medianEuro(), center = null;
+let counter = null, euro = medianEuro(), bodyGuard = null;
 let tracker = EX.height ? createHeightTracker(EX.height, { minVis: MIN_VIS }) : null;
 const detector = AUTO ? createLiftDetector() : null;
 let candidates = null; // ?ex=auto: each lift's tracker, calibrating while the lift is recognised
@@ -1022,19 +1027,18 @@ function plateSizeHint(p, vw, vh) {
  * the choice isn't final: a plate lost for 0.3 s (walked out of its crop after the unrack, say) is looked
  * for again, and gravity keeps being read while the phone rests.
  */
-function plateStep(t, poses, src) {
+function plateStep(t, pose, src) {
   plateRes = null;
   if (!plateSess || EX.auto) return; // until the lift is recognised, where the bar sits isn't known
   const vw = video.videoWidth, vh = video.videoHeight;
   // Until rep 1 is in (counting can start at once), a plate lost for a moment is looked for again.
   const before = phase === 'finding' || (phase === 'ready' && !(counter && counter.reps.length));
-  const i = pickPerson(poses, center);
-  if (i >= 0) platePrior = barPrior(poses[i], vw, vh);
+  if (pose) platePrior = barPrior(pose, vw, vh);
   if (before) plateGravity();
   if (plateSess.state === 'searching') {
     if (!before || plateFrame++ % 6) return;
     const s = Math.min(1, 480 / Math.max(vw, vh)), img = grabber.grab(src, 0, 0, vw, vh, Math.round(vw * s), Math.round(vh * s));
-    plateSess.detect(img, s, { prior: i >= 0 ? platePrior : null, radiusPx: i >= 0 ? plateSizeHint(poses[i], vw, vh) : null });
+    plateSess.detect(img, s, { prior: pose ? platePrior : null, radiusPx: pose ? plateSizeHint(pose, vw, vh) : null });
     plateOkT = t; plateRecent = [];
     showSource();
     return;
@@ -1644,7 +1648,7 @@ function resetSet() {
   flyPath = flyEnabled() ? createFlyPath() : null;
   hipMachine = !$('hip-machine-option').hidden && $('hip-machine').checked;
   if (EX.lift) {
-    liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT, rowArm, linkedBar: linkedBar || !!tbarPath || !!stationPath || hipMachine });
+    liftSess = createLiftSession(EX.lift, { tolPct: LIFT_TOL_PCT, rowArm, linkedBar: linkedBar || !!tbarPath || !!stationPath || hipMachine, busyGym: busyGym() });
     liftTr = liftSess.tracker; barSide = null; pointPath = newPointPath(); phaseTr = newPhaseTr();
   }
   viewNote = ''; viewWarnDue = false;
@@ -1655,7 +1659,8 @@ function resetSet() {
   gate.reset(); armed = false;
   barTrace = []; pendingVel = null; armLens = []; liveHist = [];
   euro.reset(); trace = []; side = armMode === 'auto' ? null : armMode;
-  visSum = { left: 0, right: 0 }; steadySince = null; lostSince = null; center = null; current = NaN;
+  visSum = { left: 0, right: 0 }; steadySince = null; lostSince = null; current = NaN;
+  bodyGuard = EX.lift ? null : createLifterGuard(EXK, { busyGym: busyGym() });
   $('chips').innerHTML = ''; updateCounts(); $('legend').hidden = true;
 }
 function updateCounts() {
@@ -1701,12 +1706,13 @@ function trackerAssets() {
   if (!visionLib) visionLib = within((async () => { const lib = await import(`${MP}/vision_bundle.mjs`); return { lib, files: await lib.FilesetResolver.forVisionTasks(`${MP}/wasm`) }; })(), 60000, NO_NET).catch((e) => { visionLib = null; throw e; });
   return Promise.all([visionLib, modelBuffer(MODEL)]);
 }
+function busyGym() { return $('lifter-mode').value === 'centre'; }
 async function loadTracker() {
   setStatus('Loading the tracker…');
   const [{ lib: { PoseLandmarker }, files }, poseBytes] = await trackerAssets();
   // Live playback has the same frame budget as the camera. Searching for a
   // second athlete on every frame can cost more than a 30 fps frame interval.
-  const numPoses = LAB ? 2 : 1;
+  const numPoses = LAB || busyGym() ? 2 : 1;
   const opts = (delegate) => ({ baseOptions: { modelAssetBuffer: poseBytes, delegate }, runningMode: 'VIDEO', numPoses, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
   ({ model: landmarker, delegate: modelDelegate } = await createModel(PoseLandmarker, files, opts));
   // Pushes and pulls filmed from in front are read from the hands' size: the hand model too (only for
@@ -1972,20 +1978,13 @@ function processFrame(tMs, src = video) {
   if (handLandmarker && liftSess && liftSess.needsHands && !linkedBar) {
     try { lastHands = handLandmarker.detectForVideo(src, lastTs).landmarks || null; } catch { handLandmarker = null; }
   }
-  // The plate never breaks the rep count: if its tracking throws, it stops for this set. Before counting
-  // starts the body is used instead; once the set runs on the plate it stays on it (metres never mix with
-  // body units), and the reps after the failure get no speed.
-  if (PLATE_ON && plateSess) {
-    try { plateStep(tMs / 1000, res.landmarks || [], src); }
-    catch (err) { console.error('plate tracking stopped:', err); plateSess = null; plateRes = null; if (barSource === 'plate') plateBroke = true; showSource(); }
-  }
   lastLagMs = captureAt !== null ? performance.now() - captureAt : null; captureAt = null; // camera: capture → analysed
-  frame(res.landmarks || [], tMs / 1000, video.videoWidth, video.videoHeight, res.worldLandmarks || []);
+  frame(res.landmarks || [], tMs / 1000, video.videoWidth, video.videoHeight, res.worldLandmarks || [], src);
 }
 
 // ── One frame of pose data ───────────────────────────────
 let curT = 0; // time of the frame being processed (rep timing for the coach view)
-function frame(poses, t, vw, vh, worlds = []) {
+function frame(poses, t, vw, vh, worlds = [], src = null) {
   curT = t;
   if (phase === 'idle' || phase === 'done') return;
   fstats.frame(t, { inferMs: lastInferMs, lagMs: lastLagMs }); lastInferMs = null; lastLagMs = null;
@@ -1994,20 +1993,34 @@ function frame(poses, t, vw, vh, worlds = []) {
   // itself. (Choosing one body here first dropped the lifter's frames whenever they moved more than a
   // quarter of the picture between frames, or someone else stood nearer the middle: reps were lost.)
   if (EX.lift) { liftFrame(poses, t, vw, vh, worlds); return; }
-  const idx = pickPerson(poses, center);
+  const placement = bodyGuard.push(t, poses, vw, vh, counter.reps.length > 0);
+  const idx = placement.index;
+  if (placement.interrupt) {
+    counter.interrupt(); euro.reset(); steadySince = null;
+    if (!counter.reps.length) {
+      tracker?.reset(); pu?.reset(); phase = 'finding'; armed = false;
+      for (const candidate of Object.values(candidates || {})) candidate.reset();
+      plateSess?.reset();
+    }
+  }
+  // Only the selected lifter can seed a plate search. If the plate
+  // tracker fails, the pose counter still runs in its original units.
+  if (src && PLATE_ON && plateSess && !placement.paused) {
+    try { plateStep(t, poses[idx], src); }
+    catch (err) { console.error('plate tracking stopped:', err); plateSess = null; plateRes = null; if (barSource === 'plate') plateBroke = true; showSource(); }
+  }
   if (chainDet && chainTick(t, idx >= 0)) return;
   if (idx < 0) {
     lostSince = lostSince ?? t;
     if (phase === 'live' || phase === 'ready') { counter.push(t, NaN, false); trace.push({ t, a: NaN }); pushBar(t, NaN); }
     gate.reset();
-    if (t - lostSince > 0.5) setStatus(center ? 'Lost you — step back into view' : EX.finding, 'warn');
-    if (t - lostSince > 2) center = null; // re-acquire whoever is largest
+    if (t - lostSince > 0.5) setStatus(placement.message || EX.finding, 'warn');
     draw(null, vw, vh);
     return;
   }
   lostSince = null;
+  if (placement.resumed && phase !== 'finding') setStatus('Back in position', 'good');
   const p = poses[idx];
-  center = { x: (p[11].x + p[12].x) / 2, y: (p[11].y + p[12].y) / 2 };
   if (EX.pullup) { pullupFrame(p, t, vw, vh); return; }
   if (EX.row) { rowFrame(p, t, vw, vh, worlds[idx] || null); return; }
   if (EX.auto) { autoFrame(p, t, vw, vh); return; }
@@ -2306,6 +2319,7 @@ async function labFinish() {
 function liftFrame(poses, t, vw, vh, worlds) {
   if (chainDet && chainEnding) return;
   const out = liftSess.push(t, poses, worlds, vw, vh, lastHands);
+  if (out.resumed && phase !== 'finding') setStatus('Back in position', 'good');
   if (pointPath) pointPath.push(t, out.lm, out.world);
   tbarPath?.push(t, out.lm, vw, vh);
   stationPath?.push(t, out.lm, vw, vh);
@@ -2317,7 +2331,7 @@ function liftFrame(poses, t, vw, vh, worlds) {
   if (phaseTr && out.world) phaseTr.push(t, out.world, out.lm);
   if (DIAG) DIAG.record(t, out, { bodies: poses.length });
   liftTr = liftSess.tracker;
-  if (chainDet && chainTick(t, poses.length > 0)) return;
+  if (chainDet && chainTick(t, !!out.lm || out.ok)) return;
   const ok = out.ok;
   // The lifter only shows who they are by lifting: if that turns out to be someone other than the person
   // followed so far, whatever was counted belonged to them, so the count started again. So did a change of
@@ -2359,7 +2373,8 @@ function liftFrame(poses, t, vw, vh, worlds) {
   }
   // Out of sight for a moment (a frame the model missed, a jump held back): nothing to say. Only a loss that
   // lasts is told, naming what can't be seen.
-  if (!ok && phase === 'live' && out.lostFor >= LOST_WARN_SECS) setStatus(lostText(out), 'warn');
+  if (out.positionMessage) setStatus(out.positionMessage, 'warn');
+  else if (!ok && phase === 'live' && out.lostFor >= LOST_WARN_SECS) setStatus(lostText(out), 'warn');
   updateMeter();
   draw(out.lm ? { p: out.lm, world: out.world, side: out.side || rowArm, ok, a } : null, vw, vh);
 }
@@ -2403,6 +2418,7 @@ function autoFrame(p, t, vw, vh) {
 const liftName = (k) => ({ squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' })[k] || k;
 function adoptLift(k) {
   EXK = k; EX = EXERCISES[k]; loadFeedback();
+  bodyGuard = createLifterGuard(k, { busyGym: busyGym() });
   tracker = candidates && candidates[k] ? candidates[k] : createHeightTracker(EX.height, { minVis: MIN_VIS });
   gate = createStillGate({ secs: 1, bands: STILL_BANDS[k] });
   counter = createReturnCounter({ ...HEIGHT_DEFAULTS, invert: !!EX.concentricFirst });

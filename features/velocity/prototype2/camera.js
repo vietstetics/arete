@@ -1,5 +1,6 @@
 import {profileForLift,LIFT_NAMES} from './profiles.js';
 import {createTracker} from './tracker.js';
+import {createLifterGuard} from '../../standard/services/lifterGuard.js';
 import {drawPose,plot} from './overlay.js';
 import {plateTarget,weightTarget} from './load.js';
 import {resultFor} from './record.js';
@@ -14,7 +15,7 @@ const params=new URLSearchParams(location.search),context=parseWorkoutContext(pa
 const manual=LIFT_NAMES.filter(name=>/^Manual/i.test(name));
 const modelUrl='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task';
 const mp='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-let stream,model,stopWatching,session,tracker,target,tap,destination,wakeLock,motion;
+let stream,model,stopWatching,session,tracker,target,tap,destination,wakeLock,motion,lifter;
 let generation=0,times=[],lastFrame=0,watchdog;
 
 function loadHeight(){
@@ -42,6 +43,7 @@ function setup(changed=false){
   $('source-row').hidden=profile.mode!=='dynamic';
   if(changed || profile.mode!=='dynamic')$('source').value=profile.reference==='bar-proxy'?'plate':'body';
   const source=$('source').value;
+  $('lifter-row').hidden=source!=='body';
   $('diameter-row').hidden=source!=='plate';
   $('diameter').disabled=source!=='plate';
   $('diameter').required=source==='plate';
@@ -61,7 +63,8 @@ setup(true);
 async function openModel(){
   const {FilesetResolver,PoseLandmarker}=await import(mp+'/vision_bundle.mjs');
   const files=await FilesetResolver.forVisionTasks(mp+'/wasm');
-  const create=delegate=>PoseLandmarker.createFromOptions(files,{runningMode:'VIDEO',numPoses:1,
+  const numPoses=session.busyGym?2:1;
+  const create=delegate=>PoseLandmarker.createFromOptions(files,{runningMode:'VIDEO',numPoses,
     baseOptions:{delegate,modelAssetPath:modelUrl}});
   try{return await create('GPU')}catch{return create('CPU')}
 }
@@ -76,6 +79,7 @@ function closeDevices(){
   wakeLock?.release().catch(()=>{});wakeLock=null;
 }
 function newTracker(){
+  lifter=createLifterGuard(session.profile.family,{busyGym:session.busyGym});
   session.up=motion?.up({facing:stream?.getVideoTracks()[0]?.getSettings().facingMode||$('camera').value})??null;
   tracker=createTracker({...session,equipment:session.source!=='body',pxPerM:target?.pxPerM});
   clearResults();
@@ -151,12 +155,14 @@ function processFrame(ms){
   lastFrame=performance.now();
   times.push(t);while(times[0]<t-2)times.shift();
   const result=model.detectForVideo(video,ms);
-  const image=result.landmarks[0],world=result.worldLandmarks?.[0];
   const marker=target?.sample(t),n=tracker.reps.length;
+  const placement=lifter.push(t,result.landmarks,width,height,n>0);
+  const image=result.landmarks[placement.index],world=result.worldLandmarks?.[placement.index];
   const prior=tracker.reps.at(-1)?.eccentricSec;
   const choosing=session.source!=='body'&&!target;
   const moving=motion?.moved(lastFrame-250,lastFrame).moved;
   if(moving)tracker.interrupt('Keep the phone still');
+  else if(session.source==='body'&&placement.paused)tracker.interrupt(placement.message);
   else if(!choosing && (session.source!=='patch'||marker))tracker.push({t:marker?.t??t,image,world,width,height,marker});
   const state=tracker.state;
   drawPose(overlay,image,session.profile,state,marker,tap);
@@ -217,6 +223,7 @@ $('settings').onsubmit=async e=>{
     profile.curve==='distance'?profile.point+' to '+profile.anchor+' distance':
     profile.point+(profile.reference==='bar-proxy'?' proxy':'')+' · camera plane';
   session={profile,exercise,source,scan,heightCm,rulerCm,diameterCm:Number($('diameter').value),
+    busyGym:source==='body'&&$('lifter-mode').value==='centre',
     side:$('side').value,loadKg:$('load').value===''?null:Number($('load').value),
     caption:profile.mode==='hold'?'Visible time only · Check form yourself':
       'Estimated · '+label+' · '+(source==='plate'?'plate scale':rulerCm?'stack scale':scan?'body scan':'height scale')};

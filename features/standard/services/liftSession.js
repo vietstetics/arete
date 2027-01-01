@@ -36,6 +36,7 @@ import { LIFTS, createLiftTracker, VIEW_MIN, VIEW_ADVICE } from './liftTrackers.
 import { assessView, framingKey } from './cameraView.js';
 import { pressSample, pressTrace, pressView, visiblePressTravel } from './pressGeometry.js';
 import { createRepCounter } from './repEngine.js';
+import { createLifterGuard } from './lifterGuard.js';
 
 const RANK = { counted: 2, short: 1, unclear: 0 };
 // Seconds of frames kept while a side's set-up decision is pending (they take about 1 s from the lifter
@@ -59,7 +60,7 @@ export function sameRep(a, b, slack = 0) {
   return len > 0 && ov / len >= 0.4;
 }
 
-export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter = 2, traceSecs = 120, linkedBar = false, rowArm = null } = {}) {
+export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter = 2, traceSecs = 120, linkedBar = false, rowArm = null, busyGym = false } = {}) {
   const def = LIFTS[lift];
   if (!def) throw new Error(`Unknown lift: ${lift}`);
   const tied = def.both === true || (lift === 'triceps' && linkedBar);
@@ -215,37 +216,51 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
     if (ev) onEvent(c, ev, events);
   }
 
-  // The lifter stays at the machine. Once locked, don't let a passer-by
-  // across the frame displace them when the pose detector changes its order.
-  let station = null;
-  const shoulders = p => ({ x: (p[11].x + p[12].x) / 2, y: (p[11].y + p[12].y) / 2 });
+  let guard = createLifterGuard(lift, { busyGym }), closeUp = false;
+  // Apply interruptions on replay too. A warm-up or a change of measure
+  // must never join the start of one person's rep to someone else's finish.
+  function readFrame(c, q) {
+    if (q.interrupt) { c.rc.interrupt(); c.tr.interrupt(); }
+    return c.tr.push(q.t, q.poses, q.worlds, q.vw, q.vh, q.hands, q.scene);
+  }
   function push(t, poses, worlds, vw, vh, hands = null) {
-    const events = [];
     nowT = t;
-    if ((linkedBar || singleRow) && locked) {
-      const prev = chans.find(c => c.m?.ok && c.m.lm)?.m.lm;
-      if (!station && prev) {
-        const p = shoulders(prev);
-        station = { ...p, radius: 0.65 * Math.hypot((p.x - (prev[23].x + prev[24].x) / 2) * vw,
-          (p.y - (prev[23].y + prev[24].y) / 2) * vh) };
-      }
-      if (station?.radius > 0) {
-        const keep = poses.map(p => {
-          const q = shoulders(p);
-          return Math.hypot((station.x - q.x) * vw, (station.y - q.y) * vh) <= station.radius;
-        });
-        poses = poses.filter((_, i) => keep[i]);
-        worlds = worlds?.filter((_, i) => keep[i]);
-      }
-    } else station = null;
-    const frame = { t, poses, worlds, vw, vh, hands };
+    // In a hand close-up the body detector can be seeing the gym behind
+    // the hand. Let the hand tracker follow its own anchor in that mode.
+    if (def.handPath && !busyGym && !linkedBar && !chans[0].tr.mode && !merged.length) {
+      closeUp ||= poses.some(p => Math.abs(p[11].x - p[12].x) > 0.2 &&
+        [11, 12].some(i => p[i].x < 0.05 || p[i].x > 0.95));
+    }
+    const byHand = !busyGym && def.handPath && (chans[0].tr.mode === 'hand' || (closeUp && !merged.length && hands?.length));
+    const placement = byHand ? { index: 0 } : guard.push(t, poses, vw, vh, !!std);
+    const { index, interrupt } = placement;
+    const scene = poses;
+    if (index < 0) {
+      if (poses.length || placement.paused) hands = null;
+      poses = []; worlds = [];
+    } else if (!byHand && poses.length > 1) {
+      poses = [poses[index]]; worlds = [worlds?.[index]];
+    }
+    // Discard setup motion from calibration as well as the rep curve.
+    if (interrupt && !merged.length) {
+      reset();
+      for (const c of chans) counterFor(c);
+    }
+    const frame = { t, poses, worlds, vw, vh, hands, interrupt, scene: index < 0 ? [] : scene };
+    const result = advance(frame);
+    if (placement.message) result.positionMessage = placement.message;
+    if (placement.resumed) result.resumed = true;
+    return result;
+  }
+  function advance(frame) {
+    const events = [], { t } = frame;
     if (chans.some((c) => c.warm)) { inputs.push(frame); while (inputs.length > 1 && t - inputs[0].t > WARM_SECS) inputs.shift(); }
     else if (inputs.length) inputs = [];
     // The whole set's frames (up to HISTORY_SECS): a decision made later in the set is read back over it.
     history.push(frame); while (history.length > 1 && t - history[0].t > HISTORY_SECS) history.shift();
     let restart = null;
     for (const c of chans) {
-      c.m = c.tr.push(t, poses, worlds, vw, vh, hands);
+      c.m = readFrame(c, frame);
       if (c.m.ok) lastOkT = t;
       if (c.m.switched) restart = 'switched';
       else if (c.tr.counter.minRange !== c.minRange) restart = restart || 'remeasured';
@@ -303,7 +318,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       nowT = q.t;
       if (chans.some((c) => c.warm)) { inputs.push(q); while (inputs.length > 1 && q.t - inputs[0].t > WARM_SECS) inputs.shift(); }
       else if (inputs.length) inputs = [];
-      for (const c of chans) c.m = c.tr.push(q.t, q.poses, q.worlds, q.vw, q.vh, q.hands);
+      for (const c of chans) c.m = readFrame(c, q);
       // A further change while re-reading: counted from here on that one (rare: a lifter found again while the
       // measure is re-read). The reps before stay as read.
       for (const c of chans) if (c.tr.counter.minRange !== c.minRange) { counterFor(c); c.trace = []; }
@@ -324,7 +339,7 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
         const cal = c.tr.calibration;
         c.tr = make(c.side, { mode: cal.mode, scaleRef: cal.scaleRef, palmRef: cal.palmRef, hand: cal.hand });
         counterFor(c); c.trace = [];
-        for (const q of inputs) { c.m = c.tr.push(q.t, q.poses, q.worlds, q.vw, q.vh, q.hands); feed(c, q.t, c.m, events); }
+        for (const q of inputs) { c.m = readFrame(c, q); feed(c, q.t, c.m, events); }
         continue;
       }
       feed(c, t, c.m, events);
@@ -487,6 +502,6 @@ export function createLiftSession(lift, { tolPct = 0.2, early = true, lockAfter 
       };
     },
     /** Start the set again (new trackers too). */
-    reset() { reset(); for (const c of chans) counterFor(c); decisions = []; },
+    reset() { reset(); guard = createLifterGuard(lift, { busyGym }); closeUp = false; lastOkT = -Infinity; for (const c of chans) counterFor(c); decisions = []; },
   };
 }

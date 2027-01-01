@@ -1,5 +1,13 @@
 # Arete project memory
 
+## Walking and crowded gyms
+
+`features/standard/services/lifterGuard.js` compares the lifter's position and apparent size over time, allowing different movement for each exercise family. It runs before the standard session stores frames for replay, before barbell calibration in `curl-lab.html`, and during Prototype 2 body tracking. A sustained departure breaks an unfinished rep. Completed reps and their standard survive. A short occlusion can resume on the same lifter.
+
+Automatic keeps single-person inference on phones. **Lifter detection → Busy gym** requests up to two poses and starts with a torso near the centre. Use a fixed camera with the lifter in the middle. There is no face recognition. A person of similar size in the same position can still be mistaken for the lifter. A triceps hand close-up uses hand continuity when the torso is unavailable. Prototype 2's manually selected load still uses its own marker.
+
+Run `node scripts/evaluate-trackers.mjs --full` to include the approach and exit in cached pose replays. It reports counts outside the annotated intervals separately. Some clips share footage and some boundaries are estimates. The usual command without `--full` starts each tracker inside the marked interval.
+
 ## Chest press camera positions
 
 The standard chest press in `curl-lab.html` uses the same `press` session for Upload Video and the live camera. It measures how quickly the wrist moves away from the shoulder in arm lengths per second, scaled by the athlete’s arm length. The Vitruve in the CPR recordings measured the weight stack. Keep those measurements separate.

@@ -434,10 +434,13 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
      * a movement while getting set up can pass for rep 1 in the wrong measure.)
      */
     lock() { hp.locked = true; },
-    push(t, poses, worlds, vw, vh, hands = null) {
+    interrupt() {
+      smooth.reset(); rowFilter?.reset(); travelEuro.reset(); win = []; gl = { hist: [], sus: null };
+    },
+    push(t, poses, worlds, vw, vh, hands = null, scene = poses) {
       switched = false;
       if (def.handPath) { const h = handPush(t, poses, worlds, vw, vh, hands); if (h) return h; }
-      const r = read(t, poses, worlds, vw, vh, hands);
+      const r = read(t, poses, worlds, vw, vh, hands, scene);
       // Measured by the elbow: did it give a reading? (The model can score the arm as seen while the
       // elbow angle still can't be read, e.g. the lifter half out of the picture.)
       // (Either elbow: a tracker kept to one side must decide this the same way as the other side's.)
@@ -588,12 +591,10 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       if (bd.who) continue;
       for (const pp of people) {
         // The lifter gets more room (a dip or a jump in the model moves the whole body).
-        const d = Math.hypot(bd.c[0] - pp.c[0], bd.c[1] - pp.c[1]), reach = pp.size * ((pp === locked ? 1.2 : 0.6) + 2 * (t - pp.t));
+        const d = Math.hypot(bd.c[0] - pp.c[0], bd.c[1] - pp.c[1]), reach = pp.size * ((pp === locked ? 1.2 : 0.6) + 2 * Math.min(0.4, t - pp.t));
         // Someone walking between the lifter and the phone can stand right where the lifter is, but is
         // much bigger in the picture: never the same person.
-        // (With only one person in the picture there's no one to mistake them for: the model's size for a
-        // body seen from behind can swing by half from one moment to the next.)
-        if (list.length > 1 && Math.abs(Math.log(bd.size / pp.size)) > Math.log(1.35)) continue;
+        if (Math.abs(Math.log(bd.size / pp.size)) > Math.log(list.length > 1 ? 1.35 : 1.7)) continue;
         if (d < reach) pairs.push({ d, bd, pp });
       }
     }
@@ -711,10 +712,18 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       const size = [5, 9, 13, 17].reduce((a, i) => a + Math.hypot(P(i)[0] - P(0)[0], P(i)[1] - P(0)[1]), 0) / 4;
       const anchor = hp.last || hp.sh; if (!anchor) continue;
       const d = Math.hypot(c[0] - anchor[0], c[1] - anchor[1]);
+      // In a hand-only close-up a passer-by can be the only detected
+      // hand. Never hand over to a remote or differently scaled palm.
+      if (hp.fixed && hp.last && hp.palm > 0) {
+        if (d > 2 * hp.palm && (size < hp.palm / 2 || size > hp.palm * 2)) continue;
+        const elapsed = Math.min(0.3, t - hp.lastT);
+        if (d > hp.palm * (2 + 30 * elapsed)) continue;
+      }
       if (d < bd) { bd = d; best = { c, size }; }
     }
     if (!best || !hp.sh) return { ok: false, value: NaN, f: null, path: NaN, switched, side: 'hand', why: 'hidden', part: 'hand' };
     hp.last = best.c;
+    hp.lastT = t;
     // This lifter's palm against their own forearm, whenever the arm holding this hand is clearly seen
     // (elbow and wrist both sure, the forearm near its longest in the picture, i.e. square to the phone).
     if (body && hp.fore.length < 300) {
@@ -726,6 +735,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
     }
     if (!hp.refs.length || t - hp.refs[0].t < 30 * FRAME - 1e-6) hp.refs.push({ t, v: best.size }); // the hand's size over its first second
     const palm = hp.refs.map((q) => q.v).sort((a, b) => a - b)[hp.refs.length >> 1];
+    hp.palm = palm;
     // Measured along the line the hand travels (the main direction of its last few seconds of movement),
     // pointing away from the shoulder, so a hand rising past the shoulder at the top isn't "extending".
     // The hand's own position (the phone is propped, so the picture holds still); the shoulder, which
@@ -752,7 +762,7 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
     return { ok: true, value, f: null, path: -value / 100, switched, side: 'hand', src: 'hand' };
 
   }
-  function read(t, poses, worlds, vw, vh, hands) {
+  function read(t, poses, worlds, vw, vh, hands, scene) {
     {
       const list = (poses || []).map((lm, i) => ({ lm, w: (worlds || [])[i] || null }));
       const p = chooseLifter(t, list, vw, vh, hands);
@@ -764,11 +774,11 @@ export function createLiftTracker(key, { minVis = 0.5, minCutoff = 1.2, beta = 0
       // don't count. People behind the lifter look smaller and never block anything.
       const box = (lm) => { const xs = [], ys = []; for (const q of lm) if ((q.visibility ?? 1) >= 0.3) { xs.push(q.x * vw); ys.push(q.y * vh); } return xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : null; };
       const mine = box(p.lm);
-      for (const q of list) {
-        if (q.lm === p.src || q.lm === p.lm || !mine) continue;
-        const qs = Math.hypot(((q.lm[11].x + q.lm[12].x) - (q.lm[23].x + q.lm[24].x)) / 2 * vw, ((q.lm[11].y + q.lm[12].y) - (q.lm[23].y + q.lm[24].y)) / 2 * vh);
+      for (const lm of scene || []) {
+        if (lm === p.src || lm === p.lm || !mine) continue;
+        const qs = Math.hypot(((lm[11].x + lm[12].x) - (lm[23].x + lm[24].x)) / 2 * vw, ((lm[11].y + lm[12].y) - (lm[23].y + lm[24].y)) / 2 * vh);
         if (!(qs > f.torso2d * 1.1)) continue;
-        const b = box(q.lm); if (!b) continue;
+        const b = box(lm); if (!b) continue;
         const ix = Math.max(0, Math.min(b[2], mine[2]) - Math.max(b[0], mine[0])), iy = Math.max(0, Math.min(b[3], mine[3]) - Math.max(b[1], mine[1]));
         if (ix * iy > 0.05 * (mine[2] - mine[0]) * (mine[3] - mine[1])) return { ok: false, value: NaN, f: null, blocked: true, why: 'blocked' };
         // Or covers one of the joints this lift is measured on (their body reaches the hand first).

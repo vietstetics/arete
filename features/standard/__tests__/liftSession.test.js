@@ -226,6 +226,80 @@ test('both arms together: one rep each time, not two', () => {
   assert.ok(s.reps.every((x) => x.both), 'a rep seen by only one arm');
 });
 
+function positionedCurl(angle, dx = 0, scale = 1) {
+  const { pose, world } = demoLiftPose('curl', angle);
+  return { pose: pose.map(p => ({ ...p, x: 0.5 + dx + scale * (p.x - 0.5), y: 0.28 + scale * (p.y - 0.28) })), world };
+}
+
+test('arm motion walking to and from the station cannot set ROM, add reps or change the speed of the working set', () => {
+  const set = setFrames('curl', 'B', { reps: 3 });
+  function replay(walk) {
+    const session = createLiftSession('curl');
+    function send(t, angle, dx, scale) {
+      const p = positionedCurl(angle, dx, scale);
+      session.push(t, [p.pose], [p.world], 1280, 720);
+    }
+    // Deliberately make the arm swing large enough to count as a curl.
+    function steps(start, leaving) {
+      for (let i = 0; i < 60; i++) {
+        const progress = i / 60;
+        const [dx, size] = walk(leaving ? progress : 1 - progress);
+        send(start + i / FPS, ease(165, 60, progress * 4), dx, size);
+      }
+    }
+    if (walk) steps(0, false);
+    assert.equal(session.reps.length, 0);
+    assert.equal(session.standard, null);
+    for (const f of set) send(2 + f.t, f.vL, 0, 1);
+    assert.equal(session.summary().counted, 3);
+    if (walk) steps(2 + set.at(-1).t + 1 / FPS, true);
+    return session.reps.map(r => [r.result, r.topT, repConcentric(session.traceOf(r), r, session.reps).mv.toFixed(3)]);
+  }
+  const baseline = replay(null);
+  assert.deepEqual(replay(d => [d * 0.42, 1]), baseline);
+  assert.deepEqual(replay(d => [0, 1 + 1.6 * d]), baseline);
+});
+
+test('a lone replacement after a long gap cannot inherit the set, even after a single rep', () => {
+  const s = createLiftSession('curl');
+  const set = setFrames('curl', 'B', { reps: 1 });
+  let tick = 0;
+  const send = (...people) => s.push(tick++ / FPS, people.map(p => p.pose), people.map(p => p.world), 1280, 720);
+  for (const f of set) send(positionedCurl(f.vL));
+  assert.equal(s.summary().counted, 1);
+  const before = s.standard;
+  for (let i = 0; i < 3 * FPS; i++) send();
+  for (const [dx, size] of [[0.29, 1], [0, 1.8]]) {
+    for (const f of set) {
+      const frame = send(positionedCurl(f.vL, dx, size));
+      assert.equal(frame.lm, null);
+      assert.equal(frame.ok, false);
+    }
+  }
+  assert.equal(s.reps.length, 1);
+  assert.deepEqual(s.standard, before);
+  for (const f of set) send(positionedCurl(f.vL));
+  assert.equal(s.summary().counted, 2);
+  s.reset();
+  for (const f of set) send(positionedCurl(f.vL, 0.29));
+  assert.equal(s.summary().counted, 1);
+});
+
+test('busy gym follows the centred lifter, even if the larger neighbour moves first and detector order changes', () => {
+  const s = createLiftSession('curl', { busyGym: true });
+  const set = setFrames('curl', 'B', { reps: 2 });
+  let tick = 0;
+  const send = people => s.push(tick++ / FPS, people.map(p => p.pose), people.map(p => p.world), 1280, 720);
+  for (const f of set) send([positionedCurl(f.vL, 0.34, 1.25)]);
+  assert.equal(s.reps.length, 0);
+  for (const f of set) {
+    const pair = [positionedCurl(f.vL), positionedCurl(165, 0.34, 1.25)];
+    const frame = send(tick % 2 ? pair : pair.reverse());
+    if (frame.lm) assert.ok(Math.abs(frame.lm[23].x - 0.5) < 0.15);
+  }
+  assert.equal(s.summary().counted, 2);
+});
+
 test('left and right swapped by the model while lowering add no reps (the curl-lowering bug)', () => {
   for (const who of ['L', 'B', 'alt']) {
     const frames = setFrames('curl', who === 'alt' ? (i) => (i % 2 ? 'R' : 'L') : who);

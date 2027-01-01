@@ -140,6 +140,23 @@ function squatTrace(reps, { start = 100, fps = 30, noise = 0, seed = 3 } = {}) {
 }
 const runReturn = (trace) => { const rc = createReturnCounter(HEIGHT_DEFAULTS); const events = []; for (const f of trace) { const e = rc.push(f.t, f.a, f.ok); if (e) events.push({ ...e, t: f.t, v: f.a }); } return { rc, events }; };
 
+test('leaving a squat station mid-descent cannot complete a rep on return or wipe a previous rep', () => {
+  const rc = createReturnCounter(HEIGHT_DEFAULTS);
+  const trace = squatTrace([{ depth: 52 }, { depth: 52 }, { depth: 52 }]);
+  let interrupted = false;
+  for (const { t, a } of trace) {
+    rc.push(t, a);
+    if (!interrupted && rc.reps.length === 1 && a < 55) {
+      rc.interrupt();
+      interrupted = true;
+    }
+  }
+  assert.ok(interrupted);
+  assert.equal(rc.reps.length, 2);
+  assert.equal(rc.summary().counted, 2);
+  assert.equal(rc.reps[0].isStandard, true);
+});
+
 test('squat: rep 1 locks lockout and depth; matching reps all count', () => {
   const { rc, events } = runReturn(squatTrace(Array(5).fill({ depth: 52 })));
   assert.equal(events[0].type, 'standard');

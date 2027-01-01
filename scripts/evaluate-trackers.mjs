@@ -20,7 +20,11 @@ const args = process.argv.slice(2);
 // --poses <dir>: the landmarks of another pose model (scripts/extract-poses.mjs --model lite|heavy writes
 // test-videos/.poses-lite, .poses-heavy); the truth always comes from test-videos/.poses/truth.json.
 const posesAt = args.indexOf('--poses'), dir = posesAt >= 0 ? resolve(args.splice(posesAt, 2)[1]) : truthDir;
-const verbose = args.includes('-v'); const filters = args.filter((a) => a !== '-v' && !a.startsWith('--json='));
+// --full includes setting up and leaving. Score the marked interval as
+// usual and report any full counts outside it separately.
+const full = args.includes('--full');
+let outside = 0;
+const verbose = args.includes('-v'); const filters = args.filter((a) => a !== '-v' && a !== '--full' && !a.startsWith('--json='));
 // --json=<file>: per clip, for the 360° validation runner (scripts/validation-360/run.mjs). Each clip's camera spot
 // comes from test-videos/.poses/views.json when it has one (nearSide L/R lets the truth's near/far sides be checked).
 const jsonOut = (args.find((a) => a.startsWith('--json=')) || '').slice(7) || null;
@@ -68,7 +72,14 @@ for (const [key, tr] of Object.entries(truth)) {
   const file = join(dir, key + '.json');
   if (!(await stat(file).catch(() => null))) { console.log(`${key}: no landmarks yet`); continue; }
   const data = JSON.parse(await readFile(file, 'utf8'));
-  const found = runClip(data, tr.lift, { start: tr.start, end: tr.end });
+  const seen = runClip(data, tr.lift, full ? {} : { start: tr.start, end: tr.end });
+  const inside = x => x.t >= (tr.start ?? 0) && x.t <= (tr.end ?? Infinity);
+  const found = full ? seen.filter(inside) : seen;
+  if (full) {
+    const other = seen.filter(x => !inside(x) && x.result === 'counted');
+    outside += other.length;
+    if (other.length) console.log(key, 'outside the marked set', other.map(x => x.t.toFixed(1)).join(' '));
+  }
   const fmt = (xs) => xs.map((x) => x.toFixed(1)).join(' ');
   if (tr.approx) {
     console.log(`${key.padEnd(34)} ${tr.lift.padEnd(10)} about ${tr.approx} reps (estimate) · found ${found.length}`);
@@ -99,4 +110,5 @@ if (tot.truth) {
   console.log(`Counted as full reps: ${tot.hit - tot.nc}/${tot.truth} (${Math.round((100 * (tot.hit - tot.nc)) / tot.truth)}%), ${tot.extraCounted} extra counted.`);
   if (tot.partials) console.log(`Part-reps counted as full: ${tot.partialCounted || 0} of ${tot.partials}.`);
 }
-if (jsonOut) (await import('node:fs')).writeFileSync(jsonOut, JSON.stringify({ generator: 'evaluate-trackers', poses: dir, tol: TOL, clips }));
+if (full) console.log('Full reps outside the marked intervals:', outside);
+if (jsonOut) (await import('node:fs')).writeFileSync(jsonOut, JSON.stringify({ generator: 'evaluate-trackers', poses: dir, tol: TOL, clips, ...(full ? { full, outside } : {}) }));

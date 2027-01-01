@@ -440,6 +440,13 @@ export function createRepCounter(opts = {}) {
 
   return {
     push,
+    // A change of person or position breaks the curve. Previously issued
+    // reps and the range learned from them still belong to this set.
+    interrupt() {
+      dir = 'extend'; peak = trough = given = lock = fresh = null;
+      lastConfT = null; lastConfV = NaN; started = false; gap = 0; still = []; gaps = [];
+      lc.go(lastT, 'ready', 'waiting for the lifter to return');
+    },
     /** Forget the standard; the next full rep becomes the new one. */
     relock() { standard = null; restandardised = false; },
     /** Change a rep's result after the set (user correction). */
@@ -721,6 +728,11 @@ export function createReturnCounter(opts = {}) {
 
   return {
     push,
+    interrupt() {
+      phase = 'top'; peak = lock = finishing = lastConfT = null;
+      started = false; gap = 0; still = [];
+      lc.go(lastT, 'ready', 'waiting for the lifter to return');
+    },
     relock() { standard = null; },
     override(n, result) { const r = reps.find((x) => x.n === n); if (r) r.result = result; return r; },
     get standard() { return standard ? outward() : null; },
