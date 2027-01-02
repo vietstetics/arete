@@ -94,6 +94,8 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
       <p class="hint">Speed of the weight stack, sled or plate the Vitruve is clipped to, without a sticker. You tap what moves; the camera follows it.</p>
       <p class="lbl">Exercise</p>
       <select id="ex" aria-label="Exercise"></select>
+      <p class="lbl"><label for="camera-lens">Rear camera</label></p>
+      <select id="camera-lens"><option value="1x">1× Standard</option><option value="0.5x">0.5× Wide if available</option></select>
       <p class="lbl">Video code (from the tracker)</p>
       <input id="code" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. LPU-1205-1">
       <p class="hint">The code the tracker gave this video. It links this set, the clip and the Vitruve’s numbers.</p>
@@ -111,6 +113,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
     </section>
 
     <section id="calib" hidden>
+      <p class="hint" id="lens-note" role="status" hidden></p>
       <div class="h" id="calib-h">Tap what moves</div>
       <p class="hint" id="calib-hint">Press and drag on the picture: a magnifier shows exactly where you are. Let go on the spot.</p>
       <p class="lbl">Distance between the two points (cm, measured with a tape)</p>
@@ -159,6 +162,7 @@ import { watchFrames } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { buildSetRecord, saveSetRecord, listSetRecords, SETS_KEY } from './features/velocity/services/record.js';
+import { openLensCamera, savedLens, saveLens } from './features/velocity/services/live/lens.js';
 import { liveDestination, attachTrackedSet } from './features/velocity/services/workout.js';
 import { startClipRecorder, putClip } from './features/velocity/services/clipVault.js';
 import { codeIn, validCode, encodeTrace, pruneTraces } from './features/velocity/services/vbtJoin.js';
@@ -188,6 +192,20 @@ let liveTarget=null;
 if (!params.get('exercise')) { const back = $('back'); back.href = 'index.html'; back.setAttribute('aria-label', 'Back home'); }
 
 let source = 'camera', stream = null, wakeLock = null, demoRaf = 0, starting = false;
+let lensUsed = '1x';
+$('camera-lens').value = savedLens(localStorage);
+async function openMachineCamera() {
+  const requested = $('camera-lens').value;
+  const opened = await openLensCamera({ lens: requested, base: {
+    width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 }, resizeMode: { ideal: 'none' },
+  } });
+  lensUsed = opened.lens;
+  $('camera-lens').value = lensUsed;
+  saveLens(localStorage, lensUsed, opened.facing);
+  $('lens-note').hidden = requested === '1x' && lensUsed === '1x';
+  $('lens-note').textContent = lensUsed === '0.5x' ? '0.5× · Keep both points near the centre.' : '0.5× unavailable. Using 1×.';
+  return opened.stream;
+}
 let phase = 'idle';          // idle | calib | live | done
 let frameW = 0, frameH = 0, still = null, stillImg = null, taps = [], dir = 'away', tracker = null, cal = null, track = [], startedMs = 0, lastLive = 0, result = null;
 
@@ -197,7 +215,7 @@ function show(id) { for (const s of ['setup', 'calib', 'live', 'result']) $(s).h
 // ── Where the picture sits on screen. The live camera fills the stage (cropped, like object-fit: cover); an
 // analysed video is shown whole (letterboxed, like object-fit: contain) so nothing at its edges is hidden. ──
 function fitScale(a, b) {
-  const whole = source === 'file', fit = whole ? 'contain' : 'cover';
+  const whole = source === 'file' || lensUsed === '0.5x', fit = whole ? 'contain' : 'cover';
   if (video.style.objectFit !== fit) video.style.objectFit = fit;
   return whole ? Math.min(a, b) : Math.max(a, b);
 }
@@ -335,7 +353,7 @@ function endSet() {
       const firstOk = result.reps.findIndex((r) => r.ok);
       const rows = result.reps.map((r, i) => ({ n: i + 1, result: r.ok ? 'counted' : 'unclear', velocity: r.ok ? 'ok' : 'none', isStandard: i === firstOk, T: r.T, tStart: r.tStart, tEnd: r.tEnd, mcv: r.mcv, mcvOwn: r.mcv, distance: r.distance, pv: r.pv, mpv: r.mpv, why: r.why || '' }));
       const ex = vbtExercise(exId());
-      const rec = buildSetRecord({ rows, scaled: true, fps: result.fps, tracker: { source: 'machine', id: 'patch-live' }, quality: { flags: result.flags } }, { lift: 'machine', exercise: ex ? ex.name : exId(), exerciseId: exId(), lens: '1x' });
+      const rec = buildSetRecord({ rows, scaled: true, fps: result.fps, tracker: { source: 'machine', id: 'patch-live' }, quality: { flags: result.flags } }, { lift: 'machine', exercise: ex ? ex.name : exId(), exerciseId: exId(), lens: lensUsed });
       // buildSetRecord leaves the id to the caller: without one the set's video can't be tied to it.
       rec.id ||= `machine-${rec.at || Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       // What the batch tool needs to recognise and re-run this set: the code, the taps and the full trace.
@@ -382,12 +400,13 @@ $('again').onclick = () => { phase = 'idle'; t0 = NaN; savedRecordId = null; $('
 // ── Starting: camera, a video, or the demo ──
 async function begin2(kind, file) {
   if (starting) return; starting = true; source = kind; t0 = NaN;
+  lensUsed = '1x'; $('lens-note').hidden = true;
   const motionOk = kind === 'camera' ? requestMotionPermission() : Promise.resolve(false);
   $('setup-msg').textContent = '';
   try {
     if (kind === 'camera') {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable. Use HTTPS and a supported browser, or analyse a video.');
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+      stream = await openMachineCamera();
       video.srcObject = stream; video.removeAttribute('src'); await playVideo(video);
       if (await motionOk) motion.start();
       try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
@@ -435,8 +454,10 @@ async function reviveCamera() {
   if (tr && tr.readyState === 'live' && !tr.muted) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} return; }
   try {
     if (stream) stream.getTracks().forEach((t) => t.stop());
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+    const previousLens = lensUsed;
+    stream = await openMachineCamera();
     video.srcObject = stream; await playVideo(video);
+    if (previousLens !== lensUsed || frameW !== video.videoWidth || frameH !== video.videoHeight) freeze();
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
     cameraChecks();
   } catch (e) { setStatus('The camera stopped while the app was away. Tap New set to start it again.', 'warn'); }

@@ -58,6 +58,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const base='http://127.0.0.1:'+server.address().port;
 const heavy=process.argv.includes('--heavy');
+const wide=process.argv.includes('--wide');
 let browser,page;
 try{
   browser=await puppeteer.launch({headless:true,executablePath,
@@ -72,6 +73,8 @@ try{
       return req.continue();
     if(url.startsWith('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@') && url.endsWith('/vision_bundle.mjs'))
       return req.respond({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:bundle});
+    if(wide && url.startsWith('https://storage.googleapis.com/mediapipe-models/'))
+      return req.respond({headers:{'Access-Control-Allow-Origin':'*'},body:'fake model for camera UI test'});
     return url.startsWith(base+'/')||url.startsWith('data:')?req.continue():req.abort();
   });
   const errors=[];
@@ -83,6 +86,21 @@ try{
       if(value?.CFG){value.CFG.url='';value.CFG.anonKey=''}
     }});
     localStorage.setItem('arete_session',JSON.stringify({email:'test@example.invalid',at:Date.now()}));
+  });
+  if(wide)await page.evaluateOnNewDocument(()=>{
+    // Use Chromium's real frame clock with a simulated two-sided phone.
+    const media=navigator.mediaDevices, acquire=media.getUserMedia.bind(media);
+    media.enumerateDevices=async()=>['user','environment'].map(side=>({
+      kind:'videoinput',deviceId:side+'-wide',label:(side==='user'?'Front':'Back')+' Ultra Wide Camera',
+    }));
+    media.getUserMedia=async({video})=>{
+      const id=video.deviceId?.exact;
+      const facingMode=id?.split('-')[0]||video.facingMode;
+      const stream=await acquire({video:true,audio:false});
+      const track=stream.getVideoTracks()[0],settings=track.getSettings.bind(track);
+      track.getSettings=()=>({...settings(),deviceId:id||facingMode+'-normal',facingMode});
+      return stream;
+    };
   });
   await page.goto(base+'/velocity-live.html',{waitUntil:'domcontentloaded'});
   assert.ok(await page.$$eval('#lifts option',items=>items.length>=680));
@@ -108,6 +126,10 @@ try{
   assert.equal(await value('load'),'70');
   assert.equal(await value('source'),'plate');
   await page.select('#source','body');
+  if(wide){
+    await page.select('#camera','user');
+    await page.select('#camera-lens','0.5x');
+  }
   await page.click('#start');
   if(heavy){
     // Real Google assets, simulated camera with no athlete. A successful
@@ -153,6 +175,7 @@ try{
   assert.ok(closed);
   assert.equal(records.length,1);
   const [record]=records;
+  assert.equal(record.lens,wide?'0.5x':'1x');
   assert.equal(record.counted,2);
   assert.equal(record.timing.model,'heavy');
   assert.equal(record.quality.accepted,false);
@@ -174,6 +197,36 @@ try{
   assert.match(await page.$eval('.set-velo summary',el=>el.textContent),/2 reps.*velocity loss/);
   assert.deepEqual(errors,[]);
   console.log('PASS: manual fallback, fake camera, Heavy VIDEO options, ring, travel, tempo, stop, local save and workout handoff.',first.speed,second.speed,second.loss);
+  if(wide){
+    await page.goto(base+'/curl-lab.html?ex=curl',{waitUntil:'networkidle0'});
+    await page.select('#camera-facing','environment');
+    assert.equal(await value('camera-lens'),'1x');
+    await page.select('#camera-lens','0.5x');
+    await page.click('#start-btn');
+    async function expectLens(id, label, fit) {
+      await page.waitForFunction(id=>{
+        const feed=document.querySelector('#video');
+        return !document.querySelector('#live').hidden &&
+          feed.srcObject?.getVideoTracks()[0]?.getSettings()?.deviceId===id;
+      },{timeout:10000},id);
+      assert.equal(await page.$eval('#lens-btn',el=>el.textContent),label);
+      assert.equal(await page.$eval('#video',el=>getComputedStyle(el).objectFit),fit);
+    }
+    await expectLens('environment-wide','0.5×','contain');
+    await page.click('#lens-btn');
+    await expectLens('environment-normal','1×','cover');
+    await page.click('#flip-btn');
+    await expectLens('user-wide','0.5×','contain');
+    assert.ok(await page.$eval('#video',el=>el.classList.contains('mirror')));
+    for(const [file,button] of [['landmine.html','#camera'],['machine-cam.html','#start']]){
+      await page.goto(base+'/'+file,{waitUntil:'networkidle0'});
+      await page.select('#camera-lens','0.5x');
+      await page.click(button);
+      await page.waitForFunction(()=>document.querySelector('video').srcObject?.getVideoTracks()[0]?.getSettings().deviceId==='environment-wide');
+    }
+    assert.deepEqual(errors,[]);
+    console.log('PASS: simulated rear/front 0.5×, switching back to 1×, machine and landmine cameras.');
+  }
   }
 }catch(error){
   if(page)console.error(await page.evaluate(()=>document.body.innerText.slice(0,700)).catch(()=>'Page closed'));

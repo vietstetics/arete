@@ -1,6 +1,6 @@
 import {buildLiveSetRecord} from '../services/record.js';
 
-export function resultFor({tracker,profile,exercise,heightCm,loadKg,source,diameterCm,rulerCm,fps,params,at,scan,up,side}){
+export function resultFor({tracker,profile,exercise,heightCm,loadKg,source,diameterCm,rulerCm,fps,params,at,scan,up,side,lens='1x'}){
   const scale=tracker.state.scale;
   const equipment=source!=='body';
   const measured=source==='plate'?'plate':equipment?'weight patch':profile.point;
@@ -13,7 +13,7 @@ export function resultFor({tracker,profile,exercise,heightCm,loadKg,source,diame
   const calibration={version:source==='plate'?'plate-diameter-p2':rulerCm?'stack-ruler-p2':scan?'body-scan-p2':'stature-p2',
     heightCm,pxPerM:scale,diameterM:source==='plate'?diameterCm/100:null,validated:false,
     gravity:up||null,rulerCm,status:source==='plate'||rulerCm?'confirmed':'estimated'};
-  const record=buildLiveSetRecord({at,exercise,loadKg,lift:profile.family,reps,source:'prototype2-'+source,
+  const record=buildLiveSetRecord({at,exercise,loadKg,lift:profile.family,reps,lens,source:'prototype2-'+source,
     scaled:true,velocityScale:1,nativeUnits:'metres',fps,calibration,
     quality:{accepted:false,note:'Prototype 2 · Experimental '+measured+' speed. Excluded from predictions.'}});
   return Object.assign(record,{tracker:'blazepose-heavy-live-v2',measurementVersion:'prototype2-concentric-v1',

@@ -5,6 +5,7 @@ import {drawPose,plot} from './overlay.js';
 import {plateTarget,weightTarget} from './load.js';
 import {resultFor} from './record.js';
 import {watchFrames} from '../services/live/frameClock.js';
+import {openLensCamera,savedLens,saveLens} from '../services/live/lens.js';
 import {createMotionWatch,requestMotionPermission} from '../services/live/motion.js';
 import {readBodyProfile,usableScan} from '../services/personalScale.js';
 import {parseWorkoutContext,attachTrackedSet,liveDestination} from '../services/workout.js';
@@ -24,6 +25,9 @@ function loadHeight(){
   if(height>=120&&height<=230)$('height').value=height;
 }
 loadHeight();
+function restoreLens() { $('camera-lens').value=savedLens(localStorage,$('camera').value); }
+$('camera').onchange=restoreLens;
+restoreLens();
 window.__areteAuthReady?.then(()=>window.__areteProfileReady).then(()=>{if(!$('height').value)loadHeight()});
 for(const name of LIFT_NAMES)$('lifts').append(new Option(name,name));
 $('movement').add(new Option('Choose a movement',''));
@@ -234,6 +238,7 @@ $('settings').onsubmit=async e=>{
   $('caption').textContent=session.caption;
   $('title').textContent=exercise;
   $('fps').textContent='';
+  $('lens-note').hidden=true;
   overlay.width=overlay.width;
   $('message').textContent='Opening camera…';
   try{
@@ -241,10 +246,18 @@ $('settings').onsubmit=async e=>{
     const sensors=await requestMotionPermission().catch(()=>false);
     if(token!==generation)return;
     if(sensors){motion=createMotionWatch();motion.start()}
-    const device=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:$('camera').value},
-      width:{ideal:960},height:{ideal:720},frameRate:{ideal:30}}});
+    const requested=$('camera-lens').value;
+    const opened=await openLensCamera({facing:$('camera').value,lens:requested,active:()=>token===generation,
+      base:{width:{ideal:960},height:{ideal:720},frameRate:{ideal:30},resizeMode:{ideal:'none'}}});
+    const device=opened.stream;
     if(token!==generation){device.getTracks().forEach(t=>t.stop());return}
     stream=device;
+    session.lens=opened.lens;
+    $('camera').value=opened.facing;
+    $('camera-lens').value=opened.lens;
+    saveLens(localStorage,opened.lens,opened.facing);
+    $('lens-note').hidden=requested==='1x'&&opened.lens==='1x';
+    $('lens-note').textContent=opened.lens==='0.5x'?'0.5× · Keep the lift near the centre to reduce distortion.':'0.5× unavailable on this camera. Using 1×.';
     video.srcObject=device;
     await video.play();
     if(token!==generation)return;

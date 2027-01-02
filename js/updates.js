@@ -5,9 +5,9 @@
   const release = document.currentScript.dataset.release;
   const reopen = document.getElementById('open-updates');
   const highlights = [
-    ['reps', 'Try live velocity', 'Open Prototype 2 from Velocity or a workout. Watch the camera track your joints and count each completed rep.'],
-    ['speed', 'See each rep as you lift', 'The ring shows estimated mean speed. Check travel in centimetres, lift time and speed loss below the camera.'],
-    ['check', 'Choose what to measure', 'Track a body part, a plate or a moving weight. Prototype 2 is experimental. Its estimates stay out of personal predictions.'],
+    ['reps', 'Film from closer', 'Choose 0.5× Wide before starting the camera. Keep your lift near the centre of the frame.'],
+    ['speed', 'Choose your camera', 'The standard tracker and Prototype 2 support 0.5× on compatible front and rear cameras. Prototype 2 speeds remain experimental.'],
+    ['check', 'Train in a busy gym', 'Choose Busy gym under Lifter detection and start in the centre. Tracking pauses if you step away.'],
   ];
   const sections = {velocity:'Velocity tracking',train:'Training',nutrition:'Nutrition',health:'Health and recovery',progress:'Progress',app:'App and settings'};
   const icons = {

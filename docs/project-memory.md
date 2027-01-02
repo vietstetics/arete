@@ -1,5 +1,11 @@
 # Arete project memory
 
+## Wide camera
+
+The standard tracker, Prototype 2, machine camera and landmine press use `openLensCamera` in `features/velocity/services/live/lens.js`. The first two support both camera directions. The equipment pages use the rear camera. Lens preferences are separate for front and rear. A dedicated wide camera or confirmed 0.5× zoom supplies the full frame. Store the active lens with the set. The standard plate session chooses its field of view from that lens. No speed multiplier is applied.
+
+Run `node scripts/prototype2-browser.mjs --wide` for simulated camera switching and workout handoff. The synthetic wide-field plate check is in `features/velocity/__tests__/session.test.js`. These tests cannot establish the distortion or physical accuracy of an individual phone.
+
 ## Walking and crowded gyms
 
 `features/standard/services/lifterGuard.js` compares the lifter's position and apparent size over time, allowing different movement for each exercise family. It runs before the standard session stores frames for replay, before barbell calibration in `curl-lab.html`, and during Prototype 2 body tracking. A sustained departure breaks an unfinished rep. Completed reps and their standard survive. A short occlusion can resume on the same lifter.

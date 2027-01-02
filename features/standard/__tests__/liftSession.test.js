@@ -165,11 +165,17 @@ for (const side of ['L','R']) test(`supported row ${side}: ignore the free hand 
 
 for (const lift of Object.keys(DEMO_RANGE)) test(`${lift}: camera and upload agree on identical frames`, () => {
   const frames = setFrames(lift, 'B', { reps: 3 });
-  function track(file) {
+  function track(file, magnification = 1) {
     const clock = createFrameClock();
     const session = createLiftSession(lift);
     for (const { t, vL } of frames) {
       const { pose, world } = demoLiftPose(lift, vL, { vw: 1280, vh: 720, front: LIFTS[lift].plane === 'frontal' });
+      // Project a wider centred view at the same distance. Joint
+      // positions change in pixels, while the physical movement is fixed.
+      if (magnification !== 1) for (const p of pose) {
+        p.x = 0.5 + magnification * (p.x - 0.5);
+        p.y = 0.5 + magnification * (p.y - 0.5);
+      }
       const captureTime = 5240 + 1000 * t + 9 * Math.sin(t * 12);
       const time = clock.time(t, captureTime + 35, { file, captureTime });
       session.push(time / 1000, [pose], [world], 1280, 720);
@@ -184,6 +190,8 @@ for (const lift of Object.keys(DEMO_RANGE)) test(`${lift}: camera and upload agr
   const live = track(false), uploaded = track(true);
   assert.equal(live.length, uploaded.length);
   live.forEach((speed, i) => assert.ok(Math.abs(speed - uploaded[i]) < 0.001, `${speed} vs ${uploaded[i]}`));
+  const wide = track(false, 0.5);
+  live.forEach((speed, i) => assert.ok(Math.abs(speed - wide[i]) < 0.001, `0.5× scale: ${speed} vs ${wide[i]}`));
 });
 
 for (const lift of ['triceps', 'row']) test(`linked ${lift} keeps the lifter when another person enters the picture`, () => {

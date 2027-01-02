@@ -1,5 +1,6 @@
 import { shaftReader, landmineReps } from '../features/velocity/services/landmine.js';
 import { createFrameGrabber } from '../features/velocity/services/live/frameGrabber.js';
+import { openLensCamera, savedLens, saveLens } from '../features/velocity/services/live/lens.js';
 import { buildSetRecord, saveSetRecord } from '../features/velocity/services/record.js';
 import { liveDestination, attachTrackedSet } from '../features/velocity/services/workout.js';
 
@@ -8,6 +9,8 @@ const video=document.querySelector('video'), canvas=document.querySelector('canv
 const ctx=canvas.getContext('2d'), grabber=createFrameGrabber();
 const status=text=>{ el('status').textContent=text; };
 const exercise='Landmine Press';
+let lensUsed=null;
+el('camera-lens').value=savedLens(localStorage);
 let target=null;
 let stream,url,request,reader,pivot,running=false,finished=false,samples=[],radius,session=0;
 function stop() {
@@ -67,7 +70,7 @@ function finish(message) {
     tStart:r.start,tEnd:r.end,T:r.end-r.start,mcv:r.mean,distance:r.rise}));
   const rec=buildSetRecord({rows,scaled:true,tracker:{source:'landmine',id:'shaft-vertical'},
     calibration:{radiusM:radius,validated:false},quality:{invalid:gap,estimate:true}},
-    {id:'landmine-'+Date.now(),lift:'landmine',exercise});
+    {id:'landmine-'+Date.now(),lift:'landmine',exercise,lens:lensUsed});
   let saved=false;
   try {saveSetRecord(localStorage,rec);saved=true;} catch {}
   const attached=target && attachTrackedSet(localStorage,target,rec,{live:true});
@@ -109,6 +112,8 @@ async function recover(id) {
 async function load(file) {
   const id=++session;
   stop();
+  lensUsed=null;
+  el('lens-note').hidden=true;
   reset();
   el('panel').hidden=false;
   status('Opening video…');
@@ -124,9 +129,17 @@ async function load(file) {
     video.src=url;
   } else {
     try {
-      const live=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',frameRate:{ideal:60}},audio:false});
+      const requested=el('camera-lens').value;
+      const opened=await openLensCamera({lens:requested,active:()=>session===id,
+        base:{frameRate:{ideal:60},resizeMode:{ideal:'none'}}});
+      const live=opened.stream;
       if (session!==id) { live.getTracks().forEach(t=>t.stop()); return; }
       stream=live;
+      lensUsed=opened.lens;
+      el('camera-lens').value=lensUsed;
+      saveLens(localStorage,lensUsed,opened.facing);
+      el('lens-note').hidden=requested==='1x'&&lensUsed==='1x';
+      el('lens-note').textContent=lensUsed==='0.5x'?'0.5× · Keep the whole bar near the centre.':'0.5× unavailable. Using 1×.';
       video.srcObject=live;
       await video.play();
     } catch {

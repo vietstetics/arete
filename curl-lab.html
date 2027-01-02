@@ -340,6 +340,11 @@ body.clean .vp-sub{display:block;font-size:11.5px;font-weight:500;letter-spacing
         <label class="field"><span id="kg-label">Weight on the bar (kg)</span><input id="kg-in" type="number" inputmode="decimal" min="0" step="0.5" placeholder="Optional"></label>
       </div>
       <label class="field">Equipment / setup ID<input id="equipment-in" type="text" maxlength="160" placeholder="Optional, e.g. home bench + straight bar"></label>
+      <div class="fields" id="camera-options">
+        <label class="field">Camera<select id="camera-facing"><option value="environment">Rear</option><option value="user">Front</option></select></label>
+        <label class="field">Lens<select id="camera-lens"><option value="1x">1× Standard</option><option value="0.5x">0.5× Wide</option></select></label>
+      </div>
+      <p class="hint" id="lens-hint" hidden>Keep the lift near the centre. If 0.5× is unavailable, the camera will use 1×.</p>
       <label class="field">Lifter detection<select id="lifter-mode">
         <option value="auto">Automatic</option>
         <option value="centre">Busy gym · start in the centre</option>
@@ -494,7 +499,7 @@ import { createLifterGuard } from './features/standard/services/lifterGuard.js';
 import { concentricVelocity, repConcentric, REP_TAIL_MAX_SECS, metresPerUnit, lossBand, BODY as PROPORTIONS } from './features/standard/services/velocity.js';
 import { personalScale, readBodyProfile } from './features/velocity/services/personalScale.js';
 import { createPlateSession } from './features/velocity/services/live/plateSession.js';
-import { findUltraWide, lensConstraints, zoomOut, ultraWideAvailable, hfovFor, savedLens, saveLens } from './features/velocity/services/live/lens.js';
+import { openLensCamera, hfovFor, savedLens, saveLens } from './features/velocity/services/live/lens.js';
 import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
 import { requestMotionPermission, createMotionWatch } from './features/velocity/services/live/motion.js';
 import { barMetrics, barStill, plateLiftFor } from './features/velocity/services/bar3d.js';
@@ -924,8 +929,7 @@ const armVisibility = (p, s) => ARMS[s].reduce((t, i) => t + (p[i].visibility ??
 let handLandmarker = null;
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 let landmarker = null, stream = null, facing = EX.facing || 'user', source = 'camera';
-// Lens on the back camera: what was asked for (kept between visits) and what the camera is actually using.
-let lens = savedLens(localStorage), lensUsed = '1x', lensAvail = false;
+let lens = savedLens(localStorage, facing), lensUsed = '1x', lensAvail = false, lensFallback = false;
 let armMode = 'auto', side = null, visSum = { left: 0, right: 0 };
 // The value read straight from the pose (squat, bench and deadlift heights; the older single-counter paths):
 // a 0.15 s running median first, as every lift tracker does, so a one-frame glitch can't become a rep's top or
@@ -1755,20 +1759,17 @@ async function startCamera() {
     // Prefer a native camera format. Cropping a portrait feed to satisfy a
     // landscape size request can remove the hips or wrists used for scale.
     base.resizeMode = { ideal: 'none' };
-    // 0.5×: the ultra-wide back camera if the phone lists it, otherwise zoom below 1 if the camera offers it.
-    const back = facing === 'environment', wantWide = back && lens === '0.5x';
-    let ultra = null;
-    if (wantWide) { try { ultra = findUltraWide(await navigator.mediaDevices.enumerateDevices()); } catch {} }
-    let acquired;
-    try { acquired = await navigator.mediaDevices.getUserMedia({ video: back ? lensConstraints(wantWide ? '0.5x' : '1x', ultra, base) : { ...base, facingMode: facing }, audio: false }); }
-    catch (err) { if (!ultra) throw err; ultra = null; acquired = await navigator.mediaDevices.getUserMedia({ video: { ...base, facingMode: 'environment' }, audio: false }); }
+    const opened = await openLensCamera({ facing, lens, base, active: () => generation === startGeneration });
+    const { stream: acquired, track } = opened;
     if (generation !== startGeneration) { acquired.getTracks().forEach((t) => t.stop()); return; }
-    const track = acquired.getVideoTracks()[0];
-    lensUsed = wantWide && (ultra || await zoomOut(track)) ? '0.5x' : '1x';
-    lensAvail = back && (lensUsed === '0.5x' || await ultraWideAvailable(track));
-    showLens();
-    if (wantWide && lensUsed !== '0.5x') setStatus('This phone’s 0.5× lens isn’t available here, so 1× is used', 'warn');
+    lensFallback = lens !== opened.lens;
+    facing = opened.facing;
+    lensUsed = lens = opened.lens;
+    lensAvail = opened.available;
+    saveLens(localStorage, lensUsed, facing);
     stopStream(); stream = acquired;
+    showLens();
+    video.style.objectFit = lensUsed === '0.5x' ? 'contain' : 'cover';
     if (sourceURL) { URL.revokeObjectURL(sourceURL); sourceURL = null; }
     video.removeAttribute('src'); video.onended = null;
     video.srcObject = stream; video.classList.toggle('mirror', facing === 'user');
@@ -2203,7 +2204,7 @@ let diagTrail = { plate: [], raw: [], filt: [] }, diagFx = medianEuro(), diagFy 
 // The live camera fills the stage (cropped, like object-fit: cover); an analysed video is shown whole (letterboxed,
 // like object-fit: contain) so nothing at its edges is hidden. The overlay uses the same scale.
 function fitScale(a, b) {
-  const whole = source === 'file', fit = whole ? 'contain' : 'cover';
+  const whole = source === 'file' || lensUsed === '0.5x', fit = whole ? 'contain' : 'cover';
   if (video.style.objectFit !== fit) video.style.objectFit = fit;
   return whole ? Math.min(a, b) : Math.max(a, b);
 }
@@ -3692,27 +3693,47 @@ $('arm-btn').onclick = () => {
   $('arm-btn').textContent = cap(EX.part) + ': ' + cap(armMode);
   if (phase === 'finding' || phase === 'ready') { side = armMode === 'auto' ? null : armMode; visSum = { left: 0, right: 0 }; }
 };
-// The lens switch: only on the back camera of a phone with a 0.5× lens. The dashed box is where the bar
-// should stay on 0.5× (the picture bends most near the edges).
+// Offer a lens request before permission. Only offer a live switch when
+// this camera can switch lenses, and never change scale mid-set.
 function showLens() {
+  $('camera-facing').value = facing;
+  $('camera-lens').value = lens;
+  $('lens-hint').hidden = lens !== '0.5x' || demo;
   const b = $('lens-btn');
-  b.hidden = !(lensAvail && facing === 'environment' && source === 'camera');
-  b.textContent = lensUsed === '0.5x' ? '0.5×' : '1×';
-  b.setAttribute('aria-label', lensUsed === '0.5x' ? 'Lens 0.5×, ultra-wide. Switch to 1×' : 'Lens 1×. Switch to 0.5×, ultra-wide');
-  $('lens-zone').hidden = !(lensUsed === '0.5x' && facing === 'environment' && source === 'camera');
+  const live = source === 'camera' && stream && !demo;
+  b.hidden = !(live && (lensAvail || lensFallback));
+  b.disabled = !lensAvail;
+  const wide = lensUsed === '0.5x';
+  b.textContent = wide ? '0.5×' : lensFallback ? '1× · No 0.5×' : '1×';
+  b.setAttribute('aria-label', !lensAvail ? (wide ? 'Using 0.5×' : '0.5× unavailable. Using 1×') :
+    wide ? 'Lens 0.5×. Switch to 1×' : 'Lens 1×. Switch to 0.5×');
+  $('lens-zone').hidden = !(live && wide);
 }
-$('lens-btn').onclick = async () => {
-  if (counter?.reps.length && phase !== 'done') endSet();
-  lens = lensUsed === '0.5x' ? '1x' : '0.5x'; saveLens(localStorage, lens);
-  if (stream) { stopStream(); await startCamera(); }
-  if (lensUsed === '0.5x') setStatus('0.5×: film from closer, and keep the bar inside the box. Speed is a little less exact than 1×');
-};
-$('flip-btn').onclick = async () => {
-  if (counter?.reps.length && phase !== 'done') endSet();
-  facing = facing === 'user' ? 'environment' : 'user';
-  if (stream) { stopStream(); await startCamera(); }
+function changeCamera(nextFacing, nextLens) {
+  if (starting) return;
+  if (stream && counter?.reps.length) {
+    setStatus('End this set before changing cameras', 'warn');
+    return;
+  }
+  facing = nextFacing;
+  lens = nextLens;
+  if (stream) {
+    stopRecording(); stopStream(); motion?.stop();
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    phase = 'idle'; show('pre'); showPanel(false);
+    startCamera();
+  }
   showLens();
+}
+$('camera-options').hidden = demo;
+$('camera-facing').onchange = e => changeCamera(e.target.value, savedLens(localStorage, e.target.value));
+$('camera-lens').onchange = e => changeCamera(facing, e.target.value);
+$('lens-btn').onclick = () => changeCamera(facing, lensUsed === '0.5x' ? '1x' : '0.5x');
+$('flip-btn').onclick = () => {
+  const next = facing === 'user' ? 'environment' : 'user';
+  changeCamera(next, savedLens(localStorage, next));
 };
+showLens();
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'hidden' && starting) startGeneration++;
   if (document.visibilityState === 'hidden' && (phase === 'live' || phase === 'ready' || phase === 'finding')) { endSet(); setStatus('Set ended when the app went into the background. Completed reps were kept.', 'warn'); }

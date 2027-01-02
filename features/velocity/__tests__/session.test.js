@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPlateSession } from '../services/live/plateSession.js';
+import { hfovFor } from '../services/live/lens.js';
 import { liftTrajectory, makeScene, frameTimes } from '../demo/scene3d.js';
 import { project } from '../services/vision/camera.js';
 import { sample } from '../services/vision/image.js';
@@ -20,10 +21,10 @@ function grab(img, sx, sy, sw, sh, ow, oh) {
 }
 
 /** Run a filmed set through the live session exactly as the camera page does. */
-function liveSet({ place, w = 640, h = 360, fps = 30, reps, upKnown = true }) {
+function liveSet({ place, w = 640, h = 360, fps = 30, reps, upKnown = true, lens = '1x' }) {
   const traj = liftTrajectory({ reps, origin: [0, 1.45, 0], path: 0.03, lead: 1.2, tail: 0.5, pauseTop: 0.5 });
-  const scene = makeScene({ w, h, hfovDeg: 64, place, traj, exposure: 1 / 120, noise: 3 });
-  const s = createPlateSession({ vw: w, vh: h }); // assumes the default 63° field of view
+  const scene = makeScene({ w, h, hfovDeg: lens === '0.5x' ? 103 : 64, place, traj, exposure: 1 / 120, noise: 3 });
+  const s = createPlateSession({ vw: w, vh: h, hfovDeg: hfovFor(lens) });
   if (upKnown) s.setUp(scene.up);
   const times = frameTimes({ duration: traj.duration, fps });
   for (const { t } of times) {
@@ -39,6 +40,18 @@ function liveSet({ place, w = 640, h = 360, fps = 30, reps, upKnown = true }) {
   }
   return { traj, res: s.finish() };
 }
+
+test('a close 0.5× camera measures a fast and a slower lift with the wide plate geometry', () => {
+  const { traj, res } = liveSet({ lens: '0.5x', place: { distance: 1.35 },
+    reps: [{ T: 0.75, D: 0.5 }, { T: 1.3, D: 0.48 }] });
+  assert.ok(res.ok && res.quality.ok, JSON.stringify(res.quality));
+  assert.equal(res.metrics.reps.length, traj.reps.length);
+  for (const [i, r] of res.metrics.reps.entries()) {
+    assert.ok(r.ok);
+    assert.ok(Math.abs(r.mcv - traj.reps[i].mcv) < 0.03, String(r.mcv));
+    assert.ok(Math.abs(r.distance - traj.reps[i].D) < 0.01, String(r.distance));
+  }
+});
 
 test('live session, side-on and angled, high and low: transducer-style numbers within LPT agreement of the truth', () => {
   const reps = [{ T: 0.75, D: 0.5 }, { T: 1.3, D: 0.48, dip: 0.4 }];
