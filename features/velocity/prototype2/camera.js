@@ -82,10 +82,13 @@ function closeDevices(){
   model?.close();model=null;
   wakeLock?.release().catch(()=>{});wakeLock=null;
 }
-function newTracker(){
+function cameraUp(){
+  return motion?.up({facing:stream?.getVideoTracks()[0]?.getSettings().facingMode||$('camera').value})??null;
+}
+function newTracker(up=cameraUp()){
   lifter=createLifterGuard(session.profile.family,{busyGym:session.busyGym});
-  session.up=motion?.up({facing:stream?.getVideoTracks()[0]?.getSettings().facingMode||$('camera').value})??null;
-  tracker=createTracker({...session,equipment:session.source!=='body',pxPerM:target?.pxPerM});
+  session.up=up;
+  tracker=createTracker({...session,equipment:session.source!=='body',pxPerM:target?.pxPerM,measurePlate:target?.measurePlate});
   clearResults();
   $('message').textContent='Hold your starting position';
   plot($('curve'),[]);
@@ -120,10 +123,11 @@ overlay.onclick=e=>{
   if(p.x<0||p.y<0||p.x>video.videoWidth||p.y>video.videoHeight)return;
   try{
     if((session.source==='plate'||session.rulerCm)&&!tap){tap=p;return}
-    target=session.source==='plate'?plateTarget(video,tap,p,session.diameterCm):
+    const up=cameraUp();
+    target=session.source==='plate'?plateTarget(video,tap,p,session.diameterCm,{lens:session.lens,up}):
       weightTarget(video,tap||p,p,session.rulerCm);
     tap=null;
-    newTracker();
+    newTracker(up);
   }catch(err){tap=null;target=null;$('message').textContent=err.message}
 };
 

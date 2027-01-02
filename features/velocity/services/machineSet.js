@@ -24,6 +24,15 @@ export function calibrate(p1, p2, distanceM, direction = 'away') {
   return { mPerPx: distanceM / d, ux: dx / d, uy: dy / d, sign: direction === 'toward' ? -1 : 1, refPx: d };
 }
 
+// Follow a small area of the moving plate. A fixed fraction of the image can
+// include more stationary rail than plate when a wider lens shrinks the load.
+// Use the two taps to limit the footprint to about 6 cm, with enough samples
+// for matching and the existing upper bound on work per frame.
+export function machinePatchSize(frameW, cal) {
+  const side = Math.min(frameW * 0.06, 0.06 / cal.mPerPx);
+  return Math.max(15, Math.min(61, Math.round(side) | 1));
+}
+
 /** The track (pixels) as heights in metres along the axis, from the first good frame; lost frames are NaN. */
 export function heightsFrom(track, cal) {
   const first = track.find((f) => f.ok);

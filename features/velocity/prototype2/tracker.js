@@ -83,7 +83,7 @@ function distanceOf(samples,curve){
   return length;
 }
 
-export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equipment=false,up=null}){
+export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equipment=false,up=null,measurePlate=null}){
   if(!Number.isFinite(heightCm)||heightCm<120||heightCm>230)throw Error('Enter height from 120 to 230 cm');
   if(!profile||profile.mode==='unsupported')throw Error('Select a measurable movement');
   if(pxPerM!=null && (!Number.isFinite(pxPerM)||pxPerM<=0))throw Error('Check your scale');
@@ -104,7 +104,8 @@ export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equ
     ['shoulderPress','pulldown'].includes(profile.family) ? .075*heightCm/100 :
     curve==='width' && profile.point==='knee' ? .05*heightCm/100 : curve==='width' ? .045 : .075;
   const openingMinimum=!equipment && profile.family==='hipThrust' ? .075*heightCm/100 : minimum;
-  const detector=movementCurve({first:profile.first,minimum,openingMinimum,measure(samples){
+  const detector=movementCurve({first:profile.first,minimum,openingMinimum,
+    settleTolerance:measurePlate && pxPerM?1/pxPerM:0,measure(samples){
     const seconds=samples.at(-1).t-samples[0].t;
     const distance=distanceOf(samples,curve);
     const worstGap=Math.max(...samples.slice(1).map((p,i)=>p.t-samples[i].t));
@@ -114,6 +115,11 @@ export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equ
       worstGap>.145||samples.length<5?'Too few camera frames':
       problems.length>samples.length*.2?problems[0].warning:
       distance<.015||distance>2.5||distance/seconds>4?'Check the tracked point and camera position':'';
+    if(equipment && measurePlate && !why){
+      const lift=measurePlate(samples[0].t,samples.at(-1).t,minimum);
+      if(!lift)return {distance:null,speed:null,why:'Keep the entire plate visible and face it squarely',frameCount:samples.length};
+      return {distance:lift.distance,speed:lift.mcv,tStart:lift.tStart,tEnd:lift.tEnd,seconds:lift.T,why:'',frameCount:lift.frames};
+    }
     return {distance:why?null:distance,speed:why?null:distance/seconds,why,frameCount:samples.length};
   }});
   function interrupt(reason){
@@ -165,13 +171,18 @@ export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equ
         clipped=true;
       }
     }
+    // A wider lens shrinks the same movement on screen. Check alignment
+    // in metres, using the current scale sample until calibration locks.
+    const {estimate,trunk}=scaleSample(pts,heightCm,scan);
+    const bodyScale=scale??estimate;
+    const levelTolerance=bodyScale*.15;
     let weak=false;
     // A pad sometimes obscures one knee. A weak second knee may sustain
     // the count when the other is clear, but cannot establish the scale.
     if(!equipment && curve==='width' && profile.point==='knee' && (!!pts[25]!==!!pts[26])){
       const i=pts[25]?26:25;
       const candidate=pixels(image,width,height,.35)[i];
-      if(candidate && Math.abs(candidate.y-(pts[25]||pts[26]).y)<height*.08){
+      if(candidate && Math.abs(candidate.y-(pts[25]||pts[26]).y)<levelTolerance){
         pts[i]=candidate;
         weak=true;
       }
@@ -190,7 +201,7 @@ export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equ
       // A two-handed pulldown handle can be seen from either end. If
       // visibility drops, require both wrists to agree on its height.
       const l=image?.[15],r=image?.[16];
-      if(scale && l?.visibility>.4 && r?.visibility>.4 && Math.abs(l.y-r.y)*height>.15*scale)
+      if(bodyScale && l?.visibility>.4 && r?.visibility>.4 && Math.abs(l.y-r.y)*height>levelTolerance)
         return interrupt('Keep both hands level');
       if(a && b){
         p={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
@@ -198,7 +209,7 @@ export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equ
       else if(a || b){p=a||b;displaySide=a?0:1}
       else {
         if(l?.visibility>.25 && r?.visibility>.25 && Math.max(l.visibility,r.visibility)>.45 &&
-           l.y>0 && l.y<1 && r.y>0 && r.y<1 && Math.abs(l.y-r.y)<.025)
+           l.y>0 && l.y<1 && r.y>0 && r.y<1 && Math.abs(l.y-r.y)*height<levelTolerance/2)
           p={x:(l.x+r.x)*width/2,y:(l.y+r.y)*height/2};
       }
     }
@@ -214,10 +225,10 @@ export function createTracker({profile,heightCm,scan,side='auto',pxPerM=null,equ
     }
     if(!equipment && (!p||(!paired&&!score(selected))))return missing(t,'Show the tracked joints');
     const shoulder=get(pts,'shoulder');
-    if(!equipment && profile.family==='shoulderPress' && shoulder && p.y>shoulder.y+.04*height)
+    // Raising the handles into position is not part of the press.
+    if(!equipment && profile.family==='shoulderPress' && shoulder && bodyScale && p.y>shoulder.y+minimum*bodyScale)
       return interrupt('Start with your hands at shoulder height');
     if(equipment && (!marker?.ok||![marker.x,marker.y].every(Number.isFinite)))return missing(t,'Select a clear point on the moving load');
-    const {estimate,trunk}=scaleSample(pts,heightCm,scan);
     if(!scale){
       if(!estimate)return interrupt('Show at least two clear limb segments');
       calibration.push({estimate,trunk});

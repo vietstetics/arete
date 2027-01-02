@@ -156,7 +156,7 @@ label.btn input{position:absolute;width:1px;height:1px;opacity:0}
 
 <script type="module">
 import { createPatchTracker } from './features/velocity/services/vision/patchTracker.js';
-import { calibrate, heightsFrom, measureMachineSet, minRomFor, FLAG_TEXT } from './features/velocity/services/machineSet.js';
+import { calibrate, heightsFrom, machinePatchSize, measureMachineSet, minRomFor, FLAG_TEXT } from './features/velocity/services/machineSet.js';
 import { createFrameGrabber } from './features/velocity/services/live/frameGrabber.js';
 import { watchFrames } from './features/velocity/services/live/frameClock.js';
 import { playVideo } from './features/velocity/services/live/playVideo.js';
@@ -282,7 +282,7 @@ $('go').onclick = () => {
   cal = calibrate(taps[0], taps[1], distCm / 100, dir);
   const msg = $('calib-msg');
   if (!cal) { msg.className = 'msg err'; msg.textContent = 'Put the two points further apart (at least a hand’s width on screen) and check the distance.'; return; }
-  tracker = createPatchTracker({ size: Math.max(21, Math.min(61, Math.round(frameW * 0.06) | 1)) });
+  tracker = createPatchTracker({ size: machinePatchSize(frameW, cal) });
   if (!tracker.init(stillImg, taps[0].x, taps[0].y)) { msg.className = 'msg err'; msg.textContent = 'Nothing to follow there: tap a part with an edge, holes or writing on it.'; taps = []; calibText(); drawCalib(); return; }
   saved[exId()] = { distCm, dir }; remember();
   track = [{ t: 0, x: taps[0].x, y: taps[0].y, score: 1, ok: true }]; lastLive = 0; startedMs = performance.now(); motion.mark();

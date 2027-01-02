@@ -118,7 +118,7 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
   // A narrow plate can lose its rim against a rack. An independent image
   // track can check the rep count, but cannot establish 3D bar speed.
   let backup = null;
-  const snapshot = () => track.map((f) => ({ ...f, ...(f.e ? { e: { ...f.e } } : {}) }));
+  const snapshot = (frames = track) => frames.map((f) => ({ ...f, ...(f.e ? { e: { ...f.e } } : {}) }));
   const validEllipse = (e) => e && ['cx', 'cy', 'a', 'b', 'phi'].every((k) => Number.isFinite(e[k])) && e.a > 0 && e.b > 0 && e.b <= e.a && e.cx >= 0 && e.cx < vw && e.cy >= 0 && e.cy < vh;
   const upv = () => up || [0, -1, 0];
   // Crop ↔ full frame: full = x0 + (roi + 0.5) / s − 0.5.
@@ -246,13 +246,16 @@ export function createPlateSession({ vw, vh, hfovDeg = DEFAULT_HFOV_DEG, radiusM
      * quality: { lost (share of frames), tiltDeg, spreadDeg, focalScale, ok } — ok = false means the plate's
      * outline didn't behave like one plate on a level bar (the reps' numbers shouldn't be trusted).
      */
-    finish({ fitFocal = true } = {}) {
-      if (!track.length) return { ok: false, reason: 'no plate tracked' };
-      const rec = reconstruct3D(track, K, { up, R: radiusM, fitFocal });
+    finish({ fitFocal = true, since = -Infinity, minRom } = {}) {
+      // A live rep needs only its own outline history and a short lead-in.
+      // Keep tracking and leave the full trace available for the set recap.
+      const frames = Number.isFinite(since) ? track.filter(f => f.t >= since) : track;
+      if (!frames.length) return { ok: false, reason: 'no plate tracked' };
+      const rec = reconstruct3D(frames, K, { up, R: radiusM, fitFocal });
       const heights = heightsFromTrack(rec.frames, rec.up || upv());
-      const metrics = barMetrics(heights);
-      const quality = setQuality(track, rec);
-      return { ok: true, rec, heights, metrics, quality, track: snapshot(),
+      const metrics = barMetrics(heights, { minRom });
+      const quality = setQuality(frames, rec);
+      return { ok: true, rec, heights, metrics, quality, track: snapshot(frames),
         countTrace: !quality.ok && backup ? backup.samples.slice() : null };
     },
   };

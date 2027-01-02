@@ -4,7 +4,9 @@
 
 The standard tracker, Prototype 2, machine camera and landmine press use `openLensCamera` in `features/velocity/services/live/lens.js`. The first two support both camera directions. The equipment pages use the rear camera. Lens preferences are separate for front and rear. A dedicated wide camera or confirmed 0.5× zoom supplies the full frame. Store the active lens with the set. The standard plate session chooses its field of view from that lens. No speed multiplier is applied.
 
-Run `node scripts/prototype2-browser.mjs --wide` for simulated camera switching and workout handoff. The synthetic wide-field plate check is in `features/velocity/__tests__/session.test.js`. These tests cannot establish the distortion or physical accuracy of an individual phone.
+Prototype 2's 0.5× plate mode uses the tapped diameter to initialize tracking. At each completed rep it reconstructs the recent rim outlines in 3D with the active lens and available gravity reading. The 1× mode retains its projected scale. Shoulder setup and paired-joint checks use the lifter's scale. Machine tracking limits the patch using the tapped ruler and landmine tracking samples across the visible shaft width.
+
+Run `node scripts/prototype2-browser.mjs --wide` for simulated camera switching, a half-sized motion trace, live m/s and workout handoff. The synthetic wide-field plate checks are in `features/velocity/__tests__/session.test.js`. These tests cannot establish the distortion or physical accuracy of an individual phone.
 
 ## Walking and crowded gyms
 

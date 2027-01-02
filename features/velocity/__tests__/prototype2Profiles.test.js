@@ -137,10 +137,10 @@ test('a manual stroke requires an explicit choice and retains body-motion labels
 
 // Generated camera-plane strokes exercise the live profile/curve contract.
 // They do not validate pose estimation, anatomy or real VBT accuracy.
-function stroke(p,amount){
+function stroke(p,amount,projection=1){
   const image=new Array(33);
   function mark(name,x,y,side=0){
-    image[joints[name]+side]={x:.5+x/2,y:.5+y/2,visibility:1};
+    image[joints[name]+side]={x:.5+projection*x/2,y:.5+projection*y/2,visibility:1};
   }
   const u=p.direction>0?amount:1-amount;
   if(p.curve==='angle'){
@@ -171,14 +171,18 @@ function stroke(p,amount){
   return image;
 }
 
-test('each dynamic profile detects repeated synthetic strokes without counting the return',()=>{
+test('each dynamic profile keeps both strokes and speeds at normal and half projection',()=>{
   for(const name of LIFT_NAMES){
     const profile=profileForLift(name);
     if(profile.mode!=='dynamic')continue;
     const tracker=createTracker({profile,heightCm:167,pxPerM:500,side:'left'});
+    const wide=createTracker({profile,heightCm:167,pxPerM:250,side:'left'});
     let frame=0;
     function sample(x){
-      tracker.push({image:stroke(profile,profile.first==='up'?x:1-x),width:1000,height:1000,t:frame++/30});
+      const amount=profile.first==='up'?x:1-x;
+      const size={width:1000,height:1000,t:frame++/30};
+      tracker.push({...size,image:stroke(profile,amount)});
+      wide.push({...size,image:stroke(profile,amount,.5)});
     }
     for(let i=0;i<18;i++)sample(0);
     assert.equal(tracker.reps.length,0,name);
@@ -190,5 +194,10 @@ test('each dynamic profile detects repeated synthetic strokes without counting t
     assert.equal(tracker.reps.length,2,name);
     assert.ok(tracker.reps.every(rep=>rep.speed>0 && rep.distance>0),name);
     assert.ok(Math.abs(tracker.reps[0].speed-tracker.reps[1].speed)<1e-6,name);
+    assert.equal(wide.reps.length,2,name);
+    wide.reps.forEach((rep,i)=>{
+      assert.equal(rep.seconds,tracker.reps[i].seconds,name);
+      assert.ok(rep.speed>0 && Math.abs(rep.speed-tracker.reps[i].speed)<1e-6,name);
+    });
   }
 });

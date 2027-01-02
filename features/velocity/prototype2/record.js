@@ -1,4 +1,5 @@
 import {buildLiveSetRecord} from '../services/record.js';
+import {hfovFor} from '../services/live/lens.js';
 
 export function resultFor({tracker,profile,exercise,heightCm,loadKg,source,diameterCm,rulerCm,fps,params,at,scan,up,side,lens='1x'}){
   const scale=tracker.state.scale;
@@ -13,6 +14,10 @@ export function resultFor({tracker,profile,exercise,heightCm,loadKg,source,diame
   const calibration={version:source==='plate'?'plate-diameter-p2':rulerCm?'stack-ruler-p2':scan?'body-scan-p2':'stature-p2',
     heightCm,pxPerM:scale,diameterM:source==='plate'?diameterCm/100:null,validated:false,
     gravity:up||null,rulerCm,status:source==='plate'||rulerCm?'confirmed':'estimated'};
+  if(source==='plate' && lens==='0.5x'){
+    calibration.version='plate-3d-p2-v1';
+    calibration.camera={lens,hfovDeg:hfovFor(lens),intrinsics:'assumed'};
+  }
   const record=buildLiveSetRecord({at,exercise,loadKg,lift:profile.family,reps,lens,source:'prototype2-'+source,
     scaled:true,velocityScale:1,nativeUnits:'metres',fps,calibration,
     quality:{accepted:false,note:'Prototype 2 · Experimental '+measured+' speed. Excluded from predictions.'}});

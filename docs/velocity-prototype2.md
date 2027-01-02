@@ -12,6 +12,14 @@ Open **Velocity → Live velocity · Prototype 2** or use the same link on a wor
 
 The app uses camera timestamps and a bounded set of recent observations. A reversal or settled position confirms the rep. Stack tracking uses a short confirmation delay to avoid jumping between similar pins. Frames can be skipped on slow hardware. The live page has no upload or post-set video analysis. Local recordings are used only by the development scripts below.
 
+## Using 0.5×
+
+Select **0.5× Wide** before starting the camera. Check which lens opened and keep the working joint or plate near the centre throughout the rep. Confirm your height for body tracking. For a weight stack, a ruler measured on the stack avoids scale errors when you are closer to the phone than the weight.
+
+At 0.5×, a barbell plate can change apparent size during the lift. Each time the tracker detects a rep, it uses the visible rim, plate diameter and available gravity reading to estimate vertical travel in 3D. A partial outline may support a count without a reliable speed. The 1× plate tracker retains its original projected measurement.
+
+The camera tests use generated motion and simulated optics. A physical comparison needs a known lens, independent recordings and a reference device on the same moving point. The earlier replay below does not establish 0.5× accuracy.
+
 ## Development replay, 31 December 2026
 
 The review covered 28 local workbooks and 61 videos, yielding 57 paired recordings, 1,247 reference readings and 17 exercises. The user's height was 167 cm and the barbell plates were 45 cm. Heavy was replayed at 15 Hz using source timestamps. Equipment was tracked from the reviewed starting taps on 360 × 640 frames at recorded cadence. No expected counts or speeds enter the frame detector.

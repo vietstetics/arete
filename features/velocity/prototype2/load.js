@@ -1,23 +1,35 @@
 import {createFrameGrabber} from '../services/live/frameGrabber.js';
 import {createPlateSession} from '../services/live/plateSession.js';
+import {hfovFor} from '../services/live/lens.js';
 
 // Pin a physical target before the first rep. Never substitute the wrist
 // or another landmark if the selected equipment disappears.
-export function plateTarget(video,top,bottom,diameterCm){
+export function plateTarget(video,top,bottom,diameterCm,options){
   const grabber=createFrameGrabber();
   return plateMotion(video.videoWidth,video.videoHeight,top,bottom,diameterCm,
-    (...crop)=>grabber.grab(video,...crop));
+    (...crop)=>grabber.grab(video,...crop),options);
 }
-export function plateMotion(vw,vh,top,bottom,diameterCm,grab){
+export function plateMotion(vw,vh,top,bottom,diameterCm,grab,{lens='1x',up=null}={}){
   const radius=Math.hypot(top.x-bottom.x,top.y-bottom.y)/2;
   if(radius<20 || radius>Math.min(vw,vh)/2 || !(diameterCm>=10&&diameterCm<=65))
     throw Error('Show the whole plate and tap opposite edges again');
-  const session=createPlateSession({vw,vh,radiusM:diameterCm/200,targetPlatePx:200,countTextureBelow:.55,variableCadence:true});
+  const session=createPlateSession({vw,vh,hfovDeg:hfovFor(lens),radiusM:diameterCm/200,targetPlatePx:200,countTextureBelow:.55,variableCadence:true});
+  session.setUp(up);
   const cx=(top.x+bottom.x)/2,cy=(top.y+bottom.y)/2;
   if(!session.lockOn({cx,cy,a:radius,b:radius,phi:0},{confirmed:true}).ok)
     throw Error('Select the plate again');
   let oblique=false;
-  return {pxPerM:radius*200/diameterCm,sample(t){
+  // The 2D trace locates the stroke, but a close, tilted camera can see
+  // a different plate size at each end. Fit the physical rim at the turn
+  // using only frames already captured. Never borrow a neighbouring rise.
+  function measurePlate(start,end,minRom){
+    if(oblique)return null;
+    const fit=session.finish({since:start-.5,minRom});
+    if(!fit.quality?.ok)return null;
+    const mid=(start+end)/2;
+    return fit.metrics.reps.find(r=>r.ok && r.tStart<=mid && r.tEnd>=mid);
+  }
+  return {pxPerM:radius*200/diameterCm,measurePlate:lens==='0.5x'?measurePlate:null,sample(t){
     const crop=session.roiPlan();
     if(!crop)return null;
     const {sx,sy,sw,sh,ow,oh}=crop;
@@ -41,22 +53,29 @@ export function stackScale(mark,above,distanceCm){
 export function weightTarget(video,p,above,distanceCm){
   const pxPerM=distanceCm?stackScale(p,above,distanceCm):null;
   const grabber=createFrameGrabber();
-  return {pxPerM,...weightMotion(video.videoWidth,video.videoHeight,p,(...crop)=>grabber.grab(video,...crop))};
+  return {pxPerM,...weightMotion(video.videoWidth,video.videoHeight,p,(...crop)=>grabber.grab(video,...crop),pxPerM)};
 }
-export function weightMotion(w,h,p,grab){
+export function weightMotion(w,h,p,grab,pxPerM=null){
   // Fixed vertical rail. Keep a constant template, even when the weight
   // moves behind a hand. Search only along the rail, with a small allowance
   // for play. Use the same sample grid as stackReview.
-  const unit=Math.max(1,Math.min(w,h)/360);
+  // Keep the template on the selector. At wide angles downsampling can
+  // leave more stationary rail than moving weight in the search patch.
+  const footprint=pxPerM ? .06*pxPerM : Infinity;
+  const unit=Math.max(1,Math.min(w/360,h/360,footprint/17));
   const x=Math.round(p.x),y=Math.round(p.y),left=Math.round(x-12*unit);
   const width=Math.round(25*unit),bottom=Math.round(y+16*unit);
-  const rows=Math.min(Math.floor(bottom/unit),Math.ceil(h*.65/unit)+16);
+  const travel=pxPerM ? Math.min(h*.65,2.5*pxPerM) : h*.65;
+  const rows=Math.min(Math.floor(bottom/unit),Math.ceil(travel/unit)+16);
   const height=Math.round(rows*unit),top=bottom-height;
   if(left<0||left+width>w||bottom>h||rows<45)
     throw Error('Tap a distinct mark away from the edge of the picture');
   const sample=()=>grab(left,top,width,height,25,rows).data;
   const origin=rows-16,offsets=[];
-  for(let j=-7;j<=9;j++)for(let k=-6;k<=6;k+=2)offsets.push(j*25+k);
+  const half=Math.max(2,Math.floor(footprint/(2*unit)));
+  const cols=Math.min(half,6);
+  for(let j=-Math.min(half,7);j<=Math.min(half,9);j++)
+    for(let k=-cols;k<=cols;k+=cols<6?1:2)offsets.push(j*25+k);
   const first=sample(),values=offsets.map(i=>first[origin*25+12+i]);
   const average=values.reduce((a,b)=>a+b,0)/values.length;
   const target=values.map(v=>v-average),norm=Math.hypot(...target);
@@ -109,6 +128,6 @@ export function weightMotion(w,h,p,grab){
     // If the mark passes behind the frame of the machine, the path can
     // support a count briefly, but cannot establish the peak speed.
     if(score>=.4)lastClear=oldest.t;
-    return {t:oldest.t,x,y:y+(row-origin)*unit,score,ok:oldest.t-lastClear<.2,obscured:score<.4};
+    return {t:oldest.t,x,y:y+(row-origin)*height/rows,score,ok:oldest.t-lastClear<.2,obscured:score<.4};
   }};
 }

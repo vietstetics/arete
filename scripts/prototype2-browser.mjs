@@ -24,7 +24,10 @@ function syntheticPress(video,ms){
   const reach=.49-.32*(ramp(.8,.8)-ramp(1.9,.8)+ramp(3.4,.8)-ramp(4.5,1.2));
   const u=1.67*.186,f=1.67*.146;
   const up=(reach**2+u*u-f*f)/(2*reach);
-  const w=video.videoWidth,h=video.videoHeight,k=Math.min(w*.45,h*.62);
+  const w=video.videoWidth,h=video.videoHeight;
+  // A wider field at the same distance makes the exact same stroke smaller.
+  const id=video.srcObject?.getVideoTracks()[0]?.getSettings().deviceId;
+  const k=Math.min(w*.45,h*.62)*(id?.endsWith('-wide') ? .5 : 1);
   const pose=Array.from({length:33},()=>({x:.5,y:.5,z:0,visibility:0}));
   for(let i=0;i<=1;i++){
     const at=(index,x,y)=>pose[index+i]={x:.38+(x+.025*i)*k/w,y:.43+y*k/h,z:0,visibility:i ? .86 : .99};

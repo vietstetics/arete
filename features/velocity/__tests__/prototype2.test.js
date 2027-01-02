@@ -238,10 +238,75 @@ test('front pulldowns stay measurable when one wrist and both elbows disappear',
   near(tracker.reps[0].speed,.5);
 });
 
+test('wide and normal projections exclude handle setup and keep both shoulder press speeds',()=>{
+  for(const scale of [320,160]){
+    const {tracker,move}=stream('Shoulder Press',{},30,lift=>{
+      const f=pose({scale,shoulders:.4});
+      for(const p of f.image)if(p)p.y+=.12;
+      f.image[13]=f.image[14]=null;
+      for(const i of [15,16])f.image[i].y=f.image[11].y+(.22-lift)*scale/f.height;
+      return f;
+    });
+    move(0,.6);move(.15,.3);move(.15,.5); // Bring the handles up and hold.
+    assert.equal(tracker.reps.length,0);
+    move(.55,.8);move(.55,.5);
+    move(.15,.6);move(.15,.4);move(.55,1);move(.55,.4);
+    assert.equal(tracker.reps.length,2);
+    near(tracker.reps[0].distance,.4);
+    near(tracker.reps[0].speed,.5);
+    near(tracker.reps[1].speed,.4);
+  }
+});
+
+test('weak pulldown wrists have the same alignment requirement at wide and normal scale',()=>{
+  for(const scale of [320,160])for(const separation of [.04,.10]){
+    const {tracker,move}=stream('Lat Pulldown',{},30,drop=>{
+      const f=pose({scale,shoulders:.4});
+      for(const i of [15,16]){
+        f.image[i].y=.18+(drop+(i===15?-1:1)*separation/2)*scale/f.height;
+        if(drop>0)f.image[i].visibility=.5;
+      }
+      return f;
+    });
+    move(0,.8);move(.4,.8);move(.4,.5);
+    if(separation===.04){
+      assert.equal(tracker.reps.length,1);
+      near(tracker.reps[0].speed,.5);
+    }else assert.equal(tracker.reps.length,0);
+  }
+});
+
 test('a measured stack ruler sets the scale in the plane of the weight',()=>{
   near(stackScale({x:160,y:390},{x:160,y:290},40),250);
   assert.throws(()=>stackScale({x:160,y:390},{x:160,y:400},40));
   assert.throws(()=>stackScale({x:160,y:390},{x:260,y:290},40));
+});
+
+test('a measured selector keeps its travel and velocity as it shrinks between textured rails',()=>{
+  const width=720,height=1280;
+  for(const pxPerM of [500,250,125]){
+    let y=800;
+    const grab=(sx,sy,w,h,ow,oh)=>{
+      const data=new Uint8Array(ow*oh);
+      for(let j=0;j<oh;j++)for(let i=0;i<ow;i++){
+        const x=sx+(i+.5)*w/ow-.5,z=sy+(j+.5)*h/oh-.5;
+        data[j*ow+i]=Math.abs(x-350)<.022*pxPerM
+          ? (Math.abs(z-y)<.014*pxPerM?195:50)
+          : 120+70*Math.cos(z*.52)*Math.sin(x*.44);
+      }
+      return {data,w:ow,h:oh};
+    };
+    const target=weightMotion(width,height,{x:350,y},grab,pxPerM);
+    const tracker=createTracker({heightCm:167,profile:profileForLift('Machine Chest Press'),pxPerM,equipment:true});
+    for(let i=0;i<=65;i++){
+      y=800-pxPerM*.36*Math.max(0,Math.min(20,i-10))/30;
+      const marker=target.sample(i/30);
+      if(marker)tracker.push({marker,t:marker.t,width,height});
+    }
+    assert.equal(tracker.reps.length,1);
+    near(tracker.reps[0].distance,.24,.01);
+    near(tracker.reps[0].speed,.36,.01);
+  }
 });
 
 test('stack tracking stays on its rail and keeps capture timestamps through delayed confirmation',()=>{

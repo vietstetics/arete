@@ -16,6 +16,35 @@ test('find the same lever inclination facing either way, reject a blank frame',(
   }
 });
 
+test('a thin, low-contrast bar keeps its vertical speed when its image halves in size',()=>{
+  const w=600,h=400,pivot={x:50,y:360},frame=new Uint8Array(w*h);
+  const speeds=[];
+  for (const length of [440,220]) {
+    const tip={x:50+length*Math.cos(0.55),y:360-length*Math.sin(0.55)};
+    const read=shaftReader(w,h,pivot,tip),samples=[];
+    for (let i=0;i<60;i++) {
+      const t=i/30,phase=Math.max(0,Math.min(2,(t-0.4)/0.6));
+      const angle=Math.asin(0.3+0.15*(1-Math.cos(Math.PI*phase)));
+      frame.fill(128);
+      // Render a 28 mm shaft with subpixel coverage across its edges.
+      for (let x=0;x<length*Math.cos(angle);x++) {
+        const y=pivot.y-x*Math.tan(angle);
+        for (let j=Math.round(y)-5;j<=Math.round(y)+5;j++) {
+          const distance=Math.abs(j-y)*Math.cos(angle);
+          frame[j*w+pivot.x+x]+=32*Math.max(0,Math.min(1,length*0.014/2.2+0.5-distance));
+        }
+      }
+      const line=read(frame);
+      assert.ok(line && Math.abs(line.angle-angle)<0.005);
+      samples.push({t,angle:line.angle});
+    }
+    const reps=landmineReps(samples,2);
+    assert.equal(reps.length,1);
+    speeds.push(reps[0].mean);
+  }
+  assert.ok(Math.abs(speeds[0]-speeds[1])<0.01);
+});
+
 function trace(fps) {
   return Array.from({length:4*fps},(_,i)=>{
     const t=i/fps, phase=t%2;

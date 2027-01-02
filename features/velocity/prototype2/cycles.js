@@ -1,7 +1,7 @@
 // Causal extrema detector. The signal always increases during the concentric.
 // The first full excursion sets the reference ROM. A return is required to
 // re-arm. No set finalization or future video frames are needed to emit a rep.
-export function movementCurve({first,minimum,openingMinimum=minimum,measure}){
+export function movementCurve({first,minimum,openingMinimum=minimum,measure,settleTolerance=0}){
   const reps=[];
   let history=[],last,phase,low,high,peak,reference=0,eccentric=null,awaiting=null;
   function breakCurve(){
@@ -62,9 +62,21 @@ export function movementCurve({first,minimum,openingMinimum=minimum,measure}){
     }
     if(p.q>peak.q)peak=p;
     const reversal=peak.q-p.q>=movement();
-    const settled=p.t-peak.t>=.18;
+    // Small movements within one image pixel can keep renewing the peak
+    // timestamp at lockout. Require the entire final window to be still.
+    let settled=p.t-peak.t>=.18;
+    if(!settled && settleTolerance && peak.q-low.q>=threshold()){
+      const tolerance=Math.min(settleTolerance,movement()*.25);
+      for(let i=history.length-1;i>=0;i--){
+        if(peak.q-history[i].q>tolerance)break;
+        if(p.t-history[i].t>=.18){settled=true;break}
+      }
+    }
+    // A short setup lift followed by a hold is a new starting position.
+    // Including the hold in the first concentric understates its speed.
+    const setup=!reference && first==='up' && peak.q-low.q<minimum;
     if(peak.q-low.q>=threshold() && (reversal || settled))finish(p);
-    else if(reversal || p.t-low.t>10 || (settled && p.q<=low.q+movement())){
+    else if(reversal || p.t-low.t>10 || (settled && (setup || p.q<=low.q+movement()))){
       low=p;
       phase='ready';
     }

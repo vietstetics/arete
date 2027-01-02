@@ -4,6 +4,10 @@ export function shaftReader(w, h, pivot, tip) {
   const dx=tip.x-pivot.x, dy=pivot.y-tip.y, length=Math.hypot(dx,dy);
   if (!(length>=180 && dy>0 && Math.abs(dx)>length*0.35)) throw Error('Mark the hinge and free end with the bar lowered.');
   const direction=Math.sign(dx);
+  // Probe the middle third of the shaft and the background on both sides.
+  // A nominal 30 mm shaft on a 2.2 m bar is only ~3 pixels wide at 220 px.
+  // This ratio sizes the contrast probes only. Speed uses the measured radius.
+  const outer=length*0.03/2.2, inner=outer/6, margin=Math.ceil(outer)+1;
   const rays=[];
   for (let i=0; i<=270; i++) {
     const angle=(5+i/4)*Math.PI/180;
@@ -11,9 +15,9 @@ export function shaftReader(w, h, pivot, tip) {
     for (let j=0; j<40; j++) {
       const r=length*(0.28+0.45*j/40);
       const x=pivot.x+r*ux, y=pivot.y+r*uy;
-      if (x<8 || x>=w-8 || y<8 || y>=h-8) break;
+      if (x<margin || x>=w-margin || y<margin || y>=h-margin) break;
       const index=n=>Math.round(x-n*uy)+w*Math.round(y+n*ux);
-      indices.push(index(-7),index(-1),index(1),index(7));
+      indices.push(index(-outer),index(-inner),index(inner),index(outer));
     }
     rays.push({angle,indices});
   }

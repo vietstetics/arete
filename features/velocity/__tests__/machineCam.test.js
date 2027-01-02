@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPatchTracker } from '../services/vision/patchTracker.js';
-import { calibrate, heightsFrom, measureMachineSet, minRomFor } from '../services/machineSet.js';
+import { calibrate, heightsFrom, machinePatchSize, measureMachineSet, minRomFor } from '../services/machineSet.js';
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
 
@@ -37,6 +37,39 @@ test('the patch tracker follows a plate to a fraction of a pixel, through noise 
     worst = Math.max(worst, Math.abs(p.y - (start.y + 25 + dy)), Math.abs(p.x - (start.x + 40 + dx)));
   }
   assert.ok(worst < 0.35, `worst error ${worst.toFixed(3)} px`);
+});
+
+test('the same plate moves at 0.50 m/s against a detailed stationary background at 1× and 0.5×', () => {
+  const tap = { x: 360, y: 600 };
+  for (const scale of [1, 0.5]) {
+    const pxPerM = 500 * scale;
+    const cal = calibrate(tap, { x: tap.x, y: tap.y + 0.6 * pxPerM }, 0.6);
+    const tracker = createPatchTracker({ size: machinePatchSize(720, cal) });
+    // Sample only the crop the live tracker requests. At half scale the moving
+    // plate is 22 px high and a 43 px patch can lock onto the background.
+    function render({ sx, sy, sw, sh }, lift) {
+      const data = new Float32Array(sw * sh);
+      for (let i = 0; i < data.length; i++) {
+        const x = (sx + i % sw) / scale, y = (sy + Math.floor(i / sw)) / scale;
+        const u = x - tap.x / scale + 45, v = y - (tap.y - lift * pxPerM) / scale + 22;
+        data[i] = u >= 0 && u < 90 && v >= 0 && v < 44 ? plateTex(u, v)
+          : 130 + 85 * Math.sin(x * 0.33) * Math.cos(y * 0.27) + 35 * Math.cos(y * 0.31);
+      }
+      return { w: sw, h: sh, data, ox: sx, oy: sy };
+    }
+    assert.ok(tracker.init(render({ sx: 300, sy: 550, sw: 130, sh: 100 }, 0), tap.x, tap.y));
+    const track = [];
+    for (let i = 0; i < 140; i++) {
+      const t = i / 60, phase = Math.min(2, Math.max(0, (t - 0.35) / 0.72));
+      const lift = 0.18 * (1 - Math.cos(Math.PI * phase));
+      const p = tracker.track(render(tracker.planAt(720, 1280, t), lift), t);
+      assert.ok(p.ok && Math.abs(p.y - (tap.y - lift * pxPerM)) < 0.5, `${scale}× frame ${i}`);
+      track.push(p);
+    }
+    const { reps } = measureMachineSet(track, cal);
+    assert.equal(reps.length, 1);
+    assert.ok(reps[0].ok && Math.abs(reps[0].mcv - 0.50) < 0.01);
+  }
 });
 
 test('a machine crop follows the elapsed video time across a dropped frame burst', () => {

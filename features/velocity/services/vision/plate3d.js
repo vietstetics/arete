@@ -259,7 +259,21 @@ export function findRim(img, det, { rays = 72, K = null, up = null, maxTilt, max
     // Without one, the narrowest clean outer outline: face + band is rounder than the face; between equally
     // narrow ones the outer (never a ring inside).
     const narrowest = (x, y) => (y.b / y.a < x.b / x.a - 0.01 || (Math.abs(y.b / y.a - x.b / x.a) <= 0.01 && y.a > x.a) ? y : x);
-    const pick = ring ? cands.reduce((x, y) => (unlike(y) < unlike(x) ? y : x)) : cands.reduce(narrowest);
+    let pick = ring ? cands.reduce((x, y) => (unlike(y) < unlike(x) ? y : x)) : cands.reduce(narrowest);
+    // A small projected rim can merge with its inner lip on one side.
+    // With measured gravity, prefer a better-supported outer fit that also
+    // puts the bar closer to level. At equal tilt, an outer lip extends
+    // both axes whereas a side band mostly stretches the short axis.
+    // Near-circular fits cannot resolve tilt.
+    if (up && tiltReliable(pick)) {
+      for (const f of clean85) {
+        if (!f.sides || !tiltReliable(f) || quality(f) <= quality(pick)) continue;
+        const level = f.tilt + 1 < pick.tilt;
+        const outerRim = f.sides >= pick.sides && f.inliers >= pick.inliers &&
+          f.a > pick.a && f.b > pick.b && f.tilt <= pick.tilt + 1;
+        if (level || outerRim) pick = f;
+      }
+    }
     return { clean, same, outer, pick };
   };
   let { clean, same, outer, pick } = select();
